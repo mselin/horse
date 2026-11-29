@@ -2,7 +2,7 @@
 <html lang="en">
   <head>
     <meta charset="utf-8" />
-    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
     <title>Horse — procedural Thoroughbred in WebGL</title>
     <link rel="stylesheet" href="/src/style.css" />
   </head>
@@ -12,6 +12,12 @@
       <div class="sub">sculpting a Thoroughbred from 150 anatomical forms</div>
       <div class="bar"><div class="fill" id="loadFill"></div></div>
       <div class="stage" id="loadStage">Starting…</div>
+      <div class="problem" id="problem" role="alert" hidden>
+        <p class="what" id="problemTitle"></p>
+        <ul id="problemList"></ul>
+        <p class="note" id="problemNote"></p>
+        <p class="actions" id="problemActions"></p>
+      </div>
     </div>
     <div id="hud" class="hidden">
       <div class="gait" id="hudGait">Standing</div>
@@ -20,11 +26,84 @@
       <div class="keys">
         <b>W/S</b> faster / slower · <b>A/D</b> steer · <b>1–5</b> stand…gallop · <b>Space</b> halt · <b>M</b> slow motion · <b>C</b> camera · <b>F</b> stats · <b>H</b> hide UI
       </div>
+      <div class="touchkeys">Drag to look around · pinch to zoom</div>
       <div class="legal">
         <a href="https://github.com/mselin/horse">Source</a> · <a href="LICENSE.txt">GPL-3.0</a> ·
         <a href="THIRD_PARTY_NOTICES.txt">Third-party notices</a>
       </div>
     </div>
+    <!-- on-screen controls for touch screens (src/touch.js) -->
+    <div id="touch" hidden>
+      <div class="tools">
+        <button type="button" class="pill" data-act="camera"><small>camera</small><span id="tcCamera">orbit</span></button>
+        <button type="button" class="pill" data-act="slowmo"><small>slow motion</small><span id="tcSlow">1×</span></button>
+        <button type="button" class="pill" data-act="fullscreen" id="tcFull" hidden><small>screen</small><span>full</span></button>
+        <button type="button" class="pill keep" data-act="hide"><small>controls</small><span id="tcHide">hide</span></button>
+      </div>
+      <div class="steer">
+        <button type="button" class="round" data-hold="1" aria-label="Steer left"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 4 7 12l8 8" /></svg></button>
+        <button type="button" class="round" data-hold="-1" aria-label="Steer right"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m9 4 8 8-8 8" /></svg></button>
+      </div>
+      <div class="pace">
+        <button type="button" class="round small" data-act="halt" aria-label="Halt"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="7" y="7" width="10" height="10" rx="1" /></svg></button>
+        <div class="updown">
+          <button type="button" class="round" data-act="faster" aria-label="Faster"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m4 15 8-8 8 8" /></svg></button>
+          <button type="button" class="round" data-act="slower" aria-label="Slower"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m4 9 8 8 8-8" /></svg></button>
+        </div>
+      </div>
+    </div>
+    <script>
+      // Classic script, run before the app's module: if the browser cannot run
+      // the app, or loading fails, the loader shows why instead of hanging.
+      (function () {
+        function el(id) {
+          return document.getElementById(id);
+        }
+        // title: one line; items: list of lines; opts.note: small print;
+        // opts.actions: [{ label, href }] links shown as buttons
+        window.__problem = function (title, items, opts) {
+          opts = opts || {};
+          var loader = el('loader');
+          loader.classList.remove('done');
+          loader.classList.add('failed');
+          el('problemTitle').textContent = title;
+          var list = el('problemList');
+          list.textContent = '';
+          for (var i = 0; i < (items || []).length; i++) {
+            var li = document.createElement('li');
+            li.textContent = items[i];
+            list.appendChild(li);
+          }
+          el('problemNote').textContent = opts.note || '';
+          var acts = el('problemActions');
+          acts.textContent = '';
+          var a = opts.actions || [];
+          for (var j = 0; j < a.length; j++) {
+            var link = document.createElement('a');
+            link.href = a[j].href;
+            link.textContent = a[j].label;
+            acts.appendChild(link);
+          }
+          el('problem').hidden = false;
+        };
+        function failed(err) {
+          if (window.__ready) return; // after loading, errors are not the loader's business
+          var msg = (err && (err.message || err.type)) || String(err);
+          var old = /SyntaxError/.test(String(err && err.name) + ' ' + msg);
+          if (old) window.__problem('This browser is too old to show the horse.', ['It cannot run the modern JavaScript the page is written in.'], { note: 'Current Chrome, Edge, Firefox and Safari show it.' });
+          else window.__problem('Something went wrong while loading the horse.', [msg], { actions: [{ label: 'Reload', href: location.href }] });
+        }
+        window.addEventListener('error', function (e) {
+          failed(e.error || e);
+        });
+        window.addEventListener('unhandledrejection', function (e) {
+          failed(e.reason);
+        });
+      })();
+    </script>
+    <script nomodule>
+      window.__problem('This browser is too old to show the horse.', ['It cannot run JavaScript modules, which the page is built from.'], { note: 'Current Chrome, Edge, Firefox and Safari show it.' });
+    </script>
     <script type="module" src="/src/main.js"></script>
   </body>
 </html>

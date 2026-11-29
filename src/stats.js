@@ -126,6 +126,7 @@ export class PerfStats {
       row('CPU (JS)', `${fmt(this.cpuMs)} ms`),
       row('GPU', this.timer ? `${fmt(this.gpuMs)} ms` : 'n/a'),
       row('GPU name', `<small>${this.gpuName}</small>`, 'gpu'),
+      sc.browser ? row('Browser', `<small>${sc.browser}</small>`, 'gpu') : '',
       row('Resolution', `${size.x}×${size.y} <small>@${r.getPixelRatio().toFixed(2)}x · ${sc.quality ?? ''}</small>`),
       row('Draw calls', `${info.render.calls}`),
       row('Triangles', big(info.render.triangles)),

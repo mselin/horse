@@ -51,7 +51,25 @@ At canter and gallop the horse leads with the legs on the inside of a turn,
 and the HUD shows which lead it is on. Steer the other way and it changes
 lead in the air, in one stride.
 
-A demo tour cycles through the gaits until you press a key. The panel has
+On a phone or tablet the page shows on-screen controls instead:
+
+| Button | Action |
+| --- | --- |
+| ‹ / › (hold) | Steer |
+| ˄ / ˅ | Faster / slower (next / previous gait) |
+| ■ | Halt |
+| camera, slow motion | Same as C and M; the caption shows the current setting |
+| screen | Full screen, where the browser allows it |
+| controls | Hide or show the HUD and the buttons |
+
+Drag to orbit and pinch to zoom. The controls appear on touch screens, or at
+the first touch on a computer with one; `?touch=1` shows them anywhere and
+`?touch=0` never. The panel starts closed on touch screens. On a portrait
+screen the cinematic cameras stand further back, so the horse still fits
+across the screen.
+
+A demo tour cycles through the gaits until you press a key, tap a button or
+steer. The panel has
 coat colours, white markings, time of day, mesh detail, a skeleton view and a
 slow-motion slider (1–16×). The motion and the hair are simulated every frame
 rather than played back, so slow motion stays smooth at any factor: 8× is
@@ -66,9 +84,21 @@ triangles, shader programs, geometries and textures, JavaScript memory
 (Chromium), and the horse's vertex, hair-strand and grass counts.
 
 URL options: `?quality=low|medium|high`, `?coat=bay`, `?cam=cinematic`, `?nodemo`, `?slow=1..16`,
-`?dirt=0..1`, `?sweat=0..1`, `?stats`. Close-up camera shots: `?cam=cinematic&shot=5` (eye),
+`?dirt=0..1`, `?sweat=0..1`, `?stats`, `?touch=0|1`. Close-up camera shots: `?cam=cinematic&shot=5` (eye),
 `6` (shoulder), `7` (fore legs), `8` (hindquarters), `9` (muzzle). The orbit
 camera zooms in to 30 cm.
+
+### Browsers and devices
+
+The page needs WebGL 2 and module workers. Current Chrome, Edge, Firefox and
+Safari have both, on computers, phones and tablets (iPhone and iPad: iOS 16.4
+or later). A browser that lacks one, or has WebGL 2 turned off, gets a message
+in the loader saying what is missing, instead of a blank page or a loader that
+never finishes; so does a bake that fails or a graphics context that is lost.
+Where the GPU cannot render to half-float targets, the scene renders to 8-bit
+ones. Phones, tablets and devices that report 4 GB of memory or less start at
+`low` quality; `?quality=` overrides it. The performance overlay shows the
+browser and the quality in use.
 
 ## How it works
 
@@ -209,7 +239,7 @@ locomotion, hair and world code stay as they are.
 | Job | What it checks |
 | --- | --- |
 | Site checks | HTML against the standard, with html-validate |
-| Build and browser smoke test | `npm run test:motion`, then `npm run build` and `npm run test:smoke`. **The motion check** drives the locomotion headless through every gait, turns and a halt, and fails on reach error, planted-hoof slip, trunk acceleration spikes, NaNs, a horse that doesn't settle, or a canter on a left turn that isn't on the left lead. **The smoke test** loads the built site in headless Chromium with software WebGL, bakes the horse, canters, renders a frame, and fails on any page or console error or if the Gait dropdown does not show the canter |
+| Build and browser smoke test | `npm run test:motion`, then `npm run build` and `npm run test:smoke`. **The motion check** drives the locomotion headless through every gait, turns and a halt, and fails on reach error, planted-hoof slip, trunk acceleration spikes, NaNs, a horse that doesn't settle, or a canter on a left turn that isn't on the left lead. **The smoke test** loads the built site in headless Chromium with software WebGL three times: without WebGL 2, where the loader must say why; on a computer, where it bakes the horse, canters, renders a frame and checks that the Gait dropdown shows the canter and no touch controls are shown; and as a phone (Pixel 7), which must start at low quality with the on-screen controls, and a tap on faster must take over from the demo tour. It fails on any page or console error |
 | All checks passed | Succeeds only if every job above did. This is the check that merging requires |
 | Publish the horse | On `main` only, after all checks pass: deploys `dist/` with GitHub Pages to https://mselin.github.io/horse/ |
 

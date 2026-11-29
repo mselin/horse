@@ -159,3 +159,204 @@ canvas {
   width: 300px;
   height: 56px;
 }
+
+/* why the page cannot run (filled in by the boot script in index.html) */
+#loader.failed .bar,
+#loader.failed .stage {
+  display: none;
+}
+#loader .problem {
+  margin: 26px 20px 0;
+  max-width: 460px;
+  font-family: system-ui, sans-serif;
+  font-size: 15px;
+  line-height: 1.45;
+}
+#loader .problem .what {
+  margin: 0 0 8px;
+  font-family: 'Georgia', 'Times New Roman', serif;
+  font-size: 19px;
+  color: #e8d5b0;
+}
+#loader .problem ul {
+  margin: 0;
+  padding-left: 20px;
+}
+#loader .problem .note {
+  font-size: 13px;
+  opacity: 0.7;
+}
+#loader .problem .actions a {
+  display: inline-block;
+  margin: 4px 10px 0 0;
+  padding: 9px 16px;
+  border: 1px solid rgba(232, 213, 176, 0.45);
+  border-radius: 6px;
+  color: #f1e6d2;
+  text-decoration: none;
+}
+
+/* ---- touch screens --------------------------------------------------- */
+html,
+body {
+  overscroll-behavior: none;
+}
+#hud .touchkeys {
+  display: none;
+  margin-top: 8px;
+  font-size: 12px;
+  opacity: 0.65;
+  font-family: system-ui, sans-serif;
+}
+body.touch #hud .keys {
+  display: none;
+}
+body.touch #hud .touchkeys {
+  display: block;
+}
+/* the HUD sits above the steer buttons */
+body.touch #hud {
+  left: calc(16px + env(safe-area-inset-left));
+  bottom: calc(108px + env(safe-area-inset-bottom));
+}
+/* the stats overlay goes below the tool buttons */
+body.touch #perf {
+  top: calc(66px + env(safe-area-inset-top));
+  left: calc(12px + env(safe-area-inset-left));
+}
+.lil-gui.autoPlace {
+  top: env(safe-area-inset-top);
+  right: calc(15px + env(safe-area-inset-right));
+}
+#touch {
+  --btn: 64px;
+  position: fixed;
+  inset: 0;
+  z-index: 7;
+  pointer-events: none;
+  font-family: system-ui, sans-serif;
+  -webkit-user-select: none;
+  user-select: none;
+  -webkit-touch-callout: none;
+}
+#touch[hidden] {
+  display: none;
+}
+#touch button {
+  pointer-events: auto;
+  touch-action: none;
+  -webkit-tap-highlight-color: transparent;
+  margin: 0;
+  border: 1px solid rgba(241, 230, 210, 0.28);
+  background: rgba(18, 13, 10, 0.5);
+  color: #f1e6d2;
+  font: inherit;
+  -webkit-backdrop-filter: blur(6px);
+  backdrop-filter: blur(6px);
+}
+#touch button:active,
+#touch button.pressed {
+  background: rgba(201, 163, 106, 0.55);
+  border-color: rgba(241, 230, 210, 0.6);
+}
+#touch .round {
+  width: var(--btn);
+  height: var(--btn);
+  border-radius: 50%;
+  display: grid;
+  place-items: center;
+  padding: 0;
+}
+#touch .round.small {
+  --btn: 50px;
+}
+#touch svg {
+  width: 46%;
+  height: 46%;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 2.6;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+#touch rect {
+  fill: currentColor;
+  stroke: none;
+}
+#touch .steer,
+#touch .pace,
+#touch .tools {
+  position: absolute;
+  display: flex;
+  gap: 14px;
+}
+#touch .steer {
+  left: calc(16px + env(safe-area-inset-left));
+  bottom: calc(24px + env(safe-area-inset-bottom));
+}
+#touch .pace {
+  right: calc(16px + env(safe-area-inset-right));
+  bottom: calc(24px + env(safe-area-inset-bottom));
+  align-items: center;
+}
+#touch .updown {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+/* small-print caption over the value: camera / orbit */
+#touch .tools {
+  left: calc(12px + env(safe-area-inset-left));
+  top: calc(12px + env(safe-area-inset-top));
+  gap: 8px;
+}
+#touch .pill {
+  min-width: 78px;
+  height: 44px;
+  padding: 3px 10px;
+  border-radius: 10px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  font-size: 14px;
+  line-height: 1.1;
+}
+#touch .pill small {
+  font-size: 10px;
+  letter-spacing: 0.06em;
+  opacity: 0.65;
+}
+#touch .pill[hidden] {
+  display: none;
+}
+/* hidden UI: only the button that brings it back stays, faintly */
+#touch.ui-hidden button:not(.keep) {
+  display: none;
+}
+#touch.ui-hidden .keep {
+  opacity: 0.45;
+}
+/* phones upright: the tool buttons stack down the left edge */
+@media (max-width: 599px) {
+  #touch .tools {
+    flex-direction: column;
+  }
+  body.touch #perf {
+    left: calc(100px + env(safe-area-inset-left));
+    top: calc(12px + env(safe-area-inset-top));
+    min-width: 0;
+  }
+  body.touch #perf canvas {
+    width: 100%;
+  }
+}
+/* small screens: a shorter gait line */
+@media (max-width: 599px), (max-height: 499px) {
+  #hud .gait {
+    font-size: 21px;
+  }
+  #hud .speed {
+    font-size: 14px;
+  }
+}
