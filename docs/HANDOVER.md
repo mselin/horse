@@ -21,7 +21,7 @@ Also research how the grass / praerie could look more realistic and then impleme
 3. Baseline: screenshots of the current grass (desktop and Pixel; orbit and cinematic shots) and frame time. Check: images in the scratchpad, numbers here. **Done** (see Verification).
 4. Implement in `src/world/World.js`: blades, clumps and species mix; colour; lighting; wind; ground and hills matched to the grass in the distance. Check: build passes, before/after screenshots look more real, frame time on `low` within about 10 % of the baseline. **Done.**
 5. Verify: `npm run test:motion`, `npm run test:smoke`, html-validate if markup changes. Check: all pass. **Done** (no markup change).
-6. Docs (README World item and perf note; this file; research folded into README, `docs/RESOURCES.md` §6 and Established, then deleted), push, PR. Check: PR open, All checks passed green; merge when the owner says "merge it". **PR open, waiting for checks.**
+6. Docs (README World item and perf note; this file; research folded into README, `docs/RESOURCES.md` §6 and Established, then deleted), push, PR. Check: PR open, All checks passed green; merge when the owner says "merge it". **PR [mselin/horse#15](https://github.com/mselin/horse/pull/15) open, waiting for checks.**
 
 ## Established
 
@@ -61,7 +61,7 @@ Also research how the grass / praerie could look more realistic and then impleme
 
 ## Changes
 
-- `horse`, branch `grass` (from `main` 8518724): grass, ground, hills and haze in `src/world/World.js` (a6d3f76); README World items; `docs/RESOURCES.md` §6 Grass and prairie (sources from the research).
+- `horse`, branch `grass` (from `main` 8518724), PR [mselin/horse#15](https://github.com/mselin/horse/pull/15): grass, ground, hills and haze in `src/world/World.js` (a6d3f76); README World items; `docs/RESOURCES.md` §6 Grass and prairie (sources from the research).
 - Merged before this task: #14 `mobile-controls` (merge commit 8518724).
 
 ## Verification
