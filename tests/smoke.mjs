@@ -1,32 +1,62 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 Mika Selin
-// Browser smoke test: serves the production build, loads the page in headless
-// Chromium (software WebGL), runs a short canter and renders one frame.
+// Browser smoke test: serves the production build and loads the page in
+// headless Chromium (software WebGL) three times:
+//   1. a browser without WebGL 2 gets the loader's message, not a blank page;
+//   2. a computer runs a short canter and renders one frame;
+//   3. a phone starts at low quality with the on-screen controls, and a tap on
+//      "faster" takes over from the demo tour.
 // Fails on any page error, console error, or if the horse never appears.
-import { chromium } from 'playwright';
+import { chromium, devices } from 'playwright';
 import { spawn } from 'node:child_process';
+import { mkdtempSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { setTimeout as sleep } from 'node:timers/promises';
 
 const PORT = 4173;
+const BASE = `http://127.0.0.1:${PORT}/`;
+const ARGS = ['--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--ignore-gpu-blocklist'];
 // start vite directly (not via npx) so killing it really stops the server
 const server = spawn(process.execPath, ['node_modules/vite/bin/vite.js', 'preview', '--port', String(PORT), '--strictPort', '--host', '127.0.0.1'], { stdio: ['ignore', 'inherit', 'inherit'] });
+// passes 2 and 3 share a browser profile, so the phone loads the horse from
+// the bake cache (IndexedDB) instead of baking it again
+const profile = mkdtempSync(join(tmpdir(), 'horse-smoke-'));
 const errors = [];
-let browser;
+let browser, ctx;
+function watch(page, pass) {
+  page.on('pageerror', (e) => errors.push(`${pass}: pageerror: ${e.message}`));
+  page.on('console', (m) => {
+    if (m.type() === 'error') errors.push(`${pass}: console.error: ${m.text()}`);
+  });
+}
 try {
   for (let i = 0; i < 60; i++) {
     try {
-      const r = await fetch(`http://127.0.0.1:${PORT}/`);
+      const r = await fetch(BASE);
       if (r.ok) break;
     } catch {}
     await sleep(500);
   }
-  browser = await chromium.launch({ args: ['--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--ignore-gpu-blocklist'] });
-  const page = await browser.newPage({ viewport: { width: 640, height: 360 } });
-  page.on('pageerror', (e) => errors.push(`pageerror: ${e.message}`));
-  page.on('console', (m) => {
-    if (m.type() === 'error') errors.push(`console.error: ${m.text()}`);
-  });
-  await page.goto(`http://127.0.0.1:${PORT}/?quality=low&sim=1.5&gait=3&cam=cinematic&shot=0&freeze&still&sweat=0.6&dirt=0.5`);
+
+  // 1. no WebGL 2: the loader says why instead of hanging
+  browser = await chromium.launch({ args: ARGS });
+  const bare = await browser.newPage({ viewport: { width: 640, height: 360 } });
+  watch(bare, 'no WebGL 2');
+  await bare.addInitScript(() => delete window.WebGL2RenderingContext);
+  await bare.goto(BASE);
+  await bare.waitForSelector('#problem:not([hidden])', { timeout: 30000 });
+  const message = await bare.evaluate(() => document.getElementById('problem').innerText);
+  console.log('smoke, no WebGL 2:', JSON.stringify(message.split('\n').filter(Boolean).slice(0, 2)));
+  if (!/WebGL 2/.test(message)) errors.push(`no WebGL 2: the message does not say why: ${message}`);
+  await browser.close();
+  browser = null;
+
+  // 2. computer: a short canter, one frame
+  ctx = await chromium.launchPersistentContext(profile, { args: ARGS, viewport: { width: 640, height: 360 } });
+  const page = await ctx.newPage();
+  watch(page, 'computer');
+  await page.goto(`${BASE}?quality=low&sim=1.5&gait=3&cam=cinematic&shot=0&freeze&still&sweat=0.6&dirt=0.5`);
   await page.waitForFunction(() => window.__stillDone === true, null, { timeout: 240000 });
   const info = await page.evaluate(() => {
     const { horse, loco } = window.__app;
@@ -43,16 +73,44 @@ try {
     });
   let shown = await gaitShown();
   for (let i = 0; i < 20 && shown !== 'Canter'; i++) shown = (await sleep(100), await gaitShown());
-  console.log('smoke:', JSON.stringify({ ...info, dropdown: shown }));
+  const touchShown = await page.isVisible('#touch');
+  console.log('smoke, computer:', JSON.stringify({ ...info, dropdown: shown, touchControls: touchShown }));
   if (info.verts < 20000) errors.push(`mesh too small: ${info.verts} vertices`);
   if (info.nan) errors.push(`${info.nan} non-finite bone matrix entries`);
   if (info.gait !== 'canter') errors.push(`expected canter, got ${info.gait}`);
   if (shown !== 'Canter') errors.push(`Gait dropdown shows ${shown}, expected Canter`);
+  if (touchShown) errors.push('computer: the on-screen touch controls are shown');
+  await ctx.close();
+  ctx = null;
+
+  // 3. phone: low quality picked by itself, on-screen controls, a tap rides
+  const { defaultBrowserType, ...pixel } = devices['Pixel 7'];
+  ctx = await chromium.launchPersistentContext(profile, { args: ARGS, ...pixel });
+  const phone = await ctx.newPage();
+  watch(phone, 'phone');
+  await phone.goto(BASE);
+  await phone.waitForFunction(() => window.__ready === true, null, { timeout: 240000 });
+  const before = await phone.evaluate(() => ({ quality: window.__app.quality, demo: window.__app.state.demo }));
+  const controls = await phone.isVisible('#touch [data-hold="1"]');
+  await phone.tap('#touch [data-act="faster"]');
+  const after = await phone.evaluate(() => {
+    const { state, loco } = window.__app;
+    const shows = (sel) => getComputedStyle(document.querySelector(sel)).display !== 'none';
+    return { demo: state.demo, targetSpeed: loco.targetSpeed, keysHint: shows('#hud .keys'), touchHint: shows('#hud .touchkeys') };
+  });
+  console.log('smoke, phone:', JSON.stringify({ ...before, controls, after }));
+  if (before.quality !== 'low') errors.push(`phone: expected quality low, got ${before.quality}`);
+  if (!before.demo) errors.push('phone: the demo tour was not running');
+  if (!controls) errors.push('phone: the on-screen controls are not shown');
+  if (after.demo || after.targetSpeed !== 1.8) errors.push(`phone: after a tap on faster, demo ${after.demo} and target speed ${after.targetSpeed}; expected the walk (1.8) and no demo`);
+  if (after.keysHint || !after.touchHint) errors.push('phone: the HUD shows the keyboard hints, not the touch hints');
 } catch (e) {
   errors.push(String(e));
 } finally {
-  if (browser) await browser.close();
+  if (browser) await browser.close().catch(() => {});
+  if (ctx) await ctx.close().catch(() => {});
   server.kill();
+  rmSync(profile, { recursive: true, force: true });
 }
 if (errors.length) {
   console.error(errors.join('\n'));

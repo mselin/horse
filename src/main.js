@@ -17,15 +17,30 @@ import { World } from './world/World.js';
 import { addFacialHairs } from './horse/FacialHairs.js';
 import { Hoofbeats } from './audio.js';
 import { PerfStats } from './stats.js';
+import { detectSupport, defaultQuality, describeMissing, SUPPORTED_BROWSERS } from './support.js';
+import { TouchControls } from './touch.js';
 
 const params = new URLSearchParams(location.search);
+// the loader's message box, from the boot script in index.html
+const problem = (title, items, opts) => window.__problem?.(title, items, opts);
+const halt = () => new Promise(() => {}); // awaited to stop the page where it is
+
+// Check what the browser can do before anything touches WebGL: without WebGL 2
+// or module workers the loader says why instead of leaving a blank page.
+const support = detectSupport();
+if (support.missing.length) {
+  problem("This browser can't show the horse.", describeMissing(support), { note: `${SUPPORTED_BROWSERS} This one is ${support.browser}.` });
+  await halt();
+}
 // mesh cell size (m), hair density, grass blades, shadow map, max pixel ratio
 const QUALITY = {
   low: { cell: 0.012, hair: 0.5, grass: 30000, shadow: 2048, dpr: 1 },
   medium: { cell: 0.009, hair: 0.8, grass: 60000, shadow: 4096, dpr: 1.5 },
   high: { cell: 0.0075, hair: 1, grass: 90000, shadow: 4096, dpr: 2 },
 };
-const quality = QUALITY[params.get('quality')] ? params.get('quality') : 'medium';
+// ?quality wins; otherwise phones, tablets and small-memory devices start low
+const autoQuality = !QUALITY[params.get('quality')];
+const quality = autoQuality ? defaultQuality(support) : params.get('quality');
 const Q = QUALITY[quality];
 const cell = Q.cell;
 
@@ -40,14 +55,23 @@ renderer.toneMappingExposure = 0.62;
 renderer.shadowMap.enabled = true;
 renderer.shadowMap.type = THREE.PCFShadowMap;
 document.body.appendChild(renderer.domElement);
+// phones drop the GPU context when memory runs short or the tab sleeps long
+renderer.domElement.addEventListener('webglcontextlost', (e) => {
+  e.preventDefault();
+  problem('The graphics were reset.', ['The device dropped the 3D context, usually when memory runs short or the page has been in the background.'], {
+    actions: [{ label: 'Reload', href: location.href }],
+  });
+});
 
 const scene = new THREE.Scene();
 const camera = new THREE.PerspectiveCamera(38, innerWidth / innerHeight, 0.05, 5000);
 camera.position.set(4.5, 1.6, 5.5);
 
-const world = new World(renderer, scene, { grass: Q.grass, shadowSize: Q.shadow });
+const world = new World(renderer, scene, { grass: Q.grass, shadowSize: Math.min(Q.shadow, support.maxTexture) });
 
-const rt = new THREE.WebGLRenderTarget(innerWidth, innerHeight, { type: THREE.HalfFloatType, samples: 4 });
+// half float keeps highlights for the bloom and grade; without float render
+// targets, 8 bits still draws everything
+const rt = new THREE.WebGLRenderTarget(innerWidth, innerHeight, { type: support.floatTarget ? THREE.HalfFloatType : THREE.UnsignedByteType, samples: 4 });
 const composer = new EffectComposer(renderer, rt);
 composer.setPixelRatio(renderer.getPixelRatio());
 composer.addPass(new RenderPass(scene, camera));
@@ -86,10 +110,20 @@ addEventListener('resize', () => {
 // ---------------------------------------------------------------------------
 const loadFill = document.getElementById('loadFill');
 const loadStage = document.getElementById('loadStage');
-const baked = await loadHorseMesh(cell, (p, label) => {
-  loadFill.style.width = `${Math.round(p * 100)}%`;
-  loadStage.textContent = `${label}…`;
-});
+let baked;
+try {
+  baked = await loadHorseMesh(cell, (p, label) => {
+    loadFill.style.width = `${Math.round(p * 100)}%`;
+    loadStage.textContent = `${label}…`;
+  });
+} catch (err) {
+  const low = new URLSearchParams(params);
+  low.set('quality', 'low');
+  problem('Something went wrong while building the horse.', [err?.message || 'The background worker that builds it stopped.'], {
+    actions: [{ label: 'Reload', href: location.href }, ...(quality !== 'low' ? [{ label: 'Try low detail', href: `?${low}` }] : [])],
+  });
+  await halt();
+}
 loadStage.textContent = 'Grooming mane and tail…';
 await new Promise((r) => setTimeout(r, 30));
 
@@ -134,7 +168,8 @@ const audio = new Hoofbeats();
 let simDt = 0;
 const perf = new PerfStats(renderer, {
   getScene: () => ({
-    quality,
+    quality: autoQuality ? `${quality} (auto)` : quality,
+    browser: `${support.browser}${touch.shown ? ' · touch' : ''}`,
     vertices: horse.geometry.attributes.position.count,
     strands: state.hair ? hair.strandCount : 0,
     grass: Q.grass,
@@ -184,6 +219,20 @@ const CLOSE = [
   { off: [-1.6, 1.15, 0.55], look: [-0.85, 1.0, 0.0], fov: 26 }, // hindquarters from behind
   { off: [1.75, 1.55, 0.9], look: [1.28, 1.55, 0.05], fov: 24 }, // muzzle
 ];
+// The shots are framed for a landscape screen. On a portrait one (a phone held
+// upright) the camera stands further back from what it looks at, so the view
+// across the screen is as wide as on a square screen and the horse still fits.
+// Moving back rather than widening the lens keeps the telephoto look, and the
+// low sun stays out of the chase shot.
+const ORBIT_FOV = 38;
+function shotReach() {
+  return camera.aspect >= 1 ? 1 : Math.min(2.5, 1 / camera.aspect);
+}
+function easeFov(fov, dt) {
+  if (Math.abs(fov - camera.fov) < 0.01) return;
+  camera.fov += (fov - camera.fov) * Math.min(1, dt * 2);
+  camera.updateProjectionMatrix();
+}
 function updateCamera(dt) {
   const body = horse.bones.body.getWorldPosition(new THREE.Vector3());
   const target = body.clone();
@@ -198,6 +247,7 @@ function updateCamera(dt) {
     controls.target.copy(focus);
     controls.enabled = true;
     controls.update();
+    easeFov(ORBIT_FOV, dt); // back from a cinematic shot's lens
   } else {
     controls.enabled = false;
     // camera offsets live in the horse's frame; smooth the offset and the
@@ -216,8 +266,8 @@ function updateCamera(dt) {
       shot = cine.shot >= SHOTS.length ? { ...CLOSE[cine.shot - SHOTS.length], dur: 6 } : SHOTS[cine.shot];
     }
     const drift = Math.sin(cine.t * 0.3) * 0.4;
-    const off = new THREE.Vector3(shot.off[0] + drift, shot.off[1], shot.off[2]);
     const lk = new THREE.Vector3(...shot.look);
+    const off = new THREE.Vector3(shot.off[0] + drift, shot.off[1], shot.off[2]).sub(lk).multiplyScalar(shotReach()).add(lk);
     if (cine.cut) {
       cine.off.copy(off);
       cine.look.copy(lk);
@@ -233,8 +283,7 @@ function updateCamera(dt) {
     const lookW = cine.look.clone().applyAxisAngle(up, cine.yaw).add(base);
     camera.position.y = Math.max(0.25, camera.position.y);
     camera.lookAt(lookW);
-    camera.fov += (shot.fov - camera.fov) * Math.min(1, dt * 2);
-    camera.updateProjectionMatrix();
+    easeFov(shot.fov, dt);
     controls.target.copy(lookW);
   }
   lastFocus.copy(focus);
@@ -254,42 +303,69 @@ function setGaitIndex(i) {
   loco.forcedGait = null;
   loco.targetSpeed = GAIT_SPEEDS[gaitIndex];
 }
-addEventListener('keydown', (e) => {
-  if (e.target.closest && e.target.closest('.lil-gui')) return;
-  keys.add(e.code);
-  const stopDemo = () => {
-    if (state.demo) {
-      state.demo = false;
-      gui.controllersRecursive().forEach((c) => c.updateDisplay());
-    }
-  };
-  if (e.code === 'KeyW' || e.code === 'ArrowUp') (stopDemo(), setGaitIndex(gaitIndex + 1));
-  if (e.code === 'KeyS' || e.code === 'ArrowDown') (stopDemo(), setGaitIndex(gaitIndex - 1));
-  if (e.code === 'Space') (stopDemo(), setGaitIndex(0));
-  if (/Digit[1-5]/.test(e.code)) (stopDemo(), setGaitIndex(+e.code.slice(5) - 1));
-  if (e.code === 'KeyC') {
+// Everything the keys and the on-screen buttons can do. The ones that ride the
+// horse take over from the demo tour.
+let uiHidden = false;
+function stopDemo() {
+  if (state.demo) {
+    state.demo = false;
+    gui.controllersRecursive().forEach((c) => c.updateDisplay());
+  }
+}
+const ACTIONS = {
+  faster: () => (stopDemo(), setGaitIndex(gaitIndex + 1)),
+  slower: () => (stopDemo(), setGaitIndex(gaitIndex - 1)),
+  halt: () => (stopDemo(), setGaitIndex(0)),
+  camera: () => {
     const modes = ['orbit', 'cinematic', 'side'];
     state.camera = modes[(modes.indexOf(state.camera) + 1) % modes.length];
     cine.cut = true;
     gui.controllersRecursive().forEach((c) => c.updateDisplay());
-  }
-  if (e.code === 'KeyM') {
+  },
+  slowmo: () => {
     // cycle 1×, 2×, 4×, 8×, 16× slow motion
     const i = SLOWMO_STEPS.findIndex((s) => s > state.slowmo + 1e-6);
     state.slowmo = i < 0 ? 1 : SLOWMO_STEPS[i];
     gui.controllersRecursive().forEach((c) => c.updateDisplay());
-  }
-  if (e.code === 'KeyF') {
+  },
+  stats: () => {
     state.stats = !state.stats;
     perf.setVisible(state.stats);
     gui.controllersRecursive().forEach((c) => c.updateDisplay());
-  }
-  if (e.code === 'KeyH') {
-    document.getElementById('hud').classList.toggle('hidden');
-    gui.show(gui._hidden);
-  }
+  },
+  hide: () => {
+    uiHidden = !uiHidden;
+    document.getElementById('hud').classList.toggle('hidden', uiHidden);
+    gui.show(!uiHidden);
+    touch.setHidden(uiHidden);
+  },
+  fullscreen: () => {
+    if (document.fullscreenElement) document.exitFullscreen?.();
+    else document.documentElement.requestFullscreen?.().catch(() => {});
+  },
+};
+const KEY_ACTIONS = { KeyW: 'faster', ArrowUp: 'faster', KeyS: 'slower', ArrowDown: 'slower', Space: 'halt', KeyC: 'camera', KeyM: 'slowmo', KeyF: 'stats', KeyH: 'hide' };
+addEventListener('keydown', (e) => {
+  if (e.target.closest && e.target.closest('.lil-gui')) return;
+  // Space or Enter on a focused on-screen button presses that button
+  if (e.target.closest && e.target.closest('#touch') && (e.code === 'Space' || e.code === 'Enter')) return;
+  keys.add(e.code);
+  if (/^Digit[1-5]$/.test(e.code)) (stopDemo(), setGaitIndex(+e.code.slice(5) - 1));
+  else if (KEY_ACTIONS[e.code]) ACTIONS[KEY_ACTIONS[e.code]]();
 });
 addEventListener('keyup', (e) => keys.delete(e.code));
+addEventListener('blur', () => keys.clear()); // a key let go in another window
+
+// On-screen controls: shown on touch screens (?touch=1 forces them, ?touch=0
+// turns them off), and as soon as a finger touches a screen that has a mouse too
+const touch = new TouchControls(document.getElementById('touch'), (name) => ACTIONS[name]());
+if (params.get('touch') !== '0') {
+  if (support.touch || params.get('touch') === '1') touch.show();
+  else addEventListener('pointerdown', (e) => e.pointerType === 'touch' && touch.show());
+}
+// iOS Safari ignores user-scalable=no: stop pinches on the buttons and panel
+// from zooming the page (the canvas handles its own pinch)
+if (support.touch) addEventListener('gesturestart', (e) => e.preventDefault());
 
 // Demo: cycle through the gaits on a gentle curving route
 const demo = { t: 0, seq: [[1, 4], [2, 6], [3, 7], [4, 8], [3, 4], [2, 4], [1, 4], [0, 4]], i: 0 };
@@ -355,7 +431,7 @@ fLook
     params.set('quality', v);
     location.search = params.toString();
   });
-if (innerWidth < 700) gui.close();
+if (support.touch || innerWidth < 700 || innerHeight < 500) gui.close(); // phones, tablets: keep the view clear
 
 // ---------------------------------------------------------------------------
 // Condition: dust builds with distance travelled; sweat builds with sustained
@@ -428,7 +504,7 @@ if (params.has('capture')) {
 document.getElementById('loader').classList.add('done');
 hud.classList.remove('hidden');
 window.__ready = true;
-window.__app = { horse, loco, hair, world, camera, state, renderer, scene, composer };
+window.__app = { horse, loco, hair, world, camera, state, renderer, scene, composer, support, touch, quality };
 
 const hudSlow = document.getElementById('hudSlow');
 
@@ -441,9 +517,11 @@ function frame() {
   simDt = dt;
   audio.slow = state.slowmo;
   if (state.demo) updateDemo(dt);
-  let steer = 0;
+  let steer = touch.steer();
   if (keys.has('KeyA') || keys.has('ArrowLeft')) steer += 1;
   if (keys.has('KeyD') || keys.has('ArrowRight')) steer -= 1;
+  steer = Math.max(-1, Math.min(1, steer));
+  if (steer && state.demo) stopDemo(); // steering takes the reins from the tour
   if (!state.demo) loco.steer += (steer - loco.steer) * Math.min(1, dt * 5);
 
   loco.update(dt);
@@ -461,6 +539,7 @@ function frame() {
   hudGait.textContent = loco.standing ? 'Standing' : loco.gaitName + leadText;
   hudSpeed.textContent = `${(loco.speed * 3.6).toFixed(0)} km/h`;
   hudSlow.textContent = state.slowmo > 1 ? `Slow motion ${+state.slowmo.toFixed(1)}×` : '';
+  if (touch.shown) touch.update(state);
 
   composer.render();
   perf.end(realDt);
