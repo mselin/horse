@@ -219,8 +219,13 @@ browser and the quality in use.
 7. **World** (`src/world/World.js`):
    - physical sky with clouds and sky-based lighting
    - golden-hour sun with shadows following the horse
-   - procedural ground and 70k wind-blown grass blades
-   - distant hills and hoof dust
+   - a dry late-summer prairie: up to 90k grass blades (30k on `low`) in
+     clumps, with seed heads and a few flowers; light shines through the
+     blades and dims toward their base, and gusts sweep across the field
+   - the ground under the grass shows thatch close up and takes on the
+     grass colour at a distance and at low view angles, so the field looks
+     continuous to the horizon
+   - distant hills, haze that is warmer toward the sun, and hoof dust
    - post-processing: bloom, warm grade, vignette and grain
 
 See [docs/RESOURCES.md](docs/RESOURCES.md) for every reference used.
