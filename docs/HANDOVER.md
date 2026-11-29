@@ -16,9 +16,9 @@ Do mobile controls and browser detections
 
 1. Branch `mobile-controls` from `main` d8463d7, record task and plan. Check: this file committed on the branch. **Done.**
 2. Feature detection (`src/support.js`) and failure messages: WebGL 2, module workers, float render targets, IndexedDB (optional, with a timeout), touch / coarse pointer, `deviceMemory`; a classic boot script in `index.html` for browsers that cannot run the module at all, and for load errors. Phones and low-memory devices default to `quality=low` unless `?quality` is given. Check: stubbed WebGL 2 or a failing worker shows the message, no page errors; desktop unchanged. **Done.**
-3. Touch controls (`src/touch.js`, markup in `index.html`): hold to steer, faster / slower, halt, camera, slow motion, hide UI; the same actions as the keys (input refactored into one action table); HUD shows touch hints instead of keys; safe areas; no page zoom or scroll. Check: in emulated Pixel and iPhone (Chromium), taps change gait, steer turns the horse, demo stops; screenshots portrait and landscape look right. **Done on Pixel** (iPhone run pending). Added: portrait framing for the cinematic shots, panel starts closed on touch screens.
-4. Smoke test: add a phone pass (auto low quality, touch controls work) and an unsupported-browser pass. Check: `npm run test:smoke` passes locally, and its time stays reasonable. **Written** (three passes; computer and phone share a browser profile, so the phone reuses the bake); not yet run.
-5. Docs (README controls, URL options, checks table; this file), push, PR. README **done** (touch-controls table, "Browsers and devices", `?touch`, smoke-test row). Check: PR open, All checks passed green; merge when the owner says "merge it".
+3. Touch controls (`src/touch.js`, markup in `index.html`): hold to steer, faster / slower, halt, camera, slow motion, hide UI; the same actions as the keys (input refactored into one action table); HUD shows touch hints instead of keys; safe areas; no page zoom or scroll. Check: in emulated Pixel and iPhone (Chromium), taps change gait, steer turns the horse, demo stops; screenshots portrait and landscape look right. **Done** (Pixel and iPhone). Added: portrait framing for the cinematic shots, panel starts closed on touch screens.
+4. Smoke test: add a phone pass (auto low quality, touch controls work) and an unsupported-browser pass. Check: `npm run test:smoke` passes locally, and its time stays reasonable. **Done:** passes locally in 23 s (three passes; computer and phone share a browser profile, so the phone reuses the bake; the phone pass renders one frame, `?still`).
+5. Docs (README controls, URL options, checks table; this file), push, PR. README **done** (touch-controls table, "Browsers and devices", `?touch`, smoke-test row). PR: see Changes. Check: PR open, All checks passed green; merge when the owner says "merge it".
 
 ## Established
 
@@ -59,7 +59,7 @@ Do mobile controls and browser detections
   - `src/touch.js` (new): `TouchControls` (click actions, hold-to-steer by pointer capture, hide/show, captions).
   - `src/main.js`: support gate and `halt()`; auto quality (`low` on phones, tablets, ≤4 GB); 8-bit render target without float; shadow size capped; context-lost and bake-failure messages; input as one `ACTIONS` table for keys and buttons; steering stops the demo; touch controls shown on touch screens, `?touch=0|1`, or the first touch; portrait screens move cinematic cameras back by 1/aspect (`shotReach`); orbit eases back to 38° fov; panel starts closed on touch screens.
   - `src/stats.js`: Browser row. `src/style.css`: problem box, touch controls, safe areas, small-screen HUD.
-  - `tests/smoke.mjs`: passes 1 (no WebGL 2 → message), 2 (computer, as before, plus no touch controls), 3 (Pixel 7: auto low, controls shown, tap faster → walk, demo off, touch hints).
+  - `tests/smoke.mjs`: passes 1 (no WebGL 2 → message), 2 (computer, as before, plus no touch controls), 3 (Pixel 7, `?still`: auto low, controls shown, a tap on faster stops the demo and raises the target speed, touch hints).
   - `README.md`: touch-controls table, "Browsers and devices", `?touch=0|1`, smoke-test description.
 - Merged before this task: #13 `canter-head` (merge commit d8463d7), docs only.
 
@@ -70,7 +70,9 @@ Do mobile controls and browser detections
 - Scratch `mobile-check.cjs` against `vite preview` :4180 (software GL): nowebgl2, blocked, noworker (iPhone UA), badworker each show the right message, no page errors. Pixel 7: quality `low` (auto), controls shown, 3× faster → 5 m/s, slower → 3.8, held steer turns (yaw 0 → 0.22), camera/slow motion captions follow, hide leaves only "show", halt → 0, no errors.
 - Scratch `frame-check.cjs` (persistent profile, reuses the bake): Pixel cinematic shots 0–4 fit in portrait after `shotReach`; iPhone, iPhone/Pixel landscape, iPad layouts look right. The chase shot (2) is washed out by the low sun on desktop too: existing, not from this branch.
 - Desktop recheck (1280×720, `?nodemo&quality=low`): no touch controls, keys hint shown, W → 1.8, A held steers, no errors. html-validate 11.21.1 passes after the README/markup edits.
-- Not yet: iPhone touch run (in progress: 3× faster → 5, slower → 3.8 so far), smoke test with new passes.
+- iPhone 13 (emulated, Safari UA): auto low, controls shown, 3× faster → 5, slower → 3.8, held steer turns (yaw → 0.22), captions follow, hide leaves only "show", halt → 0, no errors.
+- `npm run test:smoke`: passes in 23 s (no WebGL 2 message; computer canter, 88 740 vertices, dropdown Canter, no touch controls; phone low, demo on, faster 1.8 → 3.8, demo off, touch hints).
+- Not verified: real phones and tablets (only Chromium device emulation); iOS Safari fullscreen, `gesturestart`, safe areas and memory limits.
 
 ## Dead ends
 
@@ -82,6 +84,7 @@ Do mobile controls and browser detections
 - The no-reload Vite server (watching off) keeps serving the old modules after an edit: restart it before capturing, or pass the change with `?gp=`.
 - The silhouette "head vs neck" measure swings with the face angle, so it is unreliable for tuning the canter nod; use the skeleton measure from `npm run gait-timing`. Its head window must exclude pixels below the chest, or a reaching fore hoof gets counted.
 - "Lower the hip joint": the hip height (1.27 m) and segment lengths agree with published hindlimb data; the real cause was the hock being fixed in stance.
+- In the smoke test's phone pass, a Playwright tap on the running page took 30–40 s: software WebGL renders the Pixel viewport at about 1.3 s a frame and every protocol call waits for the main thread. The pass loads `?still` (one frame) instead.
 - Vite's dev server hot-reloads open pages on every edit, which kills Playwright captures; capture from a server with `hmr: false` and file watching off.
 - Journal hosts (pmc.ncbi.nlm.nih.gov, research-portal.uu.nl, pub.epsilon.slu.se) cannot be fetched from this environment; papers are cited from search summaries and marked as such.
 - Gallop trunk pitch: the only side-on gallop is `seg03` (desert). `wha-45m36s…` (snow gums) is mostly hidden by branches and 3/4; `wha-46m32s…` (alpine plain) is a distant herd, horses overlapping. Neither separates trunk pitch from neck motion.
@@ -89,12 +92,13 @@ Do mobile controls and browser detections
 
 ## Next
 
-After the iPhone scratch run ends, rebuild (`node node_modules/vite/bin/vite.js build`) and run `time npm run test:smoke`; fix until it passes, then commit, push `mobile-controls` and open the PR (plan step 5).
+Wait for All checks passed on the PR; merge (merge commit) when the owner says "merge it", then unsubscribe from its activity.
 
 Candidates after this task, from the roadmap:
 - Gallop trunk pitch: the footage's withers window rises about twice as much as ours (10.7% against 5.2%); needs a cleaner side-on gallop to separate trunk pitch from neck motion. The withers window's height also carries the camera's motion, so check a differential measure (withers minus croup) first.
 - Quantise speed changes to the stride cycle.
 - Pastern approaching horizontal at the gallop.
+- The chase shot (cinematic shot 2) looks into the low morning sun and is washed out, on desktop too.
 - Turn on the forehand (pivot about the forefeet) when turning on the spot.
 - Chewing, lip movement, skin twitches at rest, muscle bulging under load.
 - Dual-quaternion skinning or corrective shapes for volume loss at stifle and elbow.

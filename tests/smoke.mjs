@@ -83,14 +83,16 @@ try {
   await ctx.close();
   ctx = null;
 
-  // 3. phone: low quality picked by itself, on-screen controls, a tap rides
+  // 3. phone: low quality picked by itself, on-screen controls, a tap rides.
+  // One frame only (?still): software WebGL takes over a second a frame at
+  // this size, and every step of a tap would wait for one.
   const { defaultBrowserType, ...pixel } = devices['Pixel 7'];
   ctx = await chromium.launchPersistentContext(profile, { args: ARGS, ...pixel });
   const phone = await ctx.newPage();
   watch(phone, 'phone');
-  await phone.goto(BASE);
-  await phone.waitForFunction(() => window.__ready === true, null, { timeout: 240000 });
-  const before = await phone.evaluate(() => ({ quality: window.__app.quality, demo: window.__app.state.demo }));
+  await phone.goto(`${BASE}?still`);
+  await phone.waitForFunction(() => window.__stillDone === true, null, { timeout: 240000 });
+  const before = await phone.evaluate(() => ({ quality: window.__app.quality, demo: window.__app.state.demo, targetSpeed: window.__app.loco.targetSpeed }));
   const controls = await phone.isVisible('#touch [data-hold="1"]');
   await phone.tap('#touch [data-act="faster"]');
   const after = await phone.evaluate(() => {
@@ -102,7 +104,8 @@ try {
   if (before.quality !== 'low') errors.push(`phone: expected quality low, got ${before.quality}`);
   if (!before.demo) errors.push('phone: the demo tour was not running');
   if (!controls) errors.push('phone: the on-screen controls are not shown');
-  if (after.demo || after.targetSpeed !== 1.8) errors.push(`phone: after a tap on faster, demo ${after.demo} and target speed ${after.targetSpeed}; expected the walk (1.8) and no demo`);
+  if (after.demo || !(after.targetSpeed > before.targetSpeed))
+    errors.push(`phone: after a tap on faster, demo ${after.demo} and target speed ${before.targetSpeed} → ${after.targetSpeed}; expected the demo off and a faster gait`);
   if (after.keysHint || !after.touchHint) errors.push('phone: the HUD shows the keyboard hints, not the touch hints');
 } catch (e) {
   errors.push(String(e));
