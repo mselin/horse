@@ -17,11 +17,11 @@ Also research how the grass / praerie could look more realistic and then impleme
 ## Plan
 
 1. Branch `grass` from `main` 8518724, record task and plan. Check: this file committed on the branch. **Done.**
-2. Research: real-time grass techniques (blade shape, clumping, colour, translucency, AO, wind, distance blending, LOD) and what a dry late-summer prairie looks like. Check: findings with sources in `docs/handover/grass-research.md`, folded into Established. **In progress.**
-3. Baseline: screenshots of the current grass (desktop and Pixel; orbit and cinematic shots) and frame time. Check: images in the scratchpad, numbers here.
-4. Implement in `src/world/World.js`: blades, clumps and species mix; colour; lighting; wind; ground and hills matched to the grass in the distance. Check: build passes, before/after screenshots look more real, frame time on `low` within about 10 % of the baseline.
+2. Research: real-time grass techniques and what a dry late-summer prairie looks like. Check: findings with sources in `docs/handover/grass-research.md`, folded into Established. **Done.**
+3. Baseline: screenshots of the current grass (desktop and Pixel; orbit and cinematic shots) and frame time. Check: images in the scratchpad, numbers here. **Done** (see Verification).
+4. Implement in `src/world/World.js`: blades, clumps and species mix; colour; lighting; wind; ground and hills matched to the grass in the distance. Check: build passes, before/after screenshots look more real, frame time on `low` within about 10 % of the baseline. **Implemented (captures a7 look right); frame time being measured.**
 5. Verify: `npm run test:motion`, `npm run test:smoke`, html-validate if markup changes. Check: all pass.
-6. Docs (README World item and perf note; this file), push, PR. Check: PR open, All checks passed green; merge when the owner says "merge it".
+6. Docs (README World item and perf note; this file; fold `docs/handover/grass-research.md` into README and delete it), push, PR. Check: PR open, All checks passed green; merge when the owner says "merge it".
 
 ## Established
 
@@ -37,7 +37,10 @@ Also research how the grass / praerie could look more realistic and then impleme
 - **Reference footage:** 18 documentary clips + 4 green-screen clips on the `video-snippets` branch, labelled in its `video/README.md`. Third-party material: never merge into `main`; only measurements go into `docs/VIDEO-REFERENCE.md`. The repo is public; the owner was advised to move or delete that branch when done.
 - **Working agreement in practice:** open a PR, wait for green, merge (merge commit) when the owner says "merge it". PRs are created with `gh api repos/mselin/horse/pulls` (GraphQL is blocked here) and merged with `gh api -X PUT …/pulls/N/merge -f merge_method=merge -f sha=<head>`. No model names in commits, PRs or code.
 - **Mobile and browser support** (#14): `src/support.js` (WebGL 2, module workers, float targets, max texture, touch, phone/tablet, `deviceMemory`), `src/touch.js`, one `ACTIONS` table for keys and buttons (src/main.js). Phones, tablets and ≤4 GB devices start at `low` quality (`grass 30000`).
-- **Grass before this task** (`src/world/World.js`): `buildGrass()` instanced single-quad blades `PlaneGeometry(0.022, 0.34, 1, 4)`, count from the quality preset (30k / 60k / 90k), wrapped by `mod` in a 26 m radius around the camera focus and faded out by height from 0.7R; density and height from `wFbm(wpos*0.08)`; Lambert, two-colour base-to-tip gradient; wind is two sines; the horse pushes blades aside. `buildGround()` is a 3 km Lambert plane with fbm dirt / dry grass / green patches and a bump normal; `buildHills()` a ring 180–1400 m. Sun at time of day 0.045 (about 10° up), fog `FogExp2 '#d8b991' 0.0021`.
+- **Grass before this task:** single-quad blades `PlaneGeometry(0.022, 0.34, 1, 4)` scattered evenly, two-colour gradient, two-sine wind, plain Lambert; ground a dirt/grass fbm plane; hills pale and fog-whitened. Read as stubble on sand.
+- **Research** (`docs/handover/grass-research.md`; only github.com was fetchable, the rest is from search summaries): Ghost of Tsushima (GDC 2021: curved blades, rounded normals, clumps, edge-on thickening, fewer/wider far blades), GodotGrass, Unity-Grass, al-ro three.js grass (ground coloured like the grass so gaps read as grass; forward scatter `pow(dot(-V,L),n)`), Beer-Lambert sun penetration and gap fraction, the hotspot (opposition) effect, tallgrass prairie palette (bluestem bronze, turkeyfoot heads, silver seed heads).
+- **Grass now** (`src/world/World.js` `buildGrass`): clumps (4–12 blades, 2 % flower clumps, 22 % seeding) of curved 9-vertex blades; an inner 9 m tile (55 % of the count, centred toward the camera) inside the 26 m outer tile; blades built in the `beginnormal_vertex` replacement (it runs before `begin_vertex`); hidden blades exit early (`gl_Position` off screen). Normal = face normal tilted by the bend, rounded across the width, blended to up with distance (fixes the old black back faces from DoubleSide). `GRASS_LIGHT` replaces `lights_lambert_pars_fragment`: wrapped diffuse, back and forward transmission, sheen, sun penetration `exp(-0.35·dens·(1-t)/sinSun)`, hotspot, sky AO at the base. Gusts are a travelling noise shared with the ground.
+- **Ground and hills now:** ground = thatch streaks along the wind, dirt only in the thinnest patches, close-up straw; it turns into a grass-canopy colour by the view-angle gap fraction and with distance (`gCover`), glows toward the sun like the blades (`CANOPY_LIGHT`). One haze (`HAZE_FRAGMENT`, toward-sun tint, `HAZE_K` 0.55, hills 0.3) on grass, ground and hills, so there is no step where the blades end. `wFbm3` (3 octaves) for the patch noise, which grass and ground must share.
 - **Head-swing measurements** (gallop #11, canter #13): figures and method in `docs/VIDEO-REFERENCE.md`. Only differential measures (head above withers) are camera-independent; footage withers height carries camera motion.
 - **Scratch tools** (this session's scratchpad `/tmp/claude-0/-home-user/d50c5ecc-…/scratchpad`, not in the repo): `tools/csil.sh name [gp] [speed]` does the same for the canter (25 frames a stride, contact from the LH stance flags); `tools/strides.py` (same arguments as `headbob.py`) fits the stride sine per stride and over all frames; `tools/gsil.sh name [gp] [speed]` captures our gallop at 25 fps (11 frames a stride, `?nohair`, mirrored) and runs `tools/headbob.py`; `heights.mjs gait speed key=val…` gives skeleton heights by phase; the no-reload Vite server is `vite.nohmr.mjs` on port 5174.
 - **History** (`git log --first-parent main`):
@@ -58,13 +61,16 @@ Also research how the grass / praerie could look more realistic and then impleme
 
 ## Changes
 
-- `horse`, branch `grass` (from `main` 8518724): handover only so far.
+- `horse`, branch `grass` (from `main` 8518724): grass, ground, hills and haze in `src/world/World.js` (uncommitted until this push; see git log).
 - Merged before this task: #14 `mobile-controls` (merge commit 8518724).
 
 ## Verification
 
 - `main` at 8518724 (#14): all checks and Publish succeeded; the live site serves the new markup.
-- Grass task: nothing run yet.
+- Baseline (scratch `grass-check.cjs`, `?nodemo&capture`, one frame a view, software GL; baseline build served from `dist-before` on :4181): views orbit, into (looking into the sun), behind, wide, far, cinematic c0/c2/c4. Looks: sparse thin blades on bare sandy ground (stubble, not prairie), dark brown blade bases read as burnt, a visible edge where the blades end at 26 m, pale sand-white hills (dunes), blades black against the sun with no glow.
+- Baseline frame time (4 renders, readPixels sync; software GL, relative only): desktop 1280×720 `low` 2635 ms (no grass 2283), `medium` 4150 ms (no grass 3423); Pixel 7 `low` 2434 ms. Grass costs about 13 % on `low`, 18 % on `medium`.
+- After (captures a5–a7, desktop `medium`, scratch `grass/sheet-a7.jpg`): golden clumps with seed heads, thatch ground, tawny hills (were grey #7B7E7B), no edge at 26 m, seed heads glow white against the sun; no page errors. Into-sun and chase shots are still washed out by bloom (pre-existing).
+- Unverified so far: frame time after, Pixel low look, midday look, `npm run test:motion`, `npm run test:smoke`.
 
 ## Dead ends
 
@@ -84,7 +90,7 @@ Also research how the grass / praerie could look more realistic and then impleme
 
 ## Next
 
-Read `docs/handover/grass-research.md` when the research subagent returns; take baseline screenshots meanwhile (build, `vite preview --port 4180`, scratch `frame-check.cjs`).
+Read `perf-a7.log` in the scratchpad (desktop low/medium and Pixel low frame time, plus Pixel and midday captures); if `low` is more than about 10 % over 2635 ms, cut cost (fewer outer-tile blades, skip the ground fbm far away). Then tests, README, fold the research file in, PR.
 
 Candidates after this task, from the roadmap:
 - Gallop trunk pitch: the footage's withers window rises about twice as much as ours (10.7% against 5.2%); needs a cleaner side-on gallop to separate trunk pitch from neck motion. The withers window's height also carries the camera's motion, so check a differential measure (withers minus croup) first.
@@ -98,4 +104,4 @@ Candidates after this task, from the roadmap:
 
 ## Subagent files
 
-- `docs/handover/grass-research.md`: grass and prairie rendering research (running).
+- `docs/handover/grass-research.md`: grass and prairie rendering research (complete; recommendations R1–R7 applied, R8 skipped as minor; to be folded into README and deleted).
