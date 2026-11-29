@@ -8,17 +8,17 @@ and "Known gaps" at the end of `docs/MOTION-NOTES.md`.
 
 ## Task
 
-continue
+Do mobile controls and browser detections
 
-(Taken as: #12 is merged, so start the next candidate. The first, gallop trunk pitch, has no usable footage (see Dead ends), so: the canter head's swing against the neck by silhouette, 4.2% of body length against the footage's 9.1%.)
+(Taken as: on-screen touch controls for phones and tablets, a HUD that fits them, and checks for what the page needs (WebGL 2, module workers) so an unsupported browser gets a clear message instead of a blank page or a stuck loader; phones and low-memory devices start at low quality.)
 
 ## Plan
 
-1. Branch `canter-head` from `main` f75146b, record task and plan. Check: this file committed on the branch. **Done.**
-2. Baseline: silhouette curves (head, withers window, head minus withers by stride phase) of the footage (`seg04` = `wha-02m25s…`, 0.6–5.4 s, period 25, contact 21.5) and of ours at 5.0 m/s, plus `npm run gait-timing -- canter 5`. Check: numbers under Established. **Done: the gap does not exist (see Established).**
-3. Find what makes the gap (neck swing amplitude, where along the neck it bends, face angle) by trying `?gp=` overrides, then change the canter parameters. Check: silhouette head-vs-withers swing near 9%, lowest ≈0.7; withers and croup rise and fall unchanged (12.5%, 3.1%); `npm run test:motion` passes; gallop unchanged. **Not needed: no parameter changed.**
-4. Phase-aligned pairs against the footage. Check: images viewed, differences noted. **Not needed: the model did not change since #9's pairs.**
-5. Docs (`VIDEO-REFERENCE.md`, `MOTION-NOTES.md`, this file), push, PR. Check: PR open, All checks passed green; merge when the owner says "merge it". **In progress: docs corrected.**
+1. Branch `mobile-controls` from `main` d8463d7, record task and plan. Check: this file committed on the branch. **Done.**
+2. Feature detection (`src/support.js`) and failure messages: WebGL 2, module workers, float render targets, IndexedDB (optional, with a timeout), touch / coarse pointer, `deviceMemory`; a classic boot script in `index.html` for browsers that cannot run the module at all, and for load errors. Phones and low-memory devices default to `quality=low` unless `?quality` is given. Check: stubbed WebGL 2 or a failing worker shows the message, no page errors; desktop unchanged.
+3. Touch controls (`src/touch.js`, markup in `index.html`): hold to steer, faster / slower, halt, camera, slow motion, hide UI; the same actions as the keys (input refactored into one action table); HUD shows touch hints instead of keys; safe areas; no page zoom or scroll. Check: in emulated Pixel and iPhone (Chromium), taps change gait, steer turns the horse, demo stops; screenshots portrait and landscape look right.
+4. Smoke test: add a phone pass (auto low quality, touch controls work) and an unsupported-browser pass. Check: `npm run test:smoke` passes locally, and its time stays reasonable.
+5. Docs (README controls, URL options, checks table; this file), push, PR. Check: PR open, All checks passed green; merge when the owner says "merge it".
 
 ## Established
 
@@ -33,19 +33,8 @@ continue
 - **Measuring tools in the repo:** `npm run gait-timing` (footfalls, duty, airborne share, pitch and head phase, tracking-up); `preview.html` with `?gait=…&speed=…`, `window.__step(dt)`, `?nohair`, `?gp=key:value,…` (README.md:220).
 - **Reference footage:** 18 documentary clips + 4 green-screen clips on the `video-snippets` branch, labelled in its `video/README.md`. Third-party material: never merge into `main`; only measurements go into `docs/VIDEO-REFERENCE.md`. The repo is public; the owner was advised to move or delete that branch when done.
 - **Working agreement in practice:** open a PR, wait for green, merge (merge commit) when the owner says "merge it". PRs are created with `gh api repos/mselin/horse/pulls` (GraphQL is blocked here) and merged with `gh api -X PUT …/pulls/N/merge -f merge_method=merge -f sha=<head>`. No model names in commits, PRs or code.
-- **Gallop baseline** (main a7041e6, 13.5 m/s), % of body length by stride phase 0.0–0.9 from the trailing hind's touchdown:
-  - Footage (`seg03.webm` = `wha-00m57s…`, 1.4–4.9 s, `MASK=dark`, period 11, contact 17.5): head above withers `-0.6 +3.2 +5.0 +3.9 +2.7 +3.6 +3.0 -7.0 -6.1 -7.6` (p-p 12.6, lowest 0.7–0.9); withers `-1.1 -2.7 -0.9 -3.6 -1.8 -4.3 -0.5 +4.6 +6.4 +3.8` (p-p 10.7, highest 0.7–0.9). The head stays steadier in space than the withers.
-  - Ours, silhouette (`?nohair`, mirrored with `hflip` so it faces left like the footage): head above withers p-p 4.1, lowest 0.6–0.7; withers p-p 6.5, highest 0.7–0.8.
-  - Ours, skeleton (nose minus `neck0`): p-p 2.6. `npm run gait-timing -- gallop 13.5`: pitch up at 0.78 (±3.5°), head low at 0.48 (±3.3 cm).
-  - Cause: at `nod` 0.2 the neck's stride swing nearly cancels the head lift that the trunk's pitch gives (nose ahead of the withers). Swing grows fast with `nod`: skeleton p-p 2.6 / 11.5 / 20.5 at 0.2 / 0.4 / 0.6; `nodPeak` 0.6 moves the low point to 0.8.
-- **Canter head swing baseline** (branch `canter-head`, code as `main` f75146b, 5.0 m/s), % of body length by stride phase 0.0–0.9 from the trailing hind's touchdown:
-  - Footage (`seg04`, 0.6–5.4 s, period 25, contact 21.5): head above withers `+1.0 +3.1 -1.0 +4.1 +3.1 +1.6 -2.4 -5.0 -1.9 -2.7` (p-p 9.1, lowest 0.7).
-  - Ours (`csil.sh base0`: 84 frames, 25 a stride, `?nohair`, mirrored, contact 5.5): `+0.4 +2.8 +4.2 +2.8 +1.1 -1.3 -2.5 -2.3 -2.8 -2.5` (p-p 7.0, lowest 0.6–0.9). Withers p-p 12.7, croup 2.9: as documented.
-  - Fitted with a sine at the stride frequency (`strides.py`, all frames together): footage ±3.2% highest at 0.30 (second harmonic ±1.1); ours ±3.5% highest at 0.26 (±0.9). They match. The footage's single strides differ wildly (±1.7 to ±12.8%), so its 10-bin p-p is inflated by noise.
-  - The documented 4.2 (old capture `c5n`, and `c4n` before the last neck edit, both 4.2) does not reproduce: the same capture settings (81 frames, dt 0.02312, cell 0.02) on today's code give 7.0; the pre-edit `neckCarriage -0.55, headOpen 0.3` via `?gp=` gives 7.9. Most likely a stale no-reload server (see Dead ends), not provable now.
-  - Skeleton: `npm run gait-timing -- canter 5`: 1.73 Hz, pitch up at 0.72 (±7.8°), head low at 0.68 (±18.5 cm), as documented.
-  - Gallop re-check (`gsil.sh gnow`, 13.5 m/s): head above withers p-p 13.2, lowest 0.8; withers p-p 5.2. The #11 figures stand.
-  - Footage withers height includes camera motion (single-stride fits vary ±3–13%); only differential measures (head above withers) are camera-independent.
+- **App startup and input** (`src/main.js`, as of `main` d8463d7): quality presets :26, default `medium` :28; renderer :35 (no WebGL 2 check, throws without one); composer target HalfFloat with 4× MSAA :50; keys :257 (W/S, 1–5, Space call `setGaitIndex` and stop the demo; C, M, F, H); steering reads the held `keys` set in `frame()`; `gui.close()` below 700 px wide. OrbitControls already orbit and pinch-zoom by touch. Vite builds for chrome111 / edge111 / firefox114 / safari16.4 (its `baseline-widely-available` default).
+- **Head-swing measurements** (gallop #11, canter #13): figures and method in `docs/VIDEO-REFERENCE.md`. Only differential measures (head above withers) are camera-independent; footage withers height carries camera motion.
 - **Scratch tools** (this session's scratchpad `/tmp/claude-0/-home-user/d50c5ecc-…/scratchpad`, not in the repo): `tools/csil.sh name [gp] [speed]` does the same for the canter (25 frames a stride, contact from the LH stance flags); `tools/strides.py` (same arguments as `headbob.py`) fits the stride sine per stride and over all frames; `tools/gsil.sh name [gp] [speed]` captures our gallop at 25 fps (11 frames a stride, `?nohair`, mirrored) and runs `tools/headbob.py`; `heights.mjs gait speed key=val…` gives skeleton heights by phase; the no-reload Vite server is `vite.nohmr.mjs` on port 5174.
 - **History** (`git log --first-parent main`):
   - #1 procedural Thoroughbred (sculpt, rig, gaits, mane/tail, scene)
@@ -60,20 +49,17 @@ continue
   - #10 handover docs
   - #11 gallop neck swings as far as in the footage (`nod` 0.45, `nodPeak` 0.6)
   - #12 Gait dropdown follows the gait; smoke test checks it
+  - #13 canter head swing re-measured: already matches the footage (docs only)
 
 ## Changes
 
-- `horse`, branch `canter-head` (from `main` f75146b), docs only:
-  - `docs/VIDEO-REFERENCE.md` canter table: ours 7.0 at 0.6–0.9 (was 4.2 at 0.9); new row for the stride-fitted swing (±3.2 at 0.30 footage, ±3.5 at 0.26 ours); a paragraph saying the old figure does not reproduce and no parameter changed.
-  - `docs/MOTION-NOTES.md:141`: canter head item ~ → ✓.
-  - this file.
-- Merged before this task: #12 `gait-dropdown` (merge commit f75146b): the Gait dropdown follows keys, the demo tour and `?gait=`; the smoke test checks it.
+- `horse`, branch `mobile-controls` (from `main` d8463d7): this file (plan).
+- Merged before this task: #13 `canter-head` (merge commit d8463d7), docs only.
 
 ## Verification
 
-- `main` at f75146b (#12): Site checks, Build and browser smoke test, All checks passed and Publish the horse succeeded. Live site (bundle `main-CgtQhqpP.js`, same as the local build): demo tour shows Walk at load; keys 5, ArrowDown, Space, W and choosing Trot and Gallop from the dropdown all keep the dropdown and target speed in step; no page or console errors.
-- This task: footage and ours measured by silhouette, stride sine fits, gait-timing and the gallop re-check (numbers under Established), all on a freshly started no-reload server.
-- Not run locally: the CI suite (no code changed). Unverified until the PR's checks pass.
+- `main` at d8463d7 (#13): Site checks, Build and browser smoke test, All checks passed and Publish the horse succeeded.
+- This task: nothing run yet.
 
 ## Dead ends
 
@@ -92,7 +78,7 @@ continue
 
 ## Next
 
-Plan step 5: push `canter-head`, open the PR (docs only), wait for All checks passed; merge when the owner says "merge it".
+Plan step 2: write `src/support.js` and the boot script, wire them into `src/main.js`.
 
 Candidates after this task, from the roadmap:
 - Gallop trunk pitch: the footage's withers window rises about twice as much as ours (10.7% against 5.2%); needs a cleaner side-on gallop to separate trunk pitch from neck motion. The withers window's height also carries the camera's motion, so check a differential measure (withers minus croup) first.
