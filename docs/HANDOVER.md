@@ -61,7 +61,7 @@ Also research how the grass / praerie could look more realistic and then impleme
 
 ## Changes
 
-- `horse`, branch `grass` (from `main` 8518724): grass, ground, hills and haze in `src/world/World.js` (uncommitted until this push; see git log).
+- `horse`, branch `grass` (from `main` 8518724): grass, ground, hills and haze in `src/world/World.js` (a6d3f76); README World items; `docs/RESOURCES.md` §6 Grass and prairie (sources from the research).
 - Merged before this task: #14 `mobile-controls` (merge commit 8518724).
 
 ## Verification
@@ -70,7 +70,8 @@ Also research how the grass / praerie could look more realistic and then impleme
 - Baseline (scratch `grass-check.cjs`, `?nodemo&capture`, one frame a view, software GL; baseline build served from `dist-before` on :4181): views orbit, into (looking into the sun), behind, wide, far, cinematic c0/c2/c4. Looks: sparse thin blades on bare sandy ground (stubble, not prairie), dark brown blade bases read as burnt, a visible edge where the blades end at 26 m, pale sand-white hills (dunes), blades black against the sun with no glow.
 - Baseline frame time (4 renders, readPixels sync; software GL, relative only): desktop 1280×720 `low` 2635 ms (no grass 2283), `medium` 4150 ms (no grass 3423); Pixel 7 `low` 2434 ms. Grass costs about 13 % on `low`, 18 % on `medium`.
 - After (captures a5–a7, desktop `medium`, scratch `grass/sheet-a7.jpg`): golden clumps with seed heads, thatch ground, tawny hills (were grey #7B7E7B), no edge at 26 m, seed heads glow white against the sun; no page errors. Into-sun and chase shots are still washed out by bloom (pre-existing).
-- Unverified so far: frame time after, Pixel low look, midday look, `npm run test:motion`, `npm run test:smoke`.
+- Frame time after (a7): desktop `low` 2662 ms (no grass 2268), so grass costs 394 ms against 352 before: +1 % on the frame, inside the 10 % budget.
+- Unverified so far: `medium` and Pixel `low` frame time, Pixel low look, midday look, `npm run test:motion`, `npm run test:smoke`.
 
 ## Dead ends
 

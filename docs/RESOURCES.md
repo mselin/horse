@@ -67,7 +67,19 @@ neck topline ≈ 0.85 m.
 | Yan, Tseng, Jensen, Ramamoorthi (2015), [*Physically-accurate fur reflectance*](https://sites.cs.ucsb.edu/~lingqi/publications/paper_fur.pdf); Yan & Jensen (2017), [*An efficient and practical near and far field fur reflectance model*](https://cseweb.ucsd.edu/%7Eravir/lingqi_fur2.pdf) | Why fur needs a fibre (cylinder) model. The real-time approximation here: anisotropic GGX whose highlight band runs across the fibre direction |
 | Kajiya & Kay (1989), *Rendering fur with three dimensional textures*; [KHR_materials_anisotropy](https://github.com/KhronosGroup/glTF/tree/main/extensions/2.0/Khronos/KHR_materials_anisotropy) | Hair highlight model and three.js `anisotropy` conventions |
 
-## 6. Research datasets (not bundled; possible future validation)
+## 6. Grass and prairie (drives `src/world/World.js`)
+
+Only the GitHub sources were read in full; the rest were consulted through search summaries.
+
+| Resource | Used for |
+| --- | --- |
+| Ghost of Tsushima grass talk, GDC 2021 ([GDC Vault](https://gdcvault.com/play/1027214); search summary) | Curved blades with normals rounded across the width; clumps that share height and facing; blades seen edge-on widened toward the camera; fewer but wider blades far away |
+| [GodotGrass](https://github.com/2Retr0/GodotGrass), [Unity-Grass](https://github.com/cainrademan/Unity-Grass), [al-ro grass (three.js)](https://github.com/al-ro/al-ro.github.io/blob/master/projects/grass/grass.js), [SimonDev Quick_Grass (three.js)](https://github.com/simondevyoutube/Quick_Grass) | Edge-on thickening, normals blended toward up with distance (no sparkle), wrapped diffuse, back and forward transmission (`pow(dot(-V,L), n)`), darker base. The ground is coloured like the grass canopy so the gaps between blades read as grass |
+| [Knowles, SIGGRAPH 2015 poster](https://history.siggraph.org/wp-content/uploads/2022/10/2015-Poster-48-Knowles_Increasing-realism-of-animated-grass-in-real-time-game-environments.pdf) (search summary) | Wind as gusts travelling across the field plus per-blade flutter |
+| Canopy optics: Beer–Lambert gap fraction `P(θ) = exp(−G·LAI/cos θ)`, G ≈ 0.5; dry shortgrass LAI ≈ 0.55 ([FAO AGRIS](https://agris.fao.org/search/en/records/65df2e5263b8185d9cab657c)); the hotspot ([UMB MODIS BRDF](https://umb.edu/spectralmass/terra_aqua_modis/modis), [Hapke form](https://ntrs.nasa.gov/api/citations/19970021464/downloads/19970021464.pdf)) (search summaries) | How far sunlight gets down into the grass, how much soil shows between the blades at each view angle, and the brightening with the sun straight behind the camera |
+| Late-summer prairie colour: bluestems ([Illinois Extension](https://extension.illinois.edu/blogs/garden-scoop/2018-10-25-fall-color-native-grasses-and-their-ornamental-uses), [Penn State Extension](https://extension.psu.edu/add-grasses-to-your-landscape-with-big-bluestem-and-little-bluestem)), feather grass ([Stipa pennata](https://wikiwand.com/en/Stipa_pennata)), [backlit grasses](https://gardeninggonewild.com/back-light-and-grasses/) (search summaries) | Palette: straw tips, olive bases, some bronze bluestem clumps, straw / dark turkeyfoot / silver seed heads, rare goldenrod, blazing-star and yarrow flowers; seed heads glowing against the sun |
+
+## 7. Research datasets (not bundled; possible future validation)
 
 | Resource | Notes |
 | --- | --- |
