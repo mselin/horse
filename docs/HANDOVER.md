@@ -53,7 +53,7 @@ Do mobile controls and browser detections
 
 ## Changes
 
-- `horse`, branch `mobile-controls` (from `main` d8463d7), pushed, no PR yet:
+- `horse`, branch `mobile-controls` (from `main` d8463d7), PR https://github.com/mselin/horse/pull/14:
   - `src/support.js` (new): `detectSupport()` (WebGL 2 / blocked, float targets, max texture, module workers, touch, phone/tablet, `deviceMemory`, `missing[]`), `defaultQuality()`, `describeMissing()`, `browserName()`.
   - `index.html`: `#problem` box in the loader; classic boot script `window.__problem(title, items, {note, actions})`, catches load errors and SyntaxErrors (too old); `nomodule` fallback; `#touch` controls markup; `.touchkeys` hint; `viewport-fit=cover`.
   - `src/touch.js` (new): `TouchControls` (click actions, hold-to-steer by pointer capture, hide/show, captions).
