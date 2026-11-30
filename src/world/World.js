@@ -162,8 +162,8 @@ vec3 hillColor(vec2 hp, vec3 wpos, float fold, out float brush) {
 `;
 
 export class World {
-  constructor(renderer, scene, { grass = 70000, shadowSize = 4096 } = {}) {
-    this.opts = { grass, shadowSize };
+  constructor(renderer, scene, { grass = 70000, nearShare = 0.55, nearTile = 9, shadowSize = 4096 } = {}) {
+    this.opts = { grass, nearShare, nearTile, shadowSize };
     this.renderer = renderer;
     this.scene = scene;
     this.center = new THREE.Vector3();
@@ -382,8 +382,8 @@ export class World {
   buildGrass() {
     const COUNT = this.opts.grass;
     const R = 26; // outer tile half-size around the camera focus
-    const RI = 9; // inner, denser tile
-    const INNER = Math.floor(COUNT * 0.55);
+    const RI = this.opts.nearTile; // inner, denser tile
+    const INNER = Math.floor(COUNT * this.opts.nearShare);
     // blade: rows of two vertices at t = 0, .35, .65, .85 and a tip at t = 1
     // (x across the blade -0.5..0.5, y = t); the rows near the top shape seed heads
     const ROWS = [0, 0.35, 0.65, 0.85];
@@ -462,7 +462,7 @@ export class World {
           uniform float uSunSin, uPx;
           varying float vGH, vCov;
           varying vec4 vGInfo;
-          varying vec3 vGUp;
+          varying vec3 vGUp, vGFace, vGRound;
           varying vec3 vWPos;
           ${GROUND_FN}`
         )
@@ -531,9 +531,14 @@ export class World {
           vec3 toCam = normalize(cameraPosition - vec3(wpos.x, 0.2, wpos.y));
           float edgeOn = pow(1.0 - abs(dot(vec3(face.x, 0.0, face.y), toCam)), 4.0);
           gp += vec3(viewMatrix[0][0], viewMatrix[1][0], viewMatrix[2][0]) * position.x * w * edgeOn * 1.2;
-          // normal: across the flat face, tilted by the bend, rounded across the width
-          vec3 bn = vec3(face.x, -2.0 * dot(bend, face) * t, face.y) + vec3(across.x, 0.0, across.y) * position.x * 1.4;
-          vec3 objectNormal = normalize(bn);
+          // normal: across the flat face, tilted by the bend, rounded across the width.
+          // The fragment shader flips only the face part on the back face, so the
+          // rounding bulges outward on both sides (flipping all of it made the back hollow).
+          vec3 nFace = vec3(face.x, -2.0 * dot(bend, face) * t, face.y);
+          vec3 nRound = vec3(across.x, 0.0, across.y) * position.x * 1.4;
+          vec3 objectNormal = normalize(nFace + nRound);
+          vGFace = normalMatrix * nFace;
+          vGRound = normalMatrix * nRound;
           vGH = t;
           vGInfo = vec4(kind, rb, aMeta.w, gust);
           vWPos = gp;
@@ -548,7 +553,7 @@ export class World {
           `#include <common>
           varying float vGH, vCov;
           varying vec4 vGInfo;
-          varying vec3 vGUp;
+          varying vec3 vGUp, vGFace, vGRound;
           varying vec3 vWPos;
           ${HAZE_PARS}
           ${GROUND_FN}`
@@ -590,6 +595,7 @@ export class World {
         .replace(
           '#include <normal_fragment_begin>',
           `#include <normal_fragment_begin>
+          normal = normalize(vGFace * faceDirection + vGRound);
           normal = normalize(mix(normal, normalize((viewMatrix * vec4(0.0, 1.0, 0.0, 0.0)).xyz), vGUp.x));`
         );
     };
