@@ -101,3 +101,14 @@ Researched for the far field: how renderers carry grass beyond the last blades (
 | --- | --- |
 | [hSMAL horse shape model (Li et al., 2021)](https://sites.google.com/view/cv4horses/project/hsmal) | SMAL-compatible horse template learned from 37 horse toys; 36 parts, 1,497 vertices. Research licence |
 | [PFERD: Poses for Equine Research Dataset (Li et al., *Scientific Data* 2024)](https://celiali.github.io/PFERD/) | Marker-based horse motion capture (100+ markers, 10 cameras). Could be used to validate or fit gait curves. Check the licence before any use |
+
+## 8. Sources for the next improvements (not yet used in the code)
+
+The improvement research of 2026-11 cites its sources in each proposal of the
+reports in [`research/`](research/): skinning and coat shading in
+[`look.md`](research/look.md), equine biomechanics and the licences of
+learned-motion data in [`motion.md`](research/motion.md), rendering and
+WebGPU status in [`render-perf.md`](research/render-perf.md), and GitHub,
+npm and CSP documentation in [`devops.md`](research/devops.md). The ranked
+list is [`IMPROVEMENTS.md`](IMPROVEMENTS.md). Move a source into the sections
+above once the code uses it.

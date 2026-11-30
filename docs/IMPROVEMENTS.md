@@ -1,0 +1,234 @@
+# Improvements: what to build next
+
+A ranked list of improvements across the horse's look, its motion, rendering and
+performance, and the DevOps and security side. It was written on 2026-11-30
+against `main` at ebd099e (#18), so every file:line below is as of that
+commit.
+
+Each item links to its full write-up in one of four reports in
+[`docs/research/`](research/). Those write-ups give the evidence, exact code
+changes, the verification plan and the sources:
+
+| Report | Covers |
+| --- | --- |
+| [`look.md`](research/look.md) | coat, mane and tail, facial hair, eyes, muzzle, skinning, muscles |
+| [`motion.md`](research/motion.md) | MOTION-NOTES gaps measured against published data; missing behaviours; learned and physics methods |
+| [`render-perf.md`](research/render-perf.md) | bundle, bake, startup, draw calls and triangles; shadows, AO, AA, tone mapping, sky; WebGPU |
+| [`devops.md`](research/devops.md) | the repository, Actions, dependencies, supply chain, Pages headers, CSP, CI quality |
+
+**How to read the ratings.** Impact / Effort / Risk.
+- Effort: S is a day or less, M a few days, L a week or more.
+- Risk is the chance of a visible regression or a broken build.
+
+**Caveats.**
+- Journal and most vendor pages could not be fetched from the research
+  environment. Those sources are cited from search summaries and marked as such
+  in the reports.
+- All captures and timings come from software WebGL (SwiftShader), not a real
+  GPU or phone. Frame times are relative.
+
+## Owner-only actions (settings, not code)
+
+These need an admin of the repository. They are not code changes, so no PR
+can make them. Exact commands are in the linked sections.
+
+| # | Action | Why | Detail |
+| --- | --- | --- | --- |
+| O1 | Take the `video-snippets` branch out of the public repository: keep a private copy, delete the branch, ask GitHub Support to purge the cached commits (4a58b5e, 2c19ab4, b7baeae). Add `*.webm`/`*.mp4` to `.gitignore` | 22 third-party clips, about 166 MB, are public under a GPL repository. This is a legal and licence exposure, not just hygiene | [devops 1](research/devops.md#1-take-the-video-snippets-footage-out-of-the-public-repository) |
+| O2 | Turn on Dependabot alerts and security updates | Both are off today, so a vulnerable dependency raises no alert | [devops 3](research/devops.md#3-dependabot-turn-on-alerts-and-security-updates-and-watch-npm-with-a-cooldown) |
+| O3 | Ruleset 27807252: drop the admin bypass (`always`) or set it to `pull_request`; require signed commits; allow merge commits only. Then turn off squash and rebase in the repository settings | Today an admin, or any token acting as one, can push straight to `main` or merge on red without a trace, so README.md:270-272 is not true | [devops 4](research/devops.md#4-make-the-ruleset-mean-what-the-readme-says) |
+| O4 | Turn on CodeQL default setup (JavaScript/TypeScript and Actions) | Free static analysis of the site code and the workflow | [devops 5](research/devops.md#5-turn-on-codeql-default-setup-javascripttypescript-and-actions) |
+| O5 | Turn on private vulnerability reporting (goes with a `SECURITY.md`, tier 1 below) | Gives reporters a private channel | [devops 9](research/devops.md#9-securitymd-and-private-vulnerability-reporting) |
+| O6 | Check Pages "Enforce HTTPS", the `github-pages` environment's branch policy (`main` only), and the Actions settings (allowed actions, default token read-only, PR approval) | The research token got 403 on these, so they are unverified | [devops open questions](research/devops.md#open-questions) |
+| O7 | Optional: delete the stale `feature/procedural-horse` branch | Fully merged, nothing on it | [devops 14](research/devops.md#14-small-hygiene-items-one-pr) |
+
+## Tier 1: quick wins (S, low risk)
+
+Each is a small PR. The order inside the tier is the suggested build order
+(see also [Suggested first PRs](#suggested-first-prs)).
+
+### DevOps and security
+
+| Item | Impact | Where | Verify |
+| --- | --- | --- | --- |
+| **CI hardening PR.** Deploy the `dist/` that was tested, from a deploy-only Pages job that never runs `npm` (today the Pages job runs `npm ci` and the build with `pages: write` + `id-token: write`, ci.yml:69-114). Do not cancel `main` deploys (`cancel-in-progress` only for PRs, ci.yml:12-14). `npm ci --ignore-scripts`, `npm audit signatures`, html-validate pinned in devDependencies (it floats today, ci.yml:29). Node from `.nvmrc` (24) via `node-version-file`, `engines >=22.12`. A bundle-size budget `test:size` (JS 240,000 / CSS 4,000 B gzip; today 225.6 kB / 1.8 kB). `dependabot.yml` for npm (monthly, 7/14-day cooldown, grouped). `SECURITY.md` | High (supply chain) | `.github/workflows/ci.yml`; target file in [devops Appendix A](research/devops.md#appendix-a-target-githubworkflowsciyml-proposals-2-7-8-10-12), linted clean with actionlint and zizmor; new `tools/size-check.mjs`, `.nvmrc`, `.github/dependabot.yml`, `SECURITY.md` | The PR's own run, then the first `main` deploy; actionlint |
+| **Content-Security-Policy and referrer policy as `<meta>`**, generated at build time by a small Vite plugin: `default-src 'none'; script-src 'self' <hashes>; style-src 'self' 'unsafe-inline'; worker-src 'self' blob:; connect-src 'self'; img-src 'self' data: blob:; font-src 'self' data:; object-src 'none'; base-uri 'none'; form-action 'none'` | Medium (defence in depth) | `vite.config.js` (`cspMeta()` plugin); both HTML entry points | Already tried during research: the smoke test passes with 0 violations, and removing `blob:` makes it fail. See the CSP note under [interactions](#where-proposals-interact) |
+| **Hygiene PR**: lockfile licence says MIT (package-lock.json:10) against GPL-3.0-or-later; `build.rollupOptions` → `rolldownOptions` (deprecated in Vite 8); the stale comment at ci.yml:54-55; the README CI table (it says only "All checks passed" is required; both it and "Build and browser smoke test" are); `stats.js` `innerHTML` → `textContent` | Low | see [devops 14](research/devops.md#14-small-hygiene-items-one-pr) | `npm run build`, CI |
+| **Keep the smoke test's screenshots** as a CI artifact on every run (visual regression, step 1) | Medium: today a broken shader or lighting change passes CI if it logs no error | `tests/smoke.mjs`, an `upload-artifact` step | Download the artifact from the PR run |
+
+### Motion
+
+| Item | Impact | Where | Verify |
+| --- | --- | --- | --- |
+| **Lean into turns at the physical angle, about the ground** ([P2](research/motion.md#p2-lean-into-turns-at-the-physical-angle-about-a-ground-level-axis-high-s-risk-lowmedium)). Today `leanT = -clamp(v·ω/g, ±0.5) × 0.55` (Locomotion.js:448), 7.2° where physics gives 12.8°, and the roll is about the trunk, so the hooves slide sideways. Use `atan(v·ω/g)` × ~0.95 and roll about the ground (shift the trunk by −H·sin θ, lower it by H(1 − cos θ), :469-471); widen the leg abduction clamp (±0.25, :607) if needed | High | `src/horse/Locomotion.js` | `npm run test:motion` (slip, reach); a turn capture from the front. Source: Brocklehurst, Weller & Pfau 2014 |
+| **Gallop trunk pitch larger, growing with speed** ([P1](research/motion.md#p1-gallop-trunk-pitch-larger-and-growing-with-speed-high-s-risk-lowmedium)). Ours is ±3.5° (`pitch: 0.055`, gaits.js:147); published ±6.3° at 9 m/s to ±9.9° at 17 m/s. Add `pitchFast` (≈ 0.155, slow end ≈ 0.10) to the gallop and NUMERIC_KEYS (gaits.js:178-182), lerp it in `pitchT` (Locomotion.js:445); re-check `nod` 0.45 | High | `src/horse/gaits.js`, `src/horse/Locomotion.js` | `npm run gait-timing` (pitch ±6–7° at 10 m/s, ±9–10° at 16 m/s), `npm run test:motion`; tune with `?gp=pitch:0.1,nod:0.5`. Source: Wilson/Witte SICB abstract (search summary) |
+| **Speed changes locked to the stride by leg loads** ([P5](research/motion.md#p5-speed-changes-locked-to-the-stride-by-leg-loads-medium-s-risk-low)): step speed up only while the hinds carry load and down while the fores do | Medium | Locomotion.js:253-254 | `npm run test:motion` (trunk acceleration spikes), watch a walk → gallop → halt |
+| **Pastern near horizontal at the gallop** ([P9](research/motion.md#p9-pastern-near-horizontal-at-the-gallop-medium-s-risk-lowmedium)): today the pastern stays about 30° from horizontal; a speed-dependent `fetlockExtFast` (0.6 → 0.8–0.85) brings it to about 13°, with the fetlock following the leg's load (McGuigan & Wilson 2003) | Medium | `fetlockExt` gaits.js:141 (canter :93), Locomotion.js:602-606; check `bodyDrop` gaits.js:152 | `npm run gait-timing`, a hind-leg capture at mid-stance |
+
+### Look
+
+| Item | Impact | Where | Verify |
+| --- | --- | --- | --- |
+| **Close-range coat strands** that break the tile or wood-grain look ([look 3](research/look.md#3-close-range-coat-strands-break-the-tilewood-grain-look-medium--s--low)) | Medium | `src/horse/coat.js:148-262` | Captures `view=eyeclose\|hindlegs\|muzzle\|side`; a dolly-in to check nothing pops at the octave switch |
+| **Lay-aware coat specular**: a highlight shifted along the hair lay and a coloured second lobe ([look 4](research/look.md#4-lay-aware-coat-specular-shifted-r-lobe-and-a-coloured-trt-lobe-medium--s--low)). Today flipping the lay changes nothing | Medium | coat.js L346-355, L373-385 | `view=q34` with the lay flipped by a debug uniform must now differ; front- and back-lit pairs |
+| **Facial hairs** lit, tapered and faded by coverage ([look 5](research/look.md#5-facial-hairs-as-lit-tapered-coverage-faded-strands-medium--sm--low)) | Medium | `src/horse/FacialHairs.js:32-40`, `:158-209` | `view=muzzle\|eyeclose` |
+| **Muzzle skin**: wrap diffuse, fine hairs, moist rim, mottling ([look 8](research/look.md#8-muzzle-skin-wrap-diffuse-fine-hairs-moist-rim-mottling-medium--s--low)) | Medium | coat.js:301-309; anatomy.js:556-564 | `view=muzzle` |
+
+### Rendering and performance
+
+| Item | Impact | Where | Verify |
+| --- | --- | --- | --- |
+| **Overlap startup work** ([P3](research/render-perf.md#p3-overlap-startup-work-indexeddb-speculative-worker-async-shader-compile-worker-side-cache-write)): open IndexedDB first (its open took 2.0–2.7 s idle in headless Chromium), start the bake worker speculatively, compile shaders with `compileAsync`, write the cache from the worker, keep 2–3 entries (LRU) | Medium–High (warm and cold start) | `src/main.js:60-160`, `src/horse/cache.js:32-40` | The scratch `load.mjs` timing (cold 11.6/14.5/17.0 s, warm 3.6–4.3 s first frame for low/medium/high) |
+| **Hair LOD by screen size, and a thinner shadow-only hair** ([P2](research/render-perf.md#p2-hair-lod-by-screen-size-plus-a-thinner-shadow-only-hair)). Hair is 49 % of triangles at `low` (617,600 of 1,259,199). `setDrawRange` from a screen-size factor; shadow hair on its own layer at a fraction of the strands, about 200k of 486k shadow triangles saved | High on GPU-bound devices (S–M) | `src/horse/Hair.js:225-226`, `:431-438`, `:701` | Triangle count from `renderer.info`; perf overlay; captures of the mane close and far |
+| **Contact occlusion of the horse on the ground and grass** ([P6](research/render-perf.md#p6-analytic-contact-occlusion-of-the-horse-on-the-ground-and-grass)): analytic sphere/capsule AO from the hooves and belly (Quílez; McGuire). Grounds the "floating hooves" | Medium (S–M) | `src/world/World.js` ground and grass shaders (World.js:373, :604); sphere and capsule uniforms from the horse's bones | Captures of hooves on the ground standing and at the walk |
+
+## Tier 2: bigger steps (M)
+
+| Item | Area | Impact / Effort / Risk | Where | Why now, and what to watch |
+| --- | --- | --- | --- | --- |
+| **Ship a precomputed, quantised bake** per quality ([P1](research/render-perf.md#p1-ship-a-precomputed-quantised-bake-for-each-quality)): meshopt-encoded, 1.0 MiB (`low`) to 2.1 MiB (`high`) gzip, replaces the 6–12 s first-visit bake | render | High / M / Low–Med | new `scripts/bake.mjs` → `public/bake/`; `src/horse/Horse.js:12-42`; keep the worker bake as the fallback | Generate in CI, in the build job before the smoke test (see [interactions](#where-proposals-interact)). Pixel-compare against the worker bake |
+| **Centres-of-rotation skinning** ([look 1](research/look.md#1-optimized-centres-of-rotation-cor-skinning-high--m--risk-lowmed), Le & Hodgins 2016) instead of linear blend: no collapse at the elbow and stifle, no DQS bulge. Closes the MOTION-NOTES known gap on skinning | look, motion | High / M / Low–Med | `bake.js` after the weights (L328-382), `Horse.js:72-85`, `coat.js` L415-431, a body `customDepthMaterial`; bump `cache.js:16` | Elbow and stifle captures at `gallop&t=2.0`; distance-to-bone ratio by `applyBoneTransform` |
+| **Sharp-SDF normals plus load tension** ([look 2](research/look.md#2-sharper-muscle-and-tendon-shading-from-a-sharp-sdf-normal-bake-plus-load-tension-medhigh--sm--low)): a second SDF gradient per vertex with the muscle blend sharpened (smin k × 0.35) gives a shading normal and groove depth, like a baked normal map; a per-leg `uTension` from the stance phase raises the definition under load | look | Med–High / S–M / Low | `bake.js` around L161-189; `coat.js` `NORMAL_MAIN` L311-319 and AO L293-298; bump `cache.js:16` | The silhouette must stay pixel-identical; only shading changes |
+| **Acceleration and braking posture** ([P4](research/motion.md#p4-acceleration-and-braking-posture-with-a-speed-dependent-acceleration-limit-high-m-risk-medium)): acceleration limited by pitch at low speed and power at high speed, `a_up(v) = min(a0, Pm / max(v, 1))`; pitch with acceleration; hinds under and croup down when braking (Williams et al. 2009) | motion | High / M / Med | Locomotion.js:253, :445 | `npm run test:motion`; a standing-start capture |
+| **Gallop footfalls spread with speed** ([P3](research/motion.md#p3-gallop-footfalls-spread-with-speed-constant-aerial-time-overlaps-reaching-zero-high-sm-risk-medium)): constant aerial time (about 0.116 s, Witte, Hirst & Wilson 2006), `phaseFast` ≈ {LH 0, RH 0.14, LF 0.35, RF 0.54}. Needs the hind half of the reach model (P10) for hind duty 0.21 | motion | High / S–M / Med | gaits.js:137, :185; Locomotion.js:352 | `npm run gait-timing` (aerial time flat with speed) |
+| **Standing life** ([P6](research/motion.md#p6-standing-life-flies-skin-twitch-stomps-ears-driven-by-attention-weight-shift-breath-mediumhigh-m-risk-low)): flies, skin twitch, stomps, ears driven by attention, weight shift, breath | motion | Med–High / M / Low | Locomotion.js:427-433 (hind cock), :672 (swish), :701 (head), :715 (ears); skin twitch in the coat.js skinning hook | Watch 60 s of standing; nothing repeats on a short period. One "fly pressure" option drives the published rates |
+| **Adaptive pixel ratio** from frame time ([P4](research/render-perf.md#p4-adaptive-pixel-ratio-from-frame-time)), PerformanceMonitor-style with hysteresis; hair LOD as a second knob | render | High (weak phones, 4K) / M / Med | new `src/adaptive.js`; main.js:54 | Perf overlay on a real phone; no oscillation |
+| **Mane and tail self-shadowing** ([look 6](research/look.md#6-mane-and-tail-self-shadowing-analytic-first-then-an-opacity-map-medhigh--s-then-m--low-then-med)): analytic first, then an opacity map | look | Med–High / S then M / Low then Med | Hair.js L329-336, L637-660 | Mane captures front- and back-lit |
+| **Mane and tail volume**, flyaways and colour along the strand ([look 11](research/look.md#11-mane-and-tail-volume-flyaways-colour-along-the-strand-medium--s--low)) | look | Medium / S / Low | Hair.js:445-448, :687-691 | Mane and tail captures |
+| **Eye**: iris parallax and refraction, wet lid line, pigmented margin ([look 7](research/look.md#7-eye-iris-parallax-and-refraction-wet-lid-line-pigmented-margin-medium--sm--low)) | look | Medium / S–M / Low | `src/horse/Eyes.js:36-62` | `view=eyeclose` from three angles |
+| **Visual regression, step 2** ([devops 11](research/devops.md#11-visual-regression-keep-a-screenshot-of-every-run-first-then-compare)): compare the smoke screenshots against stored baselines with a tolerance | devops | Medium / M / Low–Med | `tests/smoke.mjs` | Deliberately change a colour on a branch: CI must fail |
+| **Chunked grass with frustum culling** and a cheaper far blade ([P5](research/render-perf.md#p5-grass-chunked-outer-tile-with-frustum-culling-and-a-cheaper-far-blade)) | render | Medium / M / Low–Med | `src/world/World.js:382-607` | Triangles and frame time looking away from the horse |
+
+## Tier 3: large or later
+
+| Item | Area | Rating | Note |
+| --- | --- | --- | --- |
+| SDF-projected pose correctives and muscle bulge ([look 10](research/look.md#10-sdf-projected-pose-correctives-and-muscle-bulge-high--l--med) = [motion P13](research/motion.md#p13-muscle-bulge-under-load-and-skinning-volume-lowmedium-ml-risk-medium)) | look, motion | High / L / Med | After CoR skinning; one item, not two |
+| Silhouette fuzz, a "fin-lite" shell pass ([look 9](research/look.md#9-silhouette-fuzz-a-fin-lite-shell-pass-medhigh--m--risk-med-on-phones)) | look | Med–High / M / Med on phones | `medium`/`high` only, after hair LOD and adaptive DPR give headroom |
+| Reach model: scapular pivot, pelvis, pitch at touchdown ([P10](research/motion.md#p10-reach-model-scapular-pivot-pelvis-and-pitch-at-touchdown-medium-m-risk-medium)) | motion | Medium / M / Med | Closes the duty-factor known gap; the hind half unblocks P3 |
+| Grazing posture and chewing ([P7](research/motion.md#p7-grazing-posture-and-chewing-medium-ml-risk-medium)) | motion | Medium / M–L / Med | Needs a jaw bone |
+| Pivot turns about the forehand or haunches ([P8](research/motion.md#p8-pivot-turns-about-the-forehand-or-haunches-medium-m-risk-medium)) | motion | Medium / M / Med | |
+| Turn speed limit, slowing into turns ([P11](research/motion.md#p11-turn-speed-limit-and-slowing-into-turns-lowmedium-s-risk-low)) | motion | Low–Med / S / Low | Lateral acceleration cap about 3.7 m/s²; pairs well with P2 |
+| Gallop end-of-stance slide ([P12](research/motion.md#p12-gallop-end-of-stance-slide-lowmedium-s-risk-low)) | motion | Low–Med / S / Low | The other known gap |
+| Sliding stop and rollback ([P14](research/motion.md#p14-sliding-stop-and-rollback-low-m-risk-medium)), slopes ([P15](research/motion.md#p15-slopes-low-l-risk-medium)) | motion | Low / M–L / Med | |
+| Coat colours, whorls, sweat ([look 12](research/look.md#12-coat-colour-region-scaled-dapples-grey-ageing-sooty-and-pangaré-lowmed--s--low), [13](research/look.md#13-more-whorls-and-partings-and-optional-quarter-marks-lowmed--s--low), [14](research/look.md#14-sweat-clumping-streaks-dried-salt-lines-foam-where-skin-rubs-lowmed--s--low)) | look | Low–Med / S / Low | Cheap, but only after the coat itself (look 3, 4) is right |
+| Faster bake: several workers, cheaper per-vertex passes ([P7](research/render-perf.md#p7-faster-bake-multiple-workers-and-cheaper-per-vertex-passes)) | render | Medium (High without P1) / M–L / Low | Mostly redundant once the bake ships precomputed |
+| Prairie behind the loader ([P8](research/render-perf.md#p8-render-the-prairie-behind-the-loader)); tone-mapping A/B ([P9](research/render-perf.md#p9-tone-mapping-ab-switch-aces-agx-neutral)); shadow radius at `low` ([P10](research/render-perf.md#p10-shadow-fine-tuning-radius-at-low-and-possibly-a-tighter-box)); coalesce PMREM rebuilds ([P11](research/render-perf.md#p11-coalesce-pmrem-rebuilds-while-the-time-of-day-slider-is-dragged)); bundle hygiene, lazy lil-gui ([P12](research/render-perf.md#p12-bundle-and-caching-hygiene)); Hillaire sky ([P13](research/render-perf.md#p13-optional-hillaire-sky-view-lut-instead-of-preetham)) | render | Low–Med / S–M | Each a small PR when wanted; tone mapping needs the owner's eye |
+| Signed build provenance ([devops 12](research/devops.md#12-signed-build-provenance-for-the-published-files)), OpenSSF Scorecard ([devops 13](research/devops.md#13-openssf-scorecard)) | devops | Low / S | After the CI hardening PR |
+| Hill skyline fringe for ridges running toward the camera | world | Low / S–M | From the earlier roadmap; not re-researched |
+
+## Where proposals interact
+
+- **CSP and the shipped bake.** The meshopt decoder that the precomputed bake
+  needs instantiates WebAssembly (checked in
+  `node_modules/three/examples/jsm/libs/meshopt_decoder.module.js`). With a CSP
+  in place, `script-src` then needs `'wasm-unsafe-eval'`. This is expected
+  but not tested; the smoke test would catch it.
+- **CSS budget and a strict `style-src`.** One CSP option drops
+  `'unsafe-inline'` for styles by loading lil-gui's stylesheet as a file
+  (`injectStyles: false`). That file is 3,234 B gzip, which with today's
+  1.8 kB would break the 4,000 B CSS budget; raise it to about 6,000 B if
+  that option lands.
+- **JS budget.** The meshopt decoder adds about 7.5 KiB; a lazy lil-gui saves
+  about 7.7 KiB. The 240,000 B budget has room for both.
+- **Screenshots before look work.** Look changes are mostly shader changes,
+  which pass CI unseen today. Land the smoke screenshots (tier 1) before the
+  look batch, and the baseline compare before CoR skinning.
+- **Bake in CI.** The precomputed bake belongs in the build job, before the
+  smoke test and the upload that the CI hardening PR introduces, generated
+  rather than committed. Every bake-changing item (CoR skinning, sharp-SDF
+  normals, correctives, whorls) regenerates it and bumps `v` in
+  src/horse/cache.js:16.
+- **Hair is shared.** Hair LOD and the shadow-only hair (render P2) change
+  what the mane self-shadowing (look 6) and the silhouette fuzz (look 9)
+  build on. Do render P2 first. Adaptive DPR (render P4) can use the hair LOD
+  factor as a second knob.
+- **One muscle item.** Look 10 and motion P13 are the same work; CoR
+  skinning (look 1) also closes the skinning known gap in MOTION-NOTES.
+- **Gallop timing.** Motion P3 needs the hind half of P10. P1 (pitch) changes
+  the reach the IK sees, so re-run `npm run test:motion` limits after it.
+
+## Suggested first PRs
+
+1. CI hardening (deploy the tested `dist/`, `--ignore-scripts`, signatures,
+   pinned html-validate, `.nvmrc`, size budget, Dependabot config,
+   `SECURITY.md`), with the owner actions O1–O6 alongside.
+2. CSP `<meta>` and the hygiene items.
+3. Smoke-test screenshots as artifacts.
+4. Motion quick wins: lean (P2, and fix MOTION-NOTES), gallop pitch (P1),
+   load-gated speed steps (P5), pastern (P9).
+5. Startup overlap (render P3) and hair LOD with shadow hair (render P2).
+6. Look shader batch: coat strands, lay-aware specular, facial hairs,
+   muzzle (look 3, 4, 5, 8).
+7. Precomputed bake (render P1), with `'wasm-unsafe-eval'` in the CSP.
+8. CoR skinning and sharp-SDF normals (look 1, 2), with screenshot baselines.
+9. Acceleration and braking posture (motion P4), then gallop footfalls with
+   the hind reach model (P3 with P10).
+10. Standing life (motion P6) and contact occlusion (render P6).
+
+## Keep as it is
+
+The reports checked these against current practice and recommend no change:
+
+- **Rendering:** one shadow box, MSAA 4× with alpha-to-coverage hair, no
+  SSAO or N8AO (the baked AO and the planned analytic contact AO cover it),
+  the Preetham sky with the shared haze, PMREM rebuilt only on change, no
+  OffscreenCanvas, 44 draw calls
+  ([render-perf](research/render-perf.md#what-is-already-good-keep)).
+- **Look:** veins over thin skin that rise with exertion; the coat's hair
+  micro-detail at mid-distance; dust, sweat and lather driven by the gait
+  history; Marschner-style hair lobes on alpha-to-coverage ribbons; the eye
+  anatomy (horizontal pupil, corpora nigra, third eyelid); nostril flare and
+  soft-tissue jiggle; the white socks
+  ([look](research/look.md#already-good-keep)).
+- **DevOps:** SHA-pinned actions on their latest releases, a read-only
+  default token, `persist-credentials: false`, job timeouts, a reproducible
+  build (byte-identical to the live site), no third-party requests at run
+  time, secret scanning with push protection, every commit on `main`
+  verified. Not recommended: SRI (same-origin files), CODEOWNERS (one owner),
+  Renovate (its extras do not pay with 4 direct dependencies), Lighthouse CI
+  (on software WebGL it would score SwiftShader, not the app).
+  Permissions-Policy, X-Frame-Options and HSTS cannot be set on GitHub Pages
+  ([devops](research/devops.md#considered-and-not-recommended-or-already-good)).
+
+## Verdicts
+
+- **WebGPU and TSL: not now; look again in the second half of 2027.**
+  - Firefox on Android and Samsung's Xclipse GPUs do not ship WebGPU yet.
+  - Every `onBeforeCompile` material (coat, hair, grass, ground, hills) would
+    need rewriting in TSL, which is L+ effort.
+  - It adds about 111 KiB gzip, and the measured gains for this scene are
+    small. The node API is still changing.
+  - A cheap trial when the time comes: the grass alone through
+    `WebGLNodesHandler`.
+  - Detail: [render-perf verdict](research/render-perf.md#verdict-webgpurenderer--tsl).
+- **Learned motion: keep the locomotion procedural.**
+  - The usable systems and data are non-commercial or research-only, so they
+    cannot ship in a GPL project. That covers AI4Animation/MANN/DeepPhase,
+    its dog data, LaFAN1, PFERD, VAREN, and the hSMAL model. The VHDC
+    dataset's CC BY-SA 3.0 claim is unverified.
+  - Borrow the techniques instead: inertialization, phase-synced speed
+    changes, stop and distance matching, a ground-reaction-driven trunk.
+  - Detail: [motion survey](research/motion.md#5-survey-learned-data-driven-and-physics-methods).
+
+## Open questions for the owner
+
+- **Target devices.** Which phones must run `low` at 30 fps? This sets the
+  budget for hair LOD, adaptive DPR and silhouette fuzz.
+- **Bake files.** Ship them, generated in CI (recommended), or commit them?
+- **Look.** Is silhouette fuzz acceptable on `medium`/`high` only? CoR
+  skinning or DQS? Coat colour presets? Tack (bridle, saddle) at some point?
+- **Tone mapping.** Keep ACES at exposure 0.62, or A/B AgX and Neutral and
+  pick by eye?
+- **Repository.** Delete the footage branch and ask for the cache purge
+  (O1)? Bypass mode for the ruleset (O3)? Should local commits be signed?
+- **Network access for future research sessions.** Journal hosts, docs.github.com,
+  vite.dev, hstspreload.org and tuf-repo-cdn.sigstore.dev were not reachable;
+  allowing them would let sources be read in full instead of from search
+  summaries.
+
+Each report also lists its own open questions:
+[look](research/look.md#open-questions),
+[motion](research/motion.md#open-questions),
+[render-perf](research/render-perf.md#open-questions),
+[devops](research/devops.md#open-questions).

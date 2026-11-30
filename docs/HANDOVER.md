@@ -18,8 +18,8 @@ And then research for improvements
 
 1. Branch `research-improvements` from `main` ebd099e, record task and plan. Check: this file committed on the branch. **Done.**
 2. Research in parallel, one subagent per area, each with its own `docs/handover/<slug>.md`: (a) look (coat, hair, eyes, skin, muscles, skinning), (b) motion (known gaps, quadruped animation methods, secondary motion), (c) rendering and performance (shadows, AO, AA, atmosphere, WebGPU, mobile, bake/startup, bundle), (d) DevOps and security (dependencies, Actions, supply chain, Pages headers, CSP/SRI, regression tests in CI). Check: four files with findings, each tied to file:line in this repo and to sources. **Done.**
-3. Synthesise into `docs/IMPROVEMENTS.md`: ranked by impact against effort and risk, each item with where it lands in the code, how to verify it, and sources; link it from README and the MOTION-NOTES roadmap. Check: doc written; subagent files folded in and deleted. **In progress.**
-4. Update this file (Next = top candidate), push, PR. Check: PR open, All checks passed green; merge when the owner says "merge it".
+3. Synthesise into `docs/IMPROVEMENTS.md`: ranked by impact against effort and risk, each item with where it lands in the code, how to verify it, and sources; link it from README and the MOTION-NOTES roadmap. Check: doc written; subagent files folded in and deleted. **Done:** `docs/IMPROVEMENTS.md` (71 links and anchors checked), reports kept in `docs/research/`, `docs/handover/` empty.
+4. Update this file (Next = top candidate), push, PR. Check: PR open, All checks passed green; merge when the owner says "merge it". **In progress.**
 
 ## Established
 
@@ -28,7 +28,7 @@ And then research for improvements
 - **Bake cache:** IndexedDB, keyed by the sculpt; bump `v` (src/horse/cache.js:16, now 6) whenever bake output changes.
 - **Gaits:** parameter tables in `src/horse/gaits.js` (canter :84, gallop :132, thresholds :171). Duty falls from `duty` to `dutyFast` across each gait's speed range. Canter/gallop are defined for the right lead; `rockPeak`, `nodPeak`, `rockPivot`, `hindLag`, `headOpen`, `leadReach` drive the asymmetric gaits.
 - **Locomotion** (`src/horse/Locomotion.js`): per-leg cycles with catch-up in swing; leads via `role()` :204 (left lead = mirror table), strike-off anchor :283, flying change in a suspension :327, rocking pivot :470, hind follow-through :558, leg IK `solveLeg` :587 (hind hock opens with the stifle in stance).
-- **Checks** (README.md:205): CI jobs Site checks (html-validate), Build and browser smoke test (`npm run test:motion`, `npm run build`, `npm run test:smoke`), All checks passed (required to merge), Publish the horse (Pages, `main` only). `main` is protected: PR only, no direct push.
+- **Checks** (README.md:205): CI jobs Site checks (html-validate), Build and browser smoke test (`npm run test:motion`, `npm run build`, `npm run test:smoke`), All checks passed, Publish the horse (Pages, `main` only). Ruleset 27807252 requires both "Build and browser smoke test" and "All checks passed"; admins can bypass it (`bypass_mode: always`), so "no direct push" holds only by practice (docs/research/devops.md "Current state").
 - **Motion check limits** (tools/motion-check.mjs:14) and plan (:27); it also fails if a left-turn canter is not on the left lead.
 - **Gait dropdown** (src/main.js:249, :314): bound to `gaitShown`, which `setGaitIndex` keeps current, with lil-gui `listen()`; it used to be bound to a throwaway `{ gait: 'Standing' }`, so keys, the demo tour and `?gait=` never showed in it. Keys pressed while the panel has focus are ignored by design (src/main.js:258).
 - **Measuring tools in the repo:** `npm run gait-timing` (footfalls, duty, airborne share, pitch and head phase, tracking-up); `preview.html` with `?gait=…&speed=…`, `window.__step(dt)`, `?nohair`, `?gp=key:value,…` (README.md:220).
@@ -68,15 +68,17 @@ And then research for improvements
 
 ## Changes
 
-- `horse`, branch `research-improvements` (from `main` ebd099e): docs only (this file; `docs/IMPROVEMENTS.md` to come).
-- Last merged: #18 `grass-leftovers` (ebd099e): `World` takes `nearShare`/`nearTile` for the dense inner grass tile (`QUALITY.low` 0.7 / 7.5 m); blade normals reach the fragment shader as `vGFace` + `vGRound`, and only the face part flips on back faces. Earlier: #16 `exposure`, #17 `far-grass`; details in README "World" and `docs/RESOURCES.md` §6. Shared GLSL in `src/world/World.js`: `GROUND_FN`, `GRASS_LIGHT`, `CANOPY_LIGHT`, `HAZE_PARS`/`HAZE_FRAGMENT`, `CLOUD_FN`, `HILL_COLOR`; `applyExposure()` in `src/main.js` must follow `world.setTimeOfDay`.
+- `horse`, branch `research-improvements` (from `main` ebd099e), docs only:
+  - `docs/IMPROVEMENTS.md`: owner-only actions O1–O7, tiers 1–3 with impact/effort/risk, where and how to verify, cross-area interactions, suggested first PRs, keep lists, WebGPU and learned-motion verdicts, owner questions.
+  - `docs/research/{look,motion,render-perf,devops}.md`: the four full reports (evidence, code changes, sources), moved from `docs/handover/`.
+  - `docs/MOTION-NOTES.md`: lean ✓ → ~ (Locomotion.js:448 leans at 55 % of the angle); skinning gap points at CoR skinning; roadmap link. `README.md`: link to IMPROVEMENTS and research; CI table and ruleset paragraph corrected (both checks required; admins can bypass). `docs/RESOURCES.md` §8 points at the reports' sources.
+- Last merged: #18 `grass-leftovers` (ebd099e). Shared GLSL in `src/world/World.js`: `GROUND_FN`, `GRASS_LIGHT`, `CANOPY_LIGHT`, `HAZE_PARS`/`HAZE_FRAGMENT`, `CLOUD_FN`, `HILL_COLOR`; `applyExposure()` in `src/main.js` must follow `world.setTimeOfDay`.
 
 ## Verification
 
 - `main` at ebd099e (#18): All checks passed before the merge.
-- Frame time on software GL is relative only (desktop `low` ≈ 2.9 s, `medium` ≈ 4.7 s, Pixel 7 `low` ≈ 2.7 s for 4 renders of the `perf` view); per-change numbers are in the PRs (#15–#18).
-- This task: nothing run yet.
-- Unverified overall: real GPU (all captures use software GL); far grass in motion not watched in real time; most journal sources are search summaries only.
+- This task is research only; no code changed. Measurements in the reports come from scratch scripts on software GL (SwiftShader) and Node: bundle sizes, bake times, cold/warm first frame, triangle counts, a trial `<meta>` CSP (smoke test passes, 0 violations), the target ci.yml (actionlint, zizmor clean).
+- Unverified: real GPU and phones (frame times are relative; the 2 s IndexedDB open may be headless-only); `'wasm-unsafe-eval'` for the meshopt decoder under the CSP (expected, untested); Pages HTTPS, environment and Actions settings (403 from here); most journal sources are search summaries only.
 
 ## Dead ends
 
@@ -102,18 +104,10 @@ And then research for improvements
 
 ## Next
 
-Write `docs/IMPROVEMENTS.md` from the four files below (plan step 3); move the full reports to `docs/research/` as reference, fix MOTION-NOTES:181 (lean ✓ is wrong: Locomotion.js:448 scales by 0.55), link from README and MOTION-NOTES.
+Wait for the owner's "merge it" on the research PR. Then the top candidate is the **CI hardening PR** (IMPROVEMENTS.md tier 1, DevOps): replace `.github/workflows/ci.yml` with Appendix A of `docs/research/devops.md` (build job uploads the tested `dist/`, deploy-only Pages job, `cancel-in-progress` for PRs only, `npm ci --ignore-scripts`, `npm audit signatures`, html-validate in devDependencies, `.nvmrc` 24 + `node-version-file`, `tools/size-check.mjs` + `test:size`), add the npm ecosystem to `.github/dependabot.yml` and a `SECURITY.md`. Verify with actionlint and the PR's own run, then the first `main` deploy. Alongside, the owner does O1–O6 (footage branch, Dependabot alerts, ruleset bypass, CodeQL, private vulnerability reporting, Pages/Actions settings).
 
-Candidates already on the roadmap (to be ranked in `docs/IMPROVEMENTS.md`):
-- Hill skyline fringe for ridges that run toward the camera.
-- Gallop trunk pitch (footage withers window rises 10.7 % against our 5.2 %; needs cleaner side-on footage; check withers minus croup first).
-- Quantise speed changes to the stride cycle. Pastern near horizontal at the gallop. Turn on the forehand.
-- Chewing, lip movement, skin twitches, muscle bulging. Dual-quaternion skinning or corrective shapes (stifle, elbow).
-- Forelimb and pelvis in the reach model, so fast-end duty factors reach published values.
+Following candidates, in order: CSP `<meta>` + hygiene; smoke screenshots as CI artifacts; motion quick wins (P2 lean, P1 gallop pitch, P5, P9); startup overlap + hair LOD; look shader batch (3, 4, 5, 8). Full order in IMPROVEMENTS.md "Suggested first PRs".
 
 ## Subagent files
 
-- `docs/handover/research-look.md`: coat, hair, eyes, skin, muscles, skinning. **Done**, read: 14 proposals; top = CoR skinning (elbow notch, stifle crease visible in its gallop captures), sharp-SDF muscle normals; quick wins = coat strands, lay-aware coat specular, lit facial hairs, muzzle skin.
-- `docs/handover/research-motion.md`: known gaps, learned/physics methods, missing behaviours. **Done**, read: keep procedural (MANN/DeepPhase/PFERD/LaFAN1 are NC, not GPL-shippable); 15 proposals, top = gallop pitch with speed (gaits.js:147), lean at atan(v·ω/g) about the ground (Locomotion.js:448 scales by 0.55, so MOTION-NOTES:181's ✓ is wrong — checked), constant gallop aerial time, accel/brake posture, load-gated speed changes.
-- `docs/handover/research-render-perf.md`: shadows, AO, AA, tone mapping, sky, WebGPU; bundle, bake and startup measurements. **Done**, read: cold first frame 11.6/14.5/17.0 s (bake 7–13 s) vs warm 3.6–4.3 s; hair = 49 % of triangles at `low` (colour + shadow); 223 KiB gzip JS. Top = ship a quantised meshopt bake (1.0/2.1 MiB gzip), hair LOD + thin shadow hair, overlap startup (IndexedDB open 2 s idle, compileAsync), adaptive DPR. Keep shadows/MSAA+A2C/Preetham/baked AO; no WebGPU until H2 2027.
-- `docs/handover/research-devops.md`: dependencies, Actions, supply chain, Pages headers/CSP, CI quality, repo hygiene. **Done**, read: 14 proposals; top = footage branch public (166 MB, legal), Pages job runs npm with the deploy token, Dependabot alerts off and npm unwatched, ruleset admin bypass `always`; a `<meta>` CSP tested with 0 violations; target ci.yml linted clean (actionlint, zizmor).
+None open. The four research files (look, motion, render-perf, devops) are folded into `docs/IMPROVEMENTS.md` and kept as reference in `docs/research/`; `docs/handover/` is empty.
