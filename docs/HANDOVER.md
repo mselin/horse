@@ -8,16 +8,16 @@ and "Known gaps" at the end of `docs/MOTION-NOTES.md`.
 
 ## Task
 
-continue with improvements. Currently grass looks pretty uneven.
+most annoying thing wit the blades of grass is their sudden appearance and dissappearance in viewport. Research a method to fix that.
 
-(#19 `research-improvements` merged as 29e1d5b. The owner's screenshot: orbit camera zoomed out to about 20 m, sunrise (t 0.045), trot. Dense band of blades around the horse, sparse tufts on bare ground under the camera, and flat spiky "star" shapes on the ground near the camera.)
+(Research only: write up and offer the implementation. #20 `grass-evenness` merged as ccf667a. #21 `ci-hardening` is open and green, waiting for the owner's "merge it".)
 
 ## Plan
 
-1. Branch `grass-evenness` from `main` 29e1d5b; reproduce the screenshot (orbit 12–28 m out, 2–7 m up) and the default views. Check: before captures show the dense disc around the horse and sparse foreground. **Done** (scratch `even/before-*`).
-2. Key the grass to the camera, not the horse: both blade tiles centred ahead of the camera; thinning, widening, ragged edge and the combs' take-over by distance from the camera; a fade before each tile's wrap edge; combs dropped where they are seen from above. Check: captures at every distance show the densest grass in the foreground, no bare ring, no flat star shapes; default close view no worse. **Done** (scratch `even/a4-sheet.jpg` vs `before-sheet.jpg`).
-3. Even out the near field itself if it still reads as tufts on sand (bare-ground patches, clump spacing). Check: close captures read as continuous cover. **Done with step 2** (looser outer clumps, more ground cover; a4 orbit/z12 read as continuous; low, top-down, into-sun, c0 and wide checked).
-4. Smoke test, build, frame time against the baseline; docs (README "How it works", IMPROVEMENTS P5 row); PR. Check: All checks passed green; merge when the owner says "merge it". **PR open, waiting for checks.**
+1. Branch `grass-popping` from `main` ccf667a; read today's culls in `World.js`. Check: every on/off test listed with file:line. **Done** (research report, table "How the grass is culled today").
+2. Measure the pops: a CPU copy of the blade and comb visibility tests, five camera shots, pops weighted by screen size and attributed to a cause. Check: `tools/grass-pop-check.mjs` reproduces the counts. **Done.**
+3. Research how games fade grass; design a fix and measure it in the same tool. Check: 0 pops at 60 and 30 fps with cover within 1 %. **Done** (fade over 3 m: 0 pops, cover within 0.5 %).
+4. Write `docs/research/grass-popping.md`, add the IMPROVEMENTS row and the RESOURCES §8 mention; PR. Check: All checks passed green; merge only when the owner says "merge it". **PR to open.**
 
 ## Established
 
@@ -37,6 +37,7 @@ continue with improvements. Currently grass looks pretty uneven.
 - **Research** (sources in `docs/RESOURCES.md` §6; only github.com was fetchable, the rest is from search summaries): Ghost of Tsushima (GDC 2021: curved blades, rounded normals, clumps, edge-on thickening, fewer/wider far blades), GodotGrass, Unity-Grass, al-ro three.js grass (ground coloured like the grass so gaps read as grass; forward scatter `pow(dot(-V,L),n)`), Beer-Lambert sun penetration and gap fraction, the hotspot (opposition) effect, tallgrass prairie palette (bluestem bronze, turkeyfoot heads, silver seed heads).
 - **Grass now** (`src/world/World.js` `buildGrass`): clumps (2 % flower clumps, 22 % seeding) of curved 9-vertex blades in two world-anchored wrap tiles, both centred 0.75 × their half-size ahead of the camera (horizontal view direction; on the camera when looking straight down; `update()`). Inner tile `nearTile` 9 m (low 7.5) holds `nearShare` of the blades (medium 0.45, high 0.43, low 0.6) in tight bunches of 4–12; outer tile `farTile` 22 m (low 17) in loose groups of 2–6. Counts: low 36k, medium 76k, high 115k (main.js:40). Every fade goes by distance from the camera (`dcam`): inner thinning past 0.7–1.5 × nearTile, a fade before each tile's wrap edge, 55 % thinning from 9–24 m, ragged end at `uEdge` = 1.45 × farTile (24–31 m on medium). Blades outside the view (1 m margin, view space) and hidden blades exit the vertex shader early. Blades built in the `beginnormal_vertex` replacement (it runs before `begin_vertex`). Normal = face normal tilted by the bend, rounded across the width, blended to up with distance. `GRASS_LIGHT` replaces `lights_lambert_pars_fragment`: wrapped diffuse, back and forward transmission, sheen, sun penetration `exp(-0.35·dens·(1-t)/sinSun)`, hotspot, sky AO at the base. Gusts are a travelling noise shared with the ground.
 - **Far combs** (`buildFarGrass`): own tile RC 36 m centred 27 m ahead; take over from `uEdge` to `uReach` 58 m (ragged both ends); dropped where the camera looks down steeply (`cameraPosition.y / dcam` 0.12–0.25), where they showed as flat stars.
+- **Grass popping** (`docs/research/grass-popping.md`): every blade and comb test is binary (`hash < smoothstep(…)`, World.js:503–511, combs :690–701), so each one switches in a single frame. `tools/grass-pop-check.mjs` (medium, 1920×1080, 3 s shots): today 6,212 blade pops/s at a trot chase, 17,445 at a gallop (3.45 M px/s), 76–85 % of the popped px from the inner thinning at 6.3–13.5 m; combs 22–37 % of all popped px. Fix: the cull distance per blade `a + (b−a)·isst(r)` (`isst` = inverse smoothstep), height × `clamp((d − dcam)/3 + 0.5)`, `d ≥ a + 1.5`; the wrap fade keeps its 0.06·R band; combs scale height by `sqrt(s)`. Result: 0 pops at 60 and 30 fps, cover within 0.5 %, +23–29 % blades through the vertex shader. A 2 m band is clean at 60 fps only.
 - **Coverage rule of thumb:** visible cover ∝ density × blade width × height / sin(view elevation). Tight clumps on a sparse lattice read as tufts on sand from above; loose groups and a ground that takes the canopy colour (`gap = exp(-1.1·dens/viewY)`, clump texture from 3 m) read as even cover.
 - **Ground and hills now:** ground = thatch streaks along the wind, dirt only in the thinnest patches, close-up straw; it turns into a grass-canopy colour by the view-angle gap fraction and with distance (`gCover`), glows toward the sun like the blades (`CANOPY_LIGHT`). One haze (`HAZE_FRAGMENT`, toward-sun tint, `HAZE_K` 0.55, hills 0.3) on grass, ground and hills, so there is no step where the blades end. `wFbm3` (3 octaves) for the patch noise, which grass and ground must share.
 - **Why midday and into-sun wash out** (scratch `probe.cjs`: scene rendered without post into a float target, luminance by region; desktop medium, orbit view unless noted):
@@ -68,21 +69,18 @@ continue with improvements. Currently grass looks pretty uneven.
 
 ## Changes
 
-- `horse`, branch `grass-evenness` (from `main` 29e1d5b):
-  - 4e4a98e: `src/world/World.js` grass tiles and combs keyed to the camera and led ahead; outer tile 22 m with a view-space early-out; loose outer groups; ground cover `exp(-1.1·dens/viewY)` and clump texture from 3 m; combs dropped from above. `src/main.js` presets (counts, `nearShare`, `farTile`).
-  - docs commit: README "How it works" grass, IMPROVEMENTS P5 row (partly done), this file.
-- Last merged: #19 `research-improvements` (29e1d5b), docs only: `docs/IMPROVEMENTS.md` and `docs/research/`. Shared GLSL in `src/world/World.js`: `GROUND_FN`, `GRASS_LIGHT`, `CANOPY_LIGHT`, `HAZE_PARS`/`HAZE_FRAGMENT`, `CLOUD_FN`, `HILL_COLOR`; `applyExposure()` in `src/main.js` must follow `world.setTimeOfDay`.
+- `horse`, branch `grass-popping` (from `main` ccf667a): new `tools/grass-pop-check.mjs` (`node tools/grass-pop-check.mjs [fade B] [--fps 30] [--only gallop]`); new `docs/research/grass-popping.md`; `docs/IMPROVEMENTS.md` (reports table, Tier 1 rendering row, note in Suggested first PRs); `docs/RESOURCES.md` §8; this file. No change to the shader.
+- Open: #21 `ci-hardening` (head 0e6eb88, green). After it merges, watch the first `main` run's deploy-only `pages` job. Its HANDOVER.md differs in Task, Plan, Changes and Next, so whichever merges second needs `main` merged in and this file resolved.
+- Shared GLSL in `src/world/World.js`: `GROUND_FN`, `GRASS_LIGHT`, `CANOPY_LIGHT`, `HAZE_PARS`/`HAZE_FRAGMENT`, `CLOUD_FN`, `HILL_COLOR`; `applyExposure()` in `src/main.js` must follow `world.setTimeOfDay`.
 
 ## Verification
 
-- Captures (scratch `grass-even.cjs`, `even/before-sheet.jpg` vs `even/a4-sheet.jpg`, low in `a4-sheet-low.jpg`), desktop medium at t 0.045: orbit 12–28 m out and 2–7 m up, z20_4_20, z28_7_-30, z12_2_-60, top-down z10_20_0, into-sun, c0, wide. Before: dense disc round the horse, sparse tufts and flat stars in the foreground. After: densest in the foreground at every distance, no bare ring, no stars.
-- Frame time (`perf` view, SwiftShader, same scene, branch vs `main` worktree): medium ≈ 4689 vs 4519 ms (+4 %; grass hidden 3337 vs 3260); low ≈ 2779 vs 2580 (+6–8 %). The cost is more blades in view, not the count (low at 30k timed the same as at 36k).
-- `npm run test:motion`, `npm run build`, `npm run test:smoke` (computer, phone, no-WebGL passes): all pass.
-- Known limit: from the highest orbit (7 m up, 28 m out) the blades end near the horse and the canopy beyond is smoother and blotchier.
-- Unverified: real GPUs and phones (frame times are relative, software GL only).
+- `node tools/grass-pop-check.mjs` (today), `fade 3` and `fade 2`, each at `--fps 60` and `30`: tables in the research report. A full run reproduces the tables exactly and takes about 40 s.
+- Not verified: the real shader (unchanged), GPU and phone frame time, how blades growing out of the ground at 6–13 m look in motion, comb `sqrt(s)` scaling. The model leaves out the horse's occlusion, the wind lean and lighting.
 
 ## Dead ends
 
+- Grass popping: a fade in threshold space (`clamp((r − thin·(1+δ) + δ)/δ)`) is about 1.25 m long where the smoothstep is steepest, so at 30 fps the gallop still pops (42,900/s at δ 0.35); interpolating in `thin` space has the same problem. A wrap fade B metres wide shrank blades beside the camera (side cover −21 %). Applying one fade three times cubed it (a sim bug, not a method failure). A one-sided fade (ending at today's switch) thins the near field.
 - Grass evenness: tight 4–12 clumps across the whole field read as tufts on sand from 10–20 m; a ground gap coefficient of 0.55 left too much bare ground showing; an outer tile of 17 m with the edge at 26 m left the high orbit's mid band bare; dropping the combs only at 0.25–0.5 (height/distance) still showed them as stars from the steep orbit.
 - `low` near tile 6.5 m with 65 % of the blades: dense at the camera but visibly thin just behind the horse (thinning starts at 0.55 × the half-width from the tile centre).
 
@@ -106,7 +104,7 @@ continue with improvements. Currently grass looks pretty uneven.
 
 ## Next
 
-Wait for the `grass-evenness` PR's checks; merge (merge commit) only when the owner says "merge it". Candidate next tasks: the suggested first PRs in `docs/IMPROVEMENTS.md`, or the high-orbit canopy beyond the blades.
+Wait for the `grass-popping` PR's checks; merge only when the owner says "merge it". Then offer the implementation: the GLSL sketches in the report's "The method", update the tool's `now` mode to the new shader and rerun, then the render, look and cost checks in its "Verification plan". #21 likewise waits for "merge it".
 
 ## Subagent files
 
