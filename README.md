@@ -221,7 +221,11 @@ browser and the quality in use.
    - golden-hour sun with shadows following the horse
    - a dry late-summer prairie: up to 90k grass blades (30k on `low`) in
      clumps, with seed heads and a few flowers; light shines through the
-     blades and dims toward their base, and gusts sweep across the field
+     blades and dims toward their base, and gusts sweep across the field.
+     Over half the blades sit in a dense patch that follows the camera;
+     `low` packs 70 % of its blades into a smaller patch, so the grass
+     round the horse looks about as full as on `medium`. Blades are
+     rounded across their width on both faces
    - the blades end raggedly at 20–25 m: whole clumps drop out and the
      rest get wider. Blades thinner than a pixel are drawn one pixel wide
      with matching coverage (alpha to coverage), so far grass does not
