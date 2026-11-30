@@ -109,6 +109,9 @@ reports in [`research/`](research/): skinning and coat shading in
 [`look.md`](research/look.md), equine biomechanics and the licences of
 learned-motion data in [`motion.md`](research/motion.md), rendering and
 WebGPU status in [`render-perf.md`](research/render-perf.md), and GitHub,
-npm and CSP documentation in [`devops.md`](research/devops.md). The ranked
+npm and CSP documentation in [`devops.md`](research/devops.md). The grass
+popping research ([`grass-popping.md`](research/grass-popping.md)) cites
+Unreal's per-instance grass fade, Ghost of Tsushima's blade LOD blend and the
+Decima engine's LOD fade state. The ranked
 list is [`IMPROVEMENTS.md`](IMPROVEMENTS.md). Move a source into the sections
 above once the code uses it.
