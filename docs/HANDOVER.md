@@ -15,8 +15,8 @@ continue
 ## Plan
 
 1. Branch `grass-leftovers` from `main` e9dde0c, record task and plan. Check: this file committed on the branch. **Done.**
-2. Back faces: build the blade normal in the fragment shader from two varyings (face normal, rounding offset), flipping only the face part on back faces. Check: behind/into captures show back-lit blades rounded like front ones; front faces unchanged; no shader errors.
-3. `low` near field: baseline captures and blade density near the camera on `low` and `medium`; give `low` a denser near field (inner tile share or size) without raising the count much. Check: `low` near-field captures read as full as `medium`; Pixel 7 `low` frame time within about 5 % of `main`.
+2. Back faces: build the blade normal in the fragment shader from two varyings (face normal, rounding offset), flipping only the face part on back faces. Check: behind/into captures show back-lit blades rounded like front ones; front faces unchanged; no shader errors. **Implemented; no shader errors, lower-half luminance unchanged; close-ups being judged.**
+3. `low` near field: baseline captures and blade density near the camera on `low` and `medium`; give `low` a denser near field (inner tile share or size) without raising the count much. Check: `low` near-field captures read as full as `medium`; Pixel 7 `low` frame time within about 5 % of `main`. **Chosen: `low` nearShare 0.7, nearTile 7.5 (wired through `QUALITY`); perf not yet measured.**
 4. Verify: `npm run test:motion`, `npm run test:smoke`, frame time desktop low/medium and Pixel 7 low against `main`. Check: numbers here, tests pass.
 5. Docs (README World bullet, this file), push, PR. Check: PR open, All checks passed green; merge when the owner says "merge it".
 
@@ -66,7 +66,9 @@ continue
 
 ## Changes
 
-- `horse`, branch `grass-leftovers` (from `main` e9dde0c): nothing yet beyond this file.
+- `horse`, branch `grass-leftovers` (from `main` e9dde0c):
+  - `src/world/World.js`: `World` takes `nearShare` (default 0.55) and `nearTile` (half-width, default 9) for the dense inner grass tile. The blade normal goes to the fragment shader as two varyings, `vGFace` (face, tilted by the bend) and `vGRound` (rounding across the width); the fragment flips only `vGFace` by `faceDirection`, so back faces bulge outward too.
+  - `src/main.js` `QUALITY.low`: `nearShare: 0.7, nearTile: 7.5` → 21000 blades in 15×15 m (93/m², `medium` 102/m²) instead of 16500 in 18×18 m (51/m²); outer tile 9000 instead of 13500. Same blade count and triangles.
 - Merged before this task: #16 `exposure` (1e7113d) and #17 `far-grass` (e9dde0c); what they changed is in README "World" and `docs/RESOURCES.md` §6. Key points kept here: `buildHillFins()` (silhouette fins, Lengyel 2001) and `buildFarGrass()` (instanced combs to ~55 m) in `src/world/World.js`; `applyExposure()` in `src/main.js` (callers of `world.setTimeOfDay` must call it after); shared GLSL `GROUND_FN`, `GRASS_LIGHT`, `CANOPY_LIGHT` (`gCover`, `gFar`, `gCloud`, `gGlow`), `HAZE_PARS`/`HAZE_FRAGMENT`, `CLOUD_FN`, `HILL_COLOR`.
 
 ## Verification
@@ -109,7 +111,7 @@ continue
 
 ## Next
 
-Step 2: back-face rounding in `buildGrass` (`src/world/World.js`, the `beginnormal_vertex` replacement builds `bn`; three.js `normal_fragment_begin` multiplies the whole normal by `faceDirection`).
+Judge the close-up back-face captures (scratch `gl/cmp-close.png`, `gl/cmp-closeinto.png`: base = `main` build on :4181, bf = this branch on :4180), then step 3's perf: rebuild `dist`, time `perf` view desktop low/medium and Pixel 7 low against `dist-main` (scratch `grass-check.cjs`), then step 4 tests.
 
 Candidates after this task, from the roadmap:
 - Hill skyline fringe: ridges that run toward the camera get little fringe (fins only unfold on silhouette edges).
