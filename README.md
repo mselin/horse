@@ -222,11 +222,24 @@ browser and the quality in use.
    - a dry late-summer prairie: up to 90k grass blades (30k on `low`) in
      clumps, with seed heads and a few flowers; light shines through the
      blades and dims toward their base, and gusts sweep across the field
-   - the ground under the grass shows thatch close up and takes on the
-     grass colour at a distance and at low view angles, so the field looks
-     continuous to the horizon
-   - distant hills, haze that is warmer toward the sun, and hoof dust
-   - post-processing: bloom, warm grade, vignette and grain
+   - the blades end raggedly at 20–25 m: whole clumps drop out and the
+     rest get wider. Blades thinner than a pixel are drawn one pixel wide
+     with matching coverage (alpha to coverage), so far grass does not
+     flicker
+   - past the blades the ground carries on as grass: thatch close up, then
+     the canopy colour with clump texture filtered to the pixel size,
+     canopy lighting that changes with the view angle, wind waves and
+     drifting cloud shadows out to the horizon
+   - grassy hills with darker draws and brush, paler crests and the same
+     cloud shadows; one haze for everything, thinner with height and
+     warmer toward the sun; hoof dust
+   - exposure follows the light like a camera's light meter, so midday
+     keeps its colour instead of washing out; the sky brightens with the
+     sun about as much as the ground does. The **Exposure** slider adds
+     or removes stops on top of that.
+   - post-processing: bloom on only the light above a threshold, capped,
+     so the sky around a low sun glows without veiling the horse; warm
+     grade, vignette and grain
 
 See [docs/RESOURCES.md](docs/RESOURCES.md) for every reference used.
 

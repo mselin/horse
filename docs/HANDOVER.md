@@ -10,18 +10,19 @@ and "Known gaps" at the end of `docs/MOTION-NOTES.md`.
 
 continue
 
-Also research how the grass / praerie could look more realistic and then implement changes.
+Check how to fake or make grass look realistic in distance too.
 
-(Taken as: research how real-time renderers make grass and prairie look real, then apply the fitting techniques to the scene's grass, ground and distant hills in `src/world/World.js`, keeping phones and `low` quality fast.)
+(Taken as two parts on one branch. (a) "continue": the first candidate left by the grass task, midday wash-out, together with the related one, into-sun views and the chase shot washed out by bloom; both come from the same exposure, tone-mapping and bloom chain. Every time of day and view should keep its colour and contrast, and the default low-sun look should stay as it is. (b) The owner's added request, sent mid-task: research how renderers fake or render grass far away (beyond the 26 m of real blades, out to the horizon and the hills), then apply what fits.)
 
 ## Plan
 
-1. Branch `grass` from `main` 8518724, record task and plan. Check: this file committed on the branch. **Done.**
-2. Research: real-time grass techniques and what a dry late-summer prairie looks like. Check: findings with sources in `docs/handover/grass-research.md`, folded into Established. **Done.**
-3. Baseline: screenshots of the current grass (desktop and Pixel; orbit and cinematic shots) and frame time. Check: images in the scratchpad, numbers here. **Done** (see Verification).
-4. Implement in `src/world/World.js`: blades, clumps and species mix; colour; lighting; wind; ground and hills matched to the grass in the distance. Check: build passes, before/after screenshots look more real, frame time on `low` within about 10 % of the baseline. **Done.**
-5. Verify: `npm run test:motion`, `npm run test:smoke`, html-validate if markup changes. Check: all pass. **Done** (no markup change).
-6. Docs (README World item and perf note; this file; research folded into README, `docs/RESOURCES.md` §6 and Established, then deleted), push, PR. Check: PR open, All checks passed green; merge when the owner says "merge it". **PR [mselin/horse#15](https://github.com/mselin/horse/pull/15) open, waiting for checks.**
+1. Branch `exposure` from `main` 1235f78, record task and plan. Check: this file committed on the branch. **Done.**
+2. Baseline: captures at several times of day (0.045 default, 0.15, 0.3, 0.5, 0.85) for orbit, behind, into the sun and the chase shot (c2), with mean luminance and the share of clipped pixels per image; plus wide/far views for the distant grass. Check: numbers here. **Done** (wide/far views still to take with step 5).
+3. Diagnose the wash-out: which part (sky, ground, horse; bloom or tone curve), by turning bloom off and reading the light levels per time of day. Check: cause written in Established. **Done.**
+4. Research distant grass (subagent, `docs/handover/far-grass-research.md`). Check: ranked recommendations with sources, read and listed under Subagent files. **Done** (R1–R7 applied, R8/R9 left as candidates).
+5. Fix exposure (**done**, commit below), then distant grass, in `src/main.js` / `src/world/World.js`. Check: midday and into-sun images keep colour and contrast (mean luminance and clipped share near the default's); the default time of day looks the same; the far field reads as grass in wide and far views; frame time on `low` within about 10 % of the baseline. **Done.**
+6. Verify: `npm run test:motion`, `npm run test:smoke`, frame time. Check: all pass. **Done** (motion check and smoke test pass).
+7. Docs (README if behaviour changes, `docs/RESOURCES.md` §6, this file; fold and delete the research file), push, PR. Check: PR open, All checks passed green; merge when the owner says "merge it". **PR opened; waiting for checks.**
 
 ## Established
 
@@ -41,6 +42,11 @@ Also research how the grass / praerie could look more realistic and then impleme
 - **Research** (sources in `docs/RESOURCES.md` §6; only github.com was fetchable, the rest is from search summaries): Ghost of Tsushima (GDC 2021: curved blades, rounded normals, clumps, edge-on thickening, fewer/wider far blades), GodotGrass, Unity-Grass, al-ro three.js grass (ground coloured like the grass so gaps read as grass; forward scatter `pow(dot(-V,L),n)`), Beer-Lambert sun penetration and gap fraction, the hotspot (opposition) effect, tallgrass prairie palette (bluestem bronze, turkeyfoot heads, silver seed heads).
 - **Grass now** (`src/world/World.js` `buildGrass`): clumps (4–12 blades, 2 % flower clumps, 22 % seeding) of curved 9-vertex blades; an inner 9 m tile (55 % of the count, centred toward the camera) inside the 26 m outer tile; blades built in the `beginnormal_vertex` replacement (it runs before `begin_vertex`); hidden blades exit early (`gl_Position` off screen). Normal = face normal tilted by the bend, rounded across the width, blended to up with distance (fixes the old black back faces from DoubleSide). `GRASS_LIGHT` replaces `lights_lambert_pars_fragment`: wrapped diffuse, back and forward transmission, sheen, sun penetration `exp(-0.35·dens·(1-t)/sinSun)`, hotspot, sky AO at the base. Gusts are a travelling noise shared with the ground.
 - **Ground and hills now:** ground = thatch streaks along the wind, dirt only in the thinnest patches, close-up straw; it turns into a grass-canopy colour by the view-angle gap fraction and with distance (`gCover`), glows toward the sun like the blades (`CANOPY_LIGHT`). One haze (`HAZE_FRAGMENT`, toward-sun tint, `HAZE_K` 0.55, hills 0.3) on grass, ground and hills, so there is no step where the blades end. `wFbm3` (3 octaves) for the patch noise, which grass and ground must share.
+- **Why midday and into-sun wash out** (scratch `probe.cjs`: scene rendered without post into a float target, luminance by region; desktop medium, orbit view unless noted):
+  - Exposure is fixed (`toneMappingExposure` 0.62, src/main.js:54) while the light changes. Ground (lower half) log-average: 0.21 at t 0.045, 0.42 at 0.15, 0.53 at 0.3, 0.58 at 0.5, 0.33 at 0.85. So midday ground is 2.5× the default and lands on ACES's shoulder, which also desaturates it.
+  - The sky grows much faster than the ground. Top-third log-average: 0.38, 1.18, 2.26, 3.12, 1.96, so sky/ground goes from 1.8 to 5.4. Into the sun the sky is 6.3 at 0.3 and 11 at 0.045 (p90 119 around the sun). The cause is the three.js Sky's radiance, which scales about with sunE^1.5. A real clear midday sky is roughly 1–2× sunlit grass.
+  - The white veil over the horse into the sun (into, c2) is bloom: with bloom off the same frame is a clean backlit silhouette (scratch `exp/nobloom-*`). The high-pass passes the full pixel once it is above threshold 4 (`LuminosityHighPassShader`: `mix(black, texel, smoothstep(thr, thr+0.01, lum))`), so every sky pixel near the sun (9–200) blooms at full value.
+  - Captures (lum.py, 0–255, sky = top third): orbit 0.045 L115 sat 0.41; orbit 0.15 L169 sat 0.21; orbit 0.3 L188 sat 0.11, sky sat 0.07; into 0.045 sky 70 % clipped; into 0.3 sky 92 % clipped, all sat 0.06; c2 ≈ 40 % of sky clipped at every time.
 - **Head-swing measurements** (gallop #11, canter #13): figures and method in `docs/VIDEO-REFERENCE.md`. Only differential measures (head above withers) are camera-independent; footage withers height carries camera motion.
 - **Scratch tools** (this session's scratchpad `/tmp/claude-0/-home-user/d50c5ecc-…/scratchpad`, not in the repo): `tools/csil.sh name [gp] [speed]` does the same for the canter (25 frames a stride, contact from the LH stance flags); `tools/strides.py` (same arguments as `headbob.py`) fits the stride sine per stride and over all frames; `tools/gsil.sh name [gp] [speed]` captures our gallop at 25 fps (11 frames a stride, `?nohair`, mirrored) and runs `tools/headbob.py`; `heights.mjs gait speed key=val…` gives skeleton heights by phase; the no-reload Vite server is `vite.nohmr.mjs` on port 5174.
 - **History** (`git log --first-parent main`):
@@ -58,25 +64,41 @@ Also research how the grass / praerie could look more realistic and then impleme
   - #12 Gait dropdown follows the gait; smoke test checks it
   - #13 canter head swing re-measured: already matches the footage (docs only)
   - #14 touch controls, browser and device checks, auto low quality on phones
+  - #15 prairie grass: clumped curved blades, light through the grass, ground, hills and haze to match
 
 ## Changes
 
-- `horse`, branch `grass` (from `main` 8518724), PR [mselin/horse#15](https://github.com/mselin/horse/pull/15): grass, ground, hills and haze in `src/world/World.js` (a6d3f76); README World items; `docs/RESOURCES.md` §6 Grass and prairie (sources from the research).
-- Merged before this task: #14 `mobile-controls` (merge commit 8518724).
+- `horse`, branch `exposure` (from `main` 1235f78):
+  - `src/world/World.js`: `addSkyGain` patches both Sky materials (`texColor * skyGain`); `setTimeOfDay` sets `skyGain = SKY_E0 / sunE` (sunE as in Sky.js, so sky radiance now grows about as sunE^0.5), `world.light = sqrt(sunE / SKY_E0)` (1 at t 0.045), scales fog, haze and the env ground by `light`, and sets the incident-light meter `world.meter = light^-0.4` (`METER_SLOPE`).
+  - `src/world/World.js`, distant grass (uncommitted until the next push):
+    - Hills (`buildHills`): ring 180–1400 m; a fold attribute (`aFold`, Laplacian of the height over ±30 m) darkens and greens draws and pales crests; brush clumps; spotted rust patches; a screen-derivative bump (no tangents) faded edge-on; RPV bowl canopy light (`gFar` 1, `gCover` 1). The contour benches were removed (they aliased into dotted crests).
+    - Ground: the near detail (thatch, dirt, straw) only runs inside `far < 1`; clump-scale noise in three octaves, each faded by its screen footprint (`fwidth`), so the plain keeps texture past the blades without shimmer; wind waves to the horizon, brighter where the grass leans away from the camera.
+    - Cloud shadows (`wCloud`): noise on a layer 1500 m up, projected along the sun, drifting with the wind; on the plain beyond 40 m and on the hills.
+    - Haze: one height-dependent haze (K 0.32, scale height 150 m) for blades, ground and hills, plus a fade to sky at the hill ring's edge (`HAZE_EDGE`).
+    - Blades: the outer tile ends raggedly (edge noise fixed to the ground, whole clumps drop out, wider and shorter toward the edge); at least 1 px wide, the covered share goes to alpha with alpha to coverage (`uPx`, set per frame).
+  - `src/main.js`: `applyExposure()` sets `toneMappingExposure = 0.62 · meter · 2^ev`, the bloom threshold (2.48 / exposure) and cap (`LOOK.bloomCap` 2 / exposure), and the grade's `uKey` (shadow lift stays the same on screen); the bloom high-pass passes only the light over the threshold, capped; film grain divided by `uKey` too; the Exposure slider is in stops (-2…+2); `__app.applyExposure`, `__app.LOOK` for tuning. Callers of `world.setTimeOfDay` must call `applyExposure()` after it.
+- Merged before this task: #15 `grass` (merge commit 1235f78), see History.
 
 ## Verification
 
-- `main` at 8518724 (#14): all checks and Publish succeeded; the live site serves the new markup.
-- Baseline (scratch `grass-check.cjs`, `?nodemo&capture`, one frame a view, software GL; baseline build served from `dist-before` on :4181): views orbit, into (looking into the sun), behind, wide, far, cinematic c0/c2/c4. Looks: sparse thin blades on bare sandy ground (stubble, not prairie), dark brown blade bases read as burnt, a visible edge where the blades end at 26 m, pale sand-white hills (dunes), blades black against the sun with no glow.
-- Baseline frame time (4 renders, readPixels sync; software GL, relative only): desktop 1280×720 `low` 2635 ms (no grass 2283), `medium` 4150 ms (no grass 3423); Pixel 7 `low` 2434 ms. Grass costs about 13 % on `low`, 18 % on `medium`.
-- After (captures a5–a7, desktop `medium`, scratch `grass/sheet-a7.jpg`): golden clumps with seed heads, thatch ground, tawny hills (were grey #7B7E7B), no edge at 26 m, seed heads glow white against the sun; no page errors. Into-sun and chase shots are still washed out by bloom (pre-existing).
-- Frame time after (a7, same method): desktop `low` 2662 ms (+1 %; no grass 2268), `medium` 4314 ms (+4 %), Pixel 7 `low` 2562 ms (+5 %). Inside the 10 % budget.
-- Pixel 7 `low` orbit and shot 0: sparser near the camera (30k blades), thatch ground reads as grass; no errors.
-- Midday (`setTimeOfDay(0.3)`): washed out to pale grey, but the baseline is the same (#95998A ground before, #A8AA96 after): exposure is tuned for the low sun. Not this task; listed as a candidate.
-- `npm run test:motion` passed, `npm run build` ok, `npm run test:smoke` passed (no WebGL 2 message, computer canter, phone low quality + controls).
-- Unverified: real GPUs and phones (software GL only); moving grass watched only as single frames.
+- `main` at 1235f78 (#15): all checks and Publish succeeded.
+- From #15 (grass): frame time on software GL, desktop `low` 2662 ms, `medium` 4314 ms, Pixel 7 `low` 2562 ms (4 renders, relative only).
+- Exposure, captures (scratch `lum.py`, 0–255; ground = lower half, sky = top third), base → now with slope 0.4:
+  - orbit 0.045 (default): unchanged, ground 103, sat 0.41.
+  - orbit 0.15: ground 150 → 113, all sat 0.21 → 0.33. orbit 0.3: ground 167 → 112, sat 0.11 → 0.29, sky clipped 0.4 % → 0. orbit 0.5: ground 112, sat 0.27. orbit 0.85: ground 139 → 102, sky clipped 5.9 % → 0, sat 0.18 → 0.31.
+  - into 0.3: sky clipped 92 % → 0, sat 0.06 → 0.25. c2 0.3: sky clipped 42 % → 0, sat 0.08 → 0.29. into 0.045: the bloom veil over the horse is gone (clean backlit silhouette); bloom cap 2 leaves a soft glow on the ridge under the sun (cap 0.25: no glow; 1: barely).
+  - Built app (no overrides) reproduces these exactly; orbit 0.045 equals `main` (ground 103.1, sat 0.53).
+  - Slope 0 put midday ground at 128 (hazy); 0.55 at 106 (dim); 0.8 made noon darker than dawn.
+- Distant grass (scratch `grass-check.cjs`, desktop medium; `far4`/`far5` against `fin`, `farbase`, `m04`):
+  - orbit 0.045 (default): same light and colour; hills now show draws, brush and crests instead of smooth dunes. into 0.045 / 0.3 and c2 0.3: no glow on the hills, no veil. wide 0.3: hills textured but still pale at midday (overhead sun, little shading).
+  - 1 px blades (R7): band 10–26 m mean luminance unchanged (119.0 / 133.1), no stipple; mean pixel change 2–2.5 levels.
+  - No shader errors in any capture; still frame 42 calls.
+  - Frame time (4 renders, software GL) against #15: desktop low 2766 ms (+3.9 %), medium 4191 ms (−2.9 %), Pixel 7 low 2344 ms (−8.5 %).
+- Unverified: real GPU (all captures use software GL); the far grass in motion (wind waves, cloud drift, blade crawl) was not watched in real time; the research sources are search summaries only; cloud shadows start at 40 m (none on the near field or the horse); the horse's flank is darker at noon (sun overhead, grazing light), judged acceptable.
 
 ## Dead ends
+
+- Hills: contour benches (`sin(height · 0.6)`) aliased into dotted, saw-toothed crests seen edge-on; removed. The fold divided by 6 was too weak to show draws (p5 −0.37, p95 0.24); /2.5 works. Haze K 0.45 with 150–250 m scale height left the hills grey. Far wind waves at ±28 % looked like flicker; ±8 % reads as wind.
 
 - Refining the whole grid around the head doubled vertices and bake time; a separate head mesh stitched to the body replaced it.
 - Zipping head and body by shortest rung diverged at the throat; merging the two boundary loops by angle works.
@@ -94,15 +116,13 @@ Also research how the grass / praerie could look more realistic and then impleme
 
 ## Next
 
-Wait for the PR's checks; merge (merge commit) when the owner says "merge it", then unsubscribe from the PR.
+Wait for the PR's checks (Site checks, Build and browser smoke test, All checks passed). When green and the owner says "merge it", merge with a merge commit (`gh api -X PUT repos/mselin/horse/pulls/N/merge -f merge_method=merge -f sha=<head>`), unsubscribe from the PR, and update History here on the next branch.
 
 Candidates after this task, from the roadmap:
-- Midday exposure: at time of day 0.3 the ground, grass and hills wash out to pale grey (before and after this task); the exposure / grade is tuned for the low sun.
-- Grass leftovers from the research: back faces flip the width-rounding term (minor); a minimum pixel width for far blades; denser near-camera grass on `low`.
+- Grass leftovers: back faces flip the width-rounding term (minor); denser near-camera grass on `low`; a ring of comb clumps from 22 to ~60 m for vertical texture in that band (research R8, about +5 % frame time); a grass fringe on the hill skylines (R9).
 - Gallop trunk pitch: the footage's withers window rises about twice as much as ours (10.7% against 5.2%); needs a cleaner side-on gallop. Check a differential measure (withers minus croup) first.
 - Quantise speed changes to the stride cycle.
 - Pastern approaching horizontal at the gallop.
-- The chase shot (cinematic shot 2) and into-sun views are washed out by bloom from the low sun, on desktop too.
 - Turn on the forehand (pivot about the forefeet) when turning on the spot.
 - Chewing, lip movement, skin twitches at rest, muscle bulging under load.
 - Dual-quaternion skinning or corrective shapes for volume loss at stifle and elbow.
@@ -110,4 +130,4 @@ Candidates after this task, from the roadmap:
 
 ## Subagent files
 
-- None open. `docs/handover/grass-research.md` (grass research) was folded into `docs/RESOURCES.md` §6, README and Established, and deleted.
+- None open. The distant-grass research (`docs/handover/far-grass-research.md`) was folded into `docs/RESOURCES.md` §6 and the README, then deleted.
