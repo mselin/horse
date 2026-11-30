@@ -8,17 +8,18 @@ and "Known gaps" at the end of `docs/MOTION-NOTES.md`.
 
 ## Task
 
-continue
+merge it
 
-(Taken as the first candidate left in "Next" after the far-grass task: the grass leftovers. (a) On the back face of a blade, three.js flips the whole normal, so the width-rounding term points inward and the blade's edges shade as if it were hollow. (b) On `low` (phones, 30k blades) the grass near the camera is half as dense as on `medium`; make it look as full as `medium` near the horse at little cost.)
+And then research for improvements
+
+(#18 `grass-leftovers` merged as ebd099e. "Research for improvements" is taken as research only: no code changes. Survey the whole project (horse look, motion, rendering, performance, and the DevOps/security side: dependencies, CI, supply chain, site hardening), compare it with current techniques and published data, and leave a prioritised list of improvements with effort, risk and sources in the repo, so the owner can pick what to build next.)
 
 ## Plan
 
-1. Branch `grass-leftovers` from `main` e9dde0c, record task and plan. Check: this file committed on the branch. **Done.**
-2. Back faces: build the blade normal in the fragment shader from two varyings (face normal, rounding offset), flipping only the face part on back faces. Check: behind/into captures show back-lit blades rounded like front ones; front faces unchanged; no shader errors. **Done.**
-3. `low` near field: baseline captures and blade density near the camera on `low` and `medium`; give `low` a denser near field (inner tile share or size) without raising the count much. Check: `low` near-field captures read as full as `medium`; Pixel 7 `low` frame time within about 5 % of `main`. **Done** (0.7 / 7.5).
-4. Verify: `npm run test:motion`, `npm run test:smoke`, frame time desktop low/medium and Pixel 7 low against `main`. Check: numbers here, tests pass. **Done.**
-5. Docs (README World bullet, this file), push, PR. Check: PR open, All checks passed green; merge when the owner says "merge it". **README done; PR next.**
+1. Branch `research-improvements` from `main` ebd099e, record task and plan. Check: this file committed on the branch. **Done.**
+2. Research in parallel, one subagent per area, each with its own `docs/handover/<slug>.md`: (a) look (coat, hair, eyes, skin, muscles, skinning), (b) motion (known gaps, quadruped animation methods, secondary motion), (c) rendering and performance (shadows, AO, AA, atmosphere, WebGPU, mobile, bake/startup, bundle), (d) DevOps and security (dependencies, Actions, supply chain, Pages headers, CSP/SRI, regression tests in CI). Check: four files with findings, each tied to file:line in this repo and to sources. **Done.**
+3. Synthesise into `docs/IMPROVEMENTS.md`: ranked by impact against effort and risk, each item with where it lands in the code, how to verify it, and sources; link it from README and the MOTION-NOTES roadmap. Check: doc written; subagent files folded in and deleted. **Done:** `docs/IMPROVEMENTS.md` (71 links and anchors checked), reports kept in `docs/research/`, `docs/handover/` empty.
+4. Update this file (Next = top candidate), push, PR. Check: PR open, All checks passed green; merge when the owner says "merge it". **In progress.**
 
 ## Established
 
@@ -27,7 +28,7 @@ continue
 - **Bake cache:** IndexedDB, keyed by the sculpt; bump `v` (src/horse/cache.js:16, now 6) whenever bake output changes.
 - **Gaits:** parameter tables in `src/horse/gaits.js` (canter :84, gallop :132, thresholds :171). Duty falls from `duty` to `dutyFast` across each gait's speed range. Canter/gallop are defined for the right lead; `rockPeak`, `nodPeak`, `rockPivot`, `hindLag`, `headOpen`, `leadReach` drive the asymmetric gaits.
 - **Locomotion** (`src/horse/Locomotion.js`): per-leg cycles with catch-up in swing; leads via `role()` :204 (left lead = mirror table), strike-off anchor :283, flying change in a suspension :327, rocking pivot :470, hind follow-through :558, leg IK `solveLeg` :587 (hind hock opens with the stifle in stance).
-- **Checks** (README.md:205): CI jobs Site checks (html-validate), Build and browser smoke test (`npm run test:motion`, `npm run build`, `npm run test:smoke`), All checks passed (required to merge), Publish the horse (Pages, `main` only). `main` is protected: PR only, no direct push.
+- **Checks** (README.md:205): CI jobs Site checks (html-validate), Build and browser smoke test (`npm run test:motion`, `npm run build`, `npm run test:smoke`), All checks passed, Publish the horse (Pages, `main` only). Ruleset 27807252 requires both "Build and browser smoke test" and "All checks passed"; admins can bypass it (`bypass_mode: always`), so "no direct push" holds only by practice (docs/research/devops.md "Current state").
 - **Motion check limits** (tools/motion-check.mjs:14) and plan (:27); it also fails if a left-turn canter is not on the left lead.
 - **Gait dropdown** (src/main.js:249, :314): bound to `gaitShown`, which `setGaitIndex` keeps current, with lil-gui `listen()`; it used to be bound to a throwaway `{ gait: 'Standing' }`, so keys, the demo tour and `?gait=` never showed in it. Keys pressed while the panel has focus are ignored by design (src/main.js:258).
 - **Measuring tools in the repo:** `npm run gait-timing` (footfalls, duty, airborne share, pitch and head phase, tracking-up); `preview.html` with `?gait=…&speed=…`, `window.__step(dt)`, `?nohair`, `?gp=key:value,…` (README.md:220).
@@ -63,36 +64,21 @@ continue
   - #15 prairie grass: clumped curved blades, light through the grass, ground, hills and haze to match
   - #16 exposure follows the light (sky gain, incident-light meter, capped bloom); distant grass (ragged field edge, 1 px blades, canopy ground, cloud shadows, hills with draws and brush, one haze)
   - #17 far grass: comb clumps out to about 55 m, grass and bush fringe on the hill skylines (merge e9dde0c)
+  - #18 grass back faces rounded outward; fuller near grass on `low` (merge ebd099e)
 
 ## Changes
 
-- `horse`, branch `grass-leftovers` (from `main` e9dde0c):
-  - `src/world/World.js`: `World` takes `nearShare` (default 0.55) and `nearTile` (half-width, default 9) for the dense inner grass tile. The blade normal goes to the fragment shader as two varyings, `vGFace` (face, tilted by the bend) and `vGRound` (rounding across the width); the fragment flips only `vGFace` by `faceDirection`, so back faces bulge outward too.
-  - `src/main.js` `QUALITY.low`: `nearShare: 0.7, nearTile: 7.5` → 21000 blades in 15×15 m (93/m², `medium` 102/m²) instead of 16500 in 18×18 m (51/m²); outer tile 9000 instead of 13500. Same blade count and triangles.
-- Merged before this task: #16 `exposure` (1e7113d) and #17 `far-grass` (e9dde0c); what they changed is in README "World" and `docs/RESOURCES.md` §6. Key points kept here: `buildHillFins()` (silhouette fins, Lengyel 2001) and `buildFarGrass()` (instanced combs to ~55 m) in `src/world/World.js`; `applyExposure()` in `src/main.js` (callers of `world.setTimeOfDay` must call it after); shared GLSL `GROUND_FN`, `GRASS_LIGHT`, `CANOPY_LIGHT` (`gCover`, `gFar`, `gCloud`, `gGlow`), `HAZE_PARS`/`HAZE_FRAGMENT`, `CLOUD_FN`, `HILL_COLOR`.
+- `horse`, branch `research-improvements` (from `main` ebd099e), docs only:
+  - `docs/IMPROVEMENTS.md`: owner-only actions O1–O7, tiers 1–3 with impact/effort/risk, where and how to verify, cross-area interactions, suggested first PRs, keep lists, WebGPU and learned-motion verdicts, owner questions.
+  - `docs/research/{look,motion,render-perf,devops}.md`: the four full reports (evidence, code changes, sources), moved from `docs/handover/`.
+  - `docs/MOTION-NOTES.md`: lean ✓ → ~ (Locomotion.js:448 leans at 55 % of the angle); skinning gap points at CoR skinning; roadmap link. `README.md`: link to IMPROVEMENTS and research; CI table and ruleset paragraph corrected (both checks required; admins can bypass). `docs/RESOURCES.md` §8 points at the reports' sources.
+- Last merged: #18 `grass-leftovers` (ebd099e). Shared GLSL in `src/world/World.js`: `GROUND_FN`, `GRASS_LIGHT`, `CANOPY_LIGHT`, `HAZE_PARS`/`HAZE_FRAGMENT`, `CLOUD_FN`, `HILL_COLOR`; `applyExposure()` in `src/main.js` must follow `world.setTimeOfDay`.
 
 ## Verification
 
-- `main` at 1235f78 (#15): all checks and Publish succeeded.
-- From #15 (grass): frame time on software GL, desktop `low` 2662 ms, `medium` 4314 ms, Pixel 7 `low` 2562 ms (4 renders, relative only).
-- Exposure, captures (scratch `lum.py`, 0–255; ground = lower half, sky = top third), base → now with slope 0.4:
-  - orbit 0.045 (default): unchanged, ground 103, sat 0.41.
-  - orbit 0.15: ground 150 → 113, all sat 0.21 → 0.33. orbit 0.3: ground 167 → 112, sat 0.11 → 0.29, sky clipped 0.4 % → 0. orbit 0.5: ground 112, sat 0.27. orbit 0.85: ground 139 → 102, sky clipped 5.9 % → 0, sat 0.18 → 0.31.
-  - into 0.3: sky clipped 92 % → 0, sat 0.06 → 0.25. c2 0.3: sky clipped 42 % → 0, sat 0.08 → 0.29. into 0.045: the bloom veil over the horse is gone (clean backlit silhouette); bloom cap 2 leaves a soft glow on the ridge under the sun (cap 0.25: no glow; 1: barely).
-  - Built app (no overrides) reproduces these exactly; orbit 0.045 equals `main` (ground 103.1, sat 0.53).
-  - Slope 0 put midday ground at 128 (hazy); 0.55 at 106 (dim); 0.8 made noon darker than dawn.
-- Distant grass (scratch `grass-check.cjs`, desktop medium; `far4`/`far5` against `fin`, `farbase`, `m04`):
-  - orbit 0.045 (default): same light and colour; hills now show draws, brush and crests instead of smooth dunes. into 0.045 / 0.3 and c2 0.3: no glow on the hills, no veil. wide 0.3: hills textured but still pale at midday (overhead sun, little shading).
-  - 1 px blades (R7): band 10–26 m mean luminance unchanged (119.0 / 133.1), no stipple; mean pixel change 2–2.5 levels.
-  - No shader errors in any capture; still frame 42 calls.
-  - Frame time (4 renders, software GL) against #15: desktop low 2766 ms (+3.9 %), medium 4191 ms (−2.9 %), Pixel 7 low 2344 ms (−8.5 %).
-- Far grass (`far-grass`): clumps as in step 2. Skyline fins: far 0.045 and wide 0.3 show a fuzzy grass edge and rounded bushes in the saddles; into 0.045/0.3, c2 0.3 clean; no seams, floating strips or shader errors; 44 calls, +10k triangles. Frame time, same machine, everything on against clumps and fins hidden: desktop low 2928–2980 against 2811–2910 ms (+2–4 %), medium 4377/4607 against 4371/4377 (0 to +5 %), Pixel 7 low 2558/2629 against 2517/2598 (+1.5 %). The machine ran about 5 % slower than when `main` was timed. `npm run test:motion` and `npm run test:smoke` pass.
-- Grass leftovers (`grass-leftovers`, scratch `gl/`; base = `main` build, bf/final = this branch):
-  - Back faces: no shader errors, 44 calls, triangles unchanged (low 1,259,199, medium 2,159,567). Lower-half mean luminance unchanged (medium orbit 102.9 → 102.6); per-pixel mean change 3–7 levels, where back-facing blades changed shading. Close-ups (camera 2.2, 0.45, 1.4, fov 30; and into the sun): the dark, hollow-looking half on back-facing blades is gone; front faces unchanged.
-  - `low` near field, variants (share-tile): 0.62-7, 0.7-7.5, 0.65-6.5 against `low` and `medium` in orbit and behind. 0.7-7.5 reads about as full as `medium` from the camera to just past the horse; 0.65-6.5 thins visibly behind the horse; `medium` stays fuller 5–9 m out. The built app with `QUALITY.low` matches the 0.7-7.5 capture.
-  - Frame time (`perf` view, 4 renders, software GL, main/branch alternated twice): desktop low 3247/2962 → 2908/3106 ms (−3 %), medium 4693/4626 → 4805/4734 (+2 %), Pixel 7 low 2829/2655 → 2711/2698 (−1 %). All within run-to-run noise.
-  - `npm run test:motion` and `npm run test:smoke` pass.
-- Unverified: real GPU (all captures use software GL); the far grass in motion (wind waves, cloud drift, blade crawl) was not watched in real time; the research sources are search summaries only; cloud shadows start at 40 m (none on the near field or the horse); the horse's flank is darker at noon (sun overhead, grazing light), judged acceptable.
+- `main` at ebd099e (#18): All checks passed before the merge.
+- This task is research only; no code changed. Measurements in the reports come from scratch scripts on software GL (SwiftShader) and Node: bundle sizes, bake times, cold/warm first frame, triangle counts, a trial `<meta>` CSP (smoke test passes, 0 violations), the target ci.yml (actionlint, zizmor clean).
+- Unverified: real GPU and phones (frame times are relative; the 2 s IndexedDB open may be headless-only); `'wasm-unsafe-eval'` for the meshopt decoder under the CSP (expected, untested); Pages HTTPS, environment and Actions settings (403 from here); most journal sources are search summaries only.
 
 ## Dead ends
 
@@ -118,18 +104,10 @@ continue
 
 ## Next
 
-Open the PR for `grass-leftovers`, subscribe, wait for All checks passed; merge only when the owner says "merge it" for that PR. Then pick from the candidates below.
+Wait for the owner's "merge it" on the research PR. Then the top candidate is the **CI hardening PR** (IMPROVEMENTS.md tier 1, DevOps): replace `.github/workflows/ci.yml` with Appendix A of `docs/research/devops.md` (build job uploads the tested `dist/`, deploy-only Pages job, `cancel-in-progress` for PRs only, `npm ci --ignore-scripts`, `npm audit signatures`, html-validate in devDependencies, `.nvmrc` 24 + `node-version-file`, `tools/size-check.mjs` + `test:size`), add the npm ecosystem to `.github/dependabot.yml` and a `SECURITY.md`. Verify with actionlint and the PR's own run, then the first `main` deploy. Alongside, the owner does O1–O6 (footage branch, Dependabot alerts, ruleset bypass, CodeQL, private vulnerability reporting, Pages/Actions settings).
 
-Candidates after this task, from the roadmap:
-- Hill skyline fringe: ridges that run toward the camera get little fringe (fins only unfold on silhouette edges).
-- Gallop trunk pitch: the footage's withers window rises about twice as much as ours (10.7% against 5.2%); needs a cleaner side-on gallop. Check a differential measure (withers minus croup) first.
-- Quantise speed changes to the stride cycle.
-- Pastern approaching horizontal at the gallop.
-- Turn on the forehand (pivot about the forefeet) when turning on the spot.
-- Chewing, lip movement, skin twitches at rest, muscle bulging under load.
-- Dual-quaternion skinning or corrective shapes for volume loss at stifle and elbow.
-- Forelimb and pelvis in the reach model, so fast-end duty factors reach published values.
+Following candidates, in order: CSP `<meta>` + hygiene; smoke screenshots as CI artifacts; motion quick wins (P2 lean, P1 gallop pitch, P5, P9); startup overlap + hair LOD; look shader batch (3, 4, 5, 8). Full order in IMPROVEMENTS.md "Suggested first PRs".
 
 ## Subagent files
 
-- None open. The distant-grass research (`docs/handover/far-grass-research.md`) was folded into `docs/RESOURCES.md` §6 and the README, then deleted.
+None open. The four research files (look, motion, render-perf, devops) are folded into `docs/IMPROVEMENTS.md` and kept as reference in `docs/research/`; `docs/handover/` is empty.

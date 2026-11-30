@@ -178,7 +178,7 @@ could not be fetched from the build environment.
 - ✗ No skin twitches at rest.
 
 **Turning**
-- ✓ The horse leans into turns with tan θ ≈ v·ω/g.
+- ~ The horse leans into turns, but at 55 % of the physical angle tan θ = v·ω/g (Locomotion.js:448), and it rolls about the trunk rather than the hooves. See motion P2 in [IMPROVEMENTS.md](IMPROVEMENTS.md).
 - ✓ The neck bends into the turn.
 - ✗ No pivot about the forefeet when turning on the spot.
 - ✓ Canter and gallop on the inside lead in turns, with flying changes in one suspension.
@@ -187,4 +187,6 @@ could not be fetched from the build environment.
 **Known gaps**
 - Leg reach still caps the duty factor at the fast end of the canter and gallop a little below the published values. The rig's proportions are not the cause. Its hip joint height (1.27 m) and segment lengths agree with published hindlimb measurements: hindlimb length / hip-socket height = 108%, against 105% in a worked reference. What remains is the simplified forelimb (a straight column in stance) and the absence of a moving pelvis in the reach model.
 - Planted hooves can still slide a few centimetres at the very end of stance at a full gallop, where the leg reaches its limit.
-- Linear-blend skinning still loses some volume at the stifle and elbow in deep flexion. Dual-quaternion skinning or corrective shapes would help.
+- Linear-blend skinning still loses some volume at the stifle and elbow in deep flexion. Centres-of-rotation skinning (look 1 in [IMPROVEMENTS.md](IMPROVEMENTS.md)) is the recommended fix; dual-quaternion skinning bulges at the deep flexion the hocks and stifles reach at the gallop.
+
+**Roadmap.** [IMPROVEMENTS.md](IMPROVEMENTS.md) ranks the next motion work against published data (motion P1–P15), together with the look, rendering and DevOps items. Full write-ups are in [research/motion.md](research/motion.md).
