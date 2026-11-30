@@ -8,18 +8,16 @@ and "Known gaps" at the end of `docs/MOTION-NOTES.md`.
 
 ## Task
 
-merge it
+continue with improvements. Currently grass looks pretty uneven.
 
-And then research for improvements
-
-(#18 `grass-leftovers` merged as ebd099e. "Research for improvements" is taken as research only: no code changes. Survey the whole project (horse look, motion, rendering, performance, and the DevOps/security side: dependencies, CI, supply chain, site hardening), compare it with current techniques and published data, and leave a prioritised list of improvements with effort, risk and sources in the repo, so the owner can pick what to build next.)
+(#19 `research-improvements` merged as 29e1d5b. The owner's screenshot: orbit camera zoomed out to about 20 m, sunrise (t 0.045), trot. Dense band of blades around the horse, sparse tufts on bare ground under the camera, and flat spiky "star" shapes on the ground near the camera.)
 
 ## Plan
 
-1. Branch `research-improvements` from `main` ebd099e, record task and plan. Check: this file committed on the branch. **Done.**
-2. Research in parallel, one subagent per area, each with its own `docs/handover/<slug>.md`: (a) look (coat, hair, eyes, skin, muscles, skinning), (b) motion (known gaps, quadruped animation methods, secondary motion), (c) rendering and performance (shadows, AO, AA, atmosphere, WebGPU, mobile, bake/startup, bundle), (d) DevOps and security (dependencies, Actions, supply chain, Pages headers, CSP/SRI, regression tests in CI). Check: four files with findings, each tied to file:line in this repo and to sources. **Done.**
-3. Synthesise into `docs/IMPROVEMENTS.md`: ranked by impact against effort and risk, each item with where it lands in the code, how to verify it, and sources; link it from README and the MOTION-NOTES roadmap. Check: doc written; subagent files folded in and deleted. **Done:** `docs/IMPROVEMENTS.md` (71 links and anchors checked), reports kept in `docs/research/`, `docs/handover/` empty.
-4. Update this file (Next = top candidate), push, PR. Check: PR open, All checks passed green; merge when the owner says "merge it". **In progress.**
+1. Branch `grass-evenness` from `main` 29e1d5b; reproduce the screenshot (orbit 12–28 m out, 2–7 m up) and the default views. Check: before captures show the dense disc around the horse and sparse foreground. **Done** (scratch `even/before-*`).
+2. Key the grass to the camera, not the horse: both blade tiles centred ahead of the camera; thinning, widening, ragged edge and the combs' take-over by distance from the camera; a fade before each tile's wrap edge; combs dropped where they are seen from above. Check: captures at every distance show the densest grass in the foreground, no bare ring, no flat star shapes; default close view no worse. **Done** (scratch `even/a4-sheet.jpg` vs `before-sheet.jpg`).
+3. Even out the near field itself if it still reads as tufts on sand (bare-ground patches, clump spacing). Check: close captures read as continuous cover. **Done with step 2** (looser outer clumps, more ground cover; a4 orbit/z12 read as continuous; low, top-down, into-sun, c0 and wide checked).
+4. Smoke test, build, frame time against the baseline; docs (README "How it works", IMPROVEMENTS P5 row); PR. Check: All checks passed green; merge when the owner says "merge it". **PR open, waiting for checks.**
 
 ## Established
 
@@ -34,10 +32,12 @@ And then research for improvements
 - **Measuring tools in the repo:** `npm run gait-timing` (footfalls, duty, airborne share, pitch and head phase, tracking-up); `preview.html` with `?gait=…&speed=…`, `window.__step(dt)`, `?nohair`, `?gp=key:value,…` (README.md:220).
 - **Reference footage:** 18 documentary clips + 4 green-screen clips on the `video-snippets` branch, labelled in its `video/README.md`. Third-party material: never merge into `main`; only measurements go into `docs/VIDEO-REFERENCE.md`. The repo is public; the owner was advised to move or delete that branch when done.
 - **Working agreement in practice:** open a PR, wait for green, merge (merge commit) when the owner says "merge it". PRs are created with `gh api repos/mselin/horse/pulls` (GraphQL is blocked here) and merged with `gh api -X PUT …/pulls/N/merge -f merge_method=merge -f sha=<head>`. No model names in commits, PRs or code.
-- **Mobile and browser support** (#14): `src/support.js` (WebGL 2, module workers, float targets, max texture, touch, phone/tablet, `deviceMemory`), `src/touch.js`, one `ACTIONS` table for keys and buttons (src/main.js). Phones, tablets and ≤4 GB devices start at `low` quality (`grass 30000`).
+- **Mobile and browser support** (#14): `src/support.js` (WebGL 2, module workers, float targets, max texture, touch, phone/tablet, `deviceMemory`), `src/touch.js`, one `ACTIONS` table for keys and buttons (src/main.js). Phones, tablets and ≤4 GB devices start at `low` quality (`grass 36000`).
 - **Grass before this task:** single-quad blades `PlaneGeometry(0.022, 0.34, 1, 4)` scattered evenly, two-colour gradient, two-sine wind, plain Lambert; ground a dirt/grass fbm plane; hills pale and fog-whitened. Read as stubble on sand.
 - **Research** (sources in `docs/RESOURCES.md` §6; only github.com was fetchable, the rest is from search summaries): Ghost of Tsushima (GDC 2021: curved blades, rounded normals, clumps, edge-on thickening, fewer/wider far blades), GodotGrass, Unity-Grass, al-ro three.js grass (ground coloured like the grass so gaps read as grass; forward scatter `pow(dot(-V,L),n)`), Beer-Lambert sun penetration and gap fraction, the hotspot (opposition) effect, tallgrass prairie palette (bluestem bronze, turkeyfoot heads, silver seed heads).
-- **Grass now** (`src/world/World.js` `buildGrass`): clumps (4–12 blades, 2 % flower clumps, 22 % seeding) of curved 9-vertex blades; an inner 9 m tile (55 % of the count, centred toward the camera) inside the 26 m outer tile; blades built in the `beginnormal_vertex` replacement (it runs before `begin_vertex`); hidden blades exit early (`gl_Position` off screen). Normal = face normal tilted by the bend, rounded across the width, blended to up with distance (fixes the old black back faces from DoubleSide). `GRASS_LIGHT` replaces `lights_lambert_pars_fragment`: wrapped diffuse, back and forward transmission, sheen, sun penetration `exp(-0.35·dens·(1-t)/sinSun)`, hotspot, sky AO at the base. Gusts are a travelling noise shared with the ground.
+- **Grass now** (`src/world/World.js` `buildGrass`): clumps (2 % flower clumps, 22 % seeding) of curved 9-vertex blades in two world-anchored wrap tiles, both centred 0.75 × their half-size ahead of the camera (horizontal view direction; on the camera when looking straight down; `update()`). Inner tile `nearTile` 9 m (low 7.5) holds `nearShare` of the blades (medium 0.45, high 0.43, low 0.6) in tight bunches of 4–12; outer tile `farTile` 22 m (low 17) in loose groups of 2–6. Counts: low 36k, medium 76k, high 115k (main.js:40). Every fade goes by distance from the camera (`dcam`): inner thinning past 0.7–1.5 × nearTile, a fade before each tile's wrap edge, 55 % thinning from 9–24 m, ragged end at `uEdge` = 1.45 × farTile (24–31 m on medium). Blades outside the view (1 m margin, view space) and hidden blades exit the vertex shader early. Blades built in the `beginnormal_vertex` replacement (it runs before `begin_vertex`). Normal = face normal tilted by the bend, rounded across the width, blended to up with distance. `GRASS_LIGHT` replaces `lights_lambert_pars_fragment`: wrapped diffuse, back and forward transmission, sheen, sun penetration `exp(-0.35·dens·(1-t)/sinSun)`, hotspot, sky AO at the base. Gusts are a travelling noise shared with the ground.
+- **Far combs** (`buildFarGrass`): own tile RC 36 m centred 27 m ahead; take over from `uEdge` to `uReach` 58 m (ragged both ends); dropped where the camera looks down steeply (`cameraPosition.y / dcam` 0.12–0.25), where they showed as flat stars.
+- **Coverage rule of thumb:** visible cover ∝ density × blade width × height / sin(view elevation). Tight clumps on a sparse lattice read as tufts on sand from above; loose groups and a ground that takes the canopy colour (`gap = exp(-1.1·dens/viewY)`, clump texture from 3 m) read as even cover.
 - **Ground and hills now:** ground = thatch streaks along the wind, dirt only in the thinnest patches, close-up straw; it turns into a grass-canopy colour by the view-angle gap fraction and with distance (`gCover`), glows toward the sun like the blades (`CANOPY_LIGHT`). One haze (`HAZE_FRAGMENT`, toward-sun tint, `HAZE_K` 0.55, hills 0.3) on grass, ground and hills, so there is no step where the blades end. `wFbm3` (3 octaves) for the patch noise, which grass and ground must share.
 - **Why midday and into-sun wash out** (scratch `probe.cjs`: scene rendered without post into a float target, luminance by region; desktop medium, orbit view unless noted):
   - Exposure is fixed (`toneMappingExposure` 0.62, src/main.js:54) while the light changes. Ground (lower half) log-average: 0.21 at t 0.045, 0.42 at 0.15, 0.53 at 0.3, 0.58 at 0.5, 0.33 at 0.85. So midday ground is 2.5× the default and lands on ACES's shoulder, which also desaturates it.
@@ -68,20 +68,22 @@ And then research for improvements
 
 ## Changes
 
-- `horse`, branch `research-improvements` (from `main` ebd099e), docs only:
-  - `docs/IMPROVEMENTS.md`: owner-only actions O1–O7, tiers 1–3 with impact/effort/risk, where and how to verify, cross-area interactions, suggested first PRs, keep lists, WebGPU and learned-motion verdicts, owner questions.
-  - `docs/research/{look,motion,render-perf,devops}.md`: the four full reports (evidence, code changes, sources), moved from `docs/handover/`.
-  - `docs/MOTION-NOTES.md`: lean ✓ → ~ (Locomotion.js:448 leans at 55 % of the angle); skinning gap points at CoR skinning; roadmap link. `README.md`: link to IMPROVEMENTS and research; CI table and ruleset paragraph corrected (both checks required; admins can bypass). `docs/RESOURCES.md` §8 points at the reports' sources.
-- Last merged: #18 `grass-leftovers` (ebd099e). Shared GLSL in `src/world/World.js`: `GROUND_FN`, `GRASS_LIGHT`, `CANOPY_LIGHT`, `HAZE_PARS`/`HAZE_FRAGMENT`, `CLOUD_FN`, `HILL_COLOR`; `applyExposure()` in `src/main.js` must follow `world.setTimeOfDay`.
+- `horse`, branch `grass-evenness` (from `main` 29e1d5b):
+  - 4e4a98e: `src/world/World.js` grass tiles and combs keyed to the camera and led ahead; outer tile 22 m with a view-space early-out; loose outer groups; ground cover `exp(-1.1·dens/viewY)` and clump texture from 3 m; combs dropped from above. `src/main.js` presets (counts, `nearShare`, `farTile`).
+  - docs commit: README "How it works" grass, IMPROVEMENTS P5 row (partly done), this file.
+- Last merged: #19 `research-improvements` (29e1d5b), docs only: `docs/IMPROVEMENTS.md` and `docs/research/`. Shared GLSL in `src/world/World.js`: `GROUND_FN`, `GRASS_LIGHT`, `CANOPY_LIGHT`, `HAZE_PARS`/`HAZE_FRAGMENT`, `CLOUD_FN`, `HILL_COLOR`; `applyExposure()` in `src/main.js` must follow `world.setTimeOfDay`.
 
 ## Verification
 
-- `main` at ebd099e (#18): All checks passed before the merge.
-- This task is research only; no code changed. Measurements in the reports come from scratch scripts on software GL (SwiftShader) and Node: bundle sizes, bake times, cold/warm first frame, triangle counts, a trial `<meta>` CSP (smoke test passes, 0 violations), the target ci.yml (actionlint, zizmor clean).
-- Unverified: real GPU and phones (frame times are relative; the 2 s IndexedDB open may be headless-only); `'wasm-unsafe-eval'` for the meshopt decoder under the CSP (expected, untested); Pages HTTPS, environment and Actions settings (403 from here); most journal sources are search summaries only.
+- Captures (scratch `grass-even.cjs`, `even/before-sheet.jpg` vs `even/a4-sheet.jpg`, low in `a4-sheet-low.jpg`), desktop medium at t 0.045: orbit 12–28 m out and 2–7 m up, z20_4_20, z28_7_-30, z12_2_-60, top-down z10_20_0, into-sun, c0, wide. Before: dense disc round the horse, sparse tufts and flat stars in the foreground. After: densest in the foreground at every distance, no bare ring, no stars.
+- Frame time (`perf` view, SwiftShader, same scene, branch vs `main` worktree): medium ≈ 4689 vs 4519 ms (+4 %; grass hidden 3337 vs 3260); low ≈ 2779 vs 2580 (+6–8 %). The cost is more blades in view, not the count (low at 30k timed the same as at 36k).
+- `npm run test:motion`, `npm run build`, `npm run test:smoke` (computer, phone, no-WebGL passes): all pass.
+- Known limit: from the highest orbit (7 m up, 28 m out) the blades end near the horse and the canopy beyond is smoother and blotchier.
+- Unverified: real GPUs and phones (frame times are relative, software GL only).
 
 ## Dead ends
 
+- Grass evenness: tight 4–12 clumps across the whole field read as tufts on sand from 10–20 m; a ground gap coefficient of 0.55 left too much bare ground showing; an outer tile of 17 m with the edge at 26 m left the high orbit's mid band bare; dropping the combs only at 0.25–0.5 (height/distance) still showed them as stars from the steep orbit.
 - `low` near tile 6.5 m with 65 % of the blades: dense at the camera but visibly thin just behind the horse (thinning starts at 0.55 × the half-width from the tile centre).
 
 - Skyline fins: brush heights straight from the hills' brush mask made flat-topped walls like rock ledges; lumps at 0.4/m made spires; crowns at 0.2/m with a square-root profile read as bushes.
@@ -104,9 +106,7 @@ And then research for improvements
 
 ## Next
 
-Wait for the owner's "merge it" on the research PR. Then the top candidate is the **CI hardening PR** (IMPROVEMENTS.md tier 1, DevOps): replace `.github/workflows/ci.yml` with Appendix A of `docs/research/devops.md` (build job uploads the tested `dist/`, deploy-only Pages job, `cancel-in-progress` for PRs only, `npm ci --ignore-scripts`, `npm audit signatures`, html-validate in devDependencies, `.nvmrc` 24 + `node-version-file`, `tools/size-check.mjs` + `test:size`), add the npm ecosystem to `.github/dependabot.yml` and a `SECURITY.md`. Verify with actionlint and the PR's own run, then the first `main` deploy. Alongside, the owner does O1–O6 (footage branch, Dependabot alerts, ruleset bypass, CodeQL, private vulnerability reporting, Pages/Actions settings).
-
-Following candidates, in order: CSP `<meta>` + hygiene; smoke screenshots as CI artifacts; motion quick wins (P2 lean, P1 gallop pitch, P5, P9); startup overlap + hair LOD; look shader batch (3, 4, 5, 8). Full order in IMPROVEMENTS.md "Suggested first PRs".
+Wait for the `grass-evenness` PR's checks; merge (merge commit) only when the owner says "merge it". Candidate next tasks: the suggested first PRs in `docs/IMPROVEMENTS.md`, or the high-orbit canopy beyond the blades.
 
 ## Subagent files
 

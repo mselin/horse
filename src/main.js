@@ -32,14 +32,14 @@ if (support.missing.length) {
   problem("This browser can't show the horse.", describeMissing(support), { note: `${SUPPORTED_BROWSERS} This one is ${support.browser}.` });
   await halt();
 }
-// mesh cell size (m), hair density, grass blades (and the share of them in the
-// dense tile around the camera, and that tile's half-width in m), shadow map,
-// max pixel ratio. Low keeps more of its fewer blades in a smaller near tile,
-// so the grass round the horse looks as full as on medium.
+// mesh cell size (m), hair density, grass blades (the share of them in the dense
+// tile just ahead of the camera, that tile's half-width and the outer tile's, in m),
+// shadow map, max pixel ratio. Low keeps more of its fewer blades in smaller
+// tiles, so the grass in front of the camera looks as full as on medium.
 const QUALITY = {
-  low: { cell: 0.012, hair: 0.5, grass: 30000, nearShare: 0.7, nearTile: 7.5, shadow: 2048, dpr: 1 },
-  medium: { cell: 0.009, hair: 0.8, grass: 60000, shadow: 4096, dpr: 1.5 },
-  high: { cell: 0.0075, hair: 1, grass: 90000, shadow: 4096, dpr: 2 },
+  low: { cell: 0.012, hair: 0.5, grass: 36000, nearShare: 0.6, nearTile: 7.5, farTile: 17, shadow: 2048, dpr: 1 },
+  medium: { cell: 0.009, hair: 0.8, grass: 76000, nearShare: 0.45, shadow: 4096, dpr: 1.5 },
+  high: { cell: 0.0075, hair: 1, grass: 115000, nearShare: 0.43, shadow: 4096, dpr: 2 },
 };
 // ?quality wins; otherwise phones, tablets and small-memory devices start low
 const autoQuality = !QUALITY[params.get('quality')];
@@ -70,7 +70,7 @@ const scene = new THREE.Scene();
 const camera = new THREE.PerspectiveCamera(38, innerWidth / innerHeight, 0.05, 5000);
 camera.position.set(4.5, 1.6, 5.5);
 
-const world = new World(renderer, scene, { grass: Q.grass, nearShare: Q.nearShare, nearTile: Q.nearTile, shadowSize: Math.min(Q.shadow, support.maxTexture) });
+const world = new World(renderer, scene, { grass: Q.grass, nearShare: Q.nearShare, nearTile: Q.nearTile, farTile: Q.farTile, shadowSize: Math.min(Q.shadow, support.maxTexture) });
 
 // half float keeps highlights for the bloom and grade; without float render
 // targets, 8 bits still draws everything

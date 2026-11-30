@@ -162,11 +162,12 @@ vec3 hillColor(vec2 hp, vec3 wpos, float fold, out float brush) {
 `;
 
 export class World {
-  constructor(renderer, scene, { grass = 70000, nearShare = 0.55, nearTile = 9, shadowSize = 4096 } = {}) {
-    this.opts = { grass, nearShare, nearTile, shadowSize };
+  constructor(renderer, scene, { grass = 76000, nearShare = 0.45, nearTile = 9, farTile = 22, shadowSize = 4096 } = {}) {
+    this.opts = { grass, nearShare, nearTile, farTile, shadowSize };
     this.renderer = renderer;
     this.scene = scene;
     this.center = new THREE.Vector3();
+    this.fwd = new THREE.Vector3();
     this.time = 0;
 
     // ---- sky & sun ----
@@ -331,7 +332,7 @@ export class World {
           vec3 canopy = mix(vec3(0.4, 0.3, 0.13), vec3(0.56, 0.43, 0.2), smoothstep(0.3, 0.7, big)) * mix(0.72, 1.0, dens);
           canopy = mix(canopy, vec3(0.19, 0.22, 0.07), smoothstep(0.55, 0.8, patchN) * 0.5);
           // how much of the soil shows between the blades: less at grazing angles (Beer-Lambert gap fraction)
-          float gap = exp(-0.55 * dens / max(normalize(cameraPosition - vWPos).y, 0.03));
+          float gap = exp(-1.1 * dens / max(normalize(cameraPosition - vWPos).y, 0.03));
           gCover = max(1.0 - gap, far);
           c = mix(c, canopy, gCover);
           // past the blades, clumps and stands of 1-9 m keep the texture going;
@@ -341,7 +342,7 @@ export class World {
           float cl = (wNoise(wp * 0.8 + 3.1) - 0.5) * (1.0 - smoothstep(0.12, 0.35, fp * 0.8))
                    + (wNoise(wp * 0.33 + 9.7) - 0.5) * (1.0 - smoothstep(0.12, 0.35, fp * 0.33)) * 0.8
                    + (wNoise(wp * 0.11 + 1.3) - 0.5) * (1.0 - smoothstep(0.12, 0.35, fp * 0.11)) * 0.6;
-          c *= 1.0 + 0.5 * cl * smoothstep(12.0, 26.0, camD);
+          c *= 1.0 + 0.5 * cl * smoothstep(3.0, 16.0, camD);
           // gusts lay the grass over and show its paler side (the same gusts as the blades);
           // far away, long slow waves across the wind as well, lighter where the grass
           // leans away from the viewer and darker where it leans toward them
@@ -375,13 +376,19 @@ export class World {
   }
 
   // Prairie grass: instanced blades in clumps (bunchgrass), wrapped around the
-  // camera focus. Two tiles: a small dense one around the horse and a wide
-  // sparse one out to the edge, where the ground takes over in the same colours.
+  // camera. Two tiles, both a little ahead of it: a small dense one for the
+  // foreground and a wide sparse one out to the edge, where the combs and then
+  // the ground take over in the same colours.
   // Blades are curved and two-sided, with rounded normals, light that passes
   // through them, gusting wind and a few seed heads and flowers.
   buildGrass() {
     const COUNT = this.opts.grass;
-    const R = 26; // outer tile half-size around the camera focus
+    // Both tiles sit ahead of the camera by three quarters of their half-size, so most of
+    // each is in view: the outer one (22 m) reaches about 38 m forward and 22 m to the
+    // sides, which holds the blades' ragged end at 24-31 m from the camera (EDGE) across
+    // the 63-degree view. Blades outside the view skip the vertex shader early.
+    const R = this.opts.farTile; // outer tile half-size
+    const EDGE = R * 1.45; // scale of the blades' reach from the camera
     const RI = this.opts.nearTile; // inner, denser tile
     const INNER = Math.floor(COUNT * this.opts.nearShare);
     // blade: rows of two vertices at t = 0, .35, .65, .85 and a tip at t = 1
@@ -406,8 +413,10 @@ export class World {
       const cx = (r() * 2 - 1) * tile;
       const cz = (r() * 2 - 1) * tile;
       const flower = r() < 0.02;
-      const n = flower ? 1 + Math.floor(r() * 3) : 4 + Math.floor(r() * 9);
-      const spread = flower ? 0.06 : 0.04 + r() * 0.12;
+      // near the camera, tight bunches of 4-12; further out, looser groups of 2-6 spread
+      // over a stride, so the blades cover the ground evenly instead of standing in tufts
+      const n = flower ? 1 + Math.floor(r() * 3) : inner ? 4 + Math.floor(r() * 9) : 2 + Math.floor(r() * 5);
+      const spread = flower ? 0.06 : inner ? 0.05 + r() * 0.15 : 0.15 + r() * 0.3;
       const hClump = flower ? 0.55 + r() * 0.3 : 0.6 + r() * 0.7;
       const cr = flower ? Math.floor(r() * 3) / 3 + 0.01 : r(); // flowers: colour in thirds
       const seeding = r() < 0.45 ? 0.22 : 0.03; // share of stems gone to seed in this clump
@@ -443,8 +452,10 @@ export class World {
       ...this.fieldUniforms,
       uCenter: { value: new THREE.Vector3() },
       uCenterI: { value: new THREE.Vector3() },
+      uCenterC: { value: new THREE.Vector3() },
       uR: { value: R },
       uRI: { value: RI },
+      uEdge: { value: EDGE },
       uHorse: { value: new THREE.Vector3() },
       uPx: { value: 1e-3 }, // width of a pixel per metre of distance, set each frame
     };
@@ -456,7 +467,7 @@ export class World {
           `#include <common>
           attribute vec4 aOff;
           attribute vec4 aMeta;
-          uniform float uTime, uR, uRI;
+          uniform float uTime, uR, uRI, uEdge;
           uniform vec3 uCenter, uCenterI, uHorse;
           uniform vec2 uWind;
           uniform float uSunSin, uPx;
@@ -471,20 +482,31 @@ export class World {
           '#include <beginnormal_vertex>',
           `float tileR = aOff.w < 0.0 ? uRI : uR;
           vec2 tileC = aOff.w < 0.0 ? uCenterI.xz : uCenter.xz;
-          vec2 wpos = tileC + mod(aOff.xy - tileC + tileR, 2.0 * tileR) - tileR;
+          vec2 rel = mod(aOff.xy - tileC + tileR, 2.0 * tileR) - tileR;
+          vec2 wpos = tileC + rel;
+          // outside the view, with a metre to spare for the blade's height and lean, it skips the rest
+          vec4 vb = viewMatrix * vec4(wpos.x, 0.5, wpos.y, 1.0);
+          float vw = -vb.z;
+          if (vw < -1.0 || abs(vb.x) * projectionMatrix[0][0] > vw + projectionMatrix[0][0] || abs(vb.y) * projectionMatrix[1][1] > vw + projectionMatrix[1][1]) {
+            gl_Position = vec4(0.0, 0.0, -2.0, 1.0);
+            return;
+          }
           float kind = floor(aMeta.z);
           float rb = fract(aMeta.z);
           float t = position.y;
-          // fade: the inner tile thins out toward its edge, the outer one shortens;
-          // fewer but wider blades far from the camera
-          float dc = length(wpos - tileC);
+          // all fades go by the distance from the camera, so the grass is densest in the
+          // foreground wherever the camera is: the inner tile thins out over 0.7-1.5 of its
+          // half-size, the outer one by half from 9 to 24 m; fewer but wider blades far away.
+          // Blades also thin out before their tile's wrap edge (behind the camera or far to the
+          // side), so none pops when the tiles move with the camera.
           float dcam = length(wpos - cameraPosition.xz);
-          float thin = aOff.w < 0.0 ? smoothstep(uRI * 0.55, uRI * 0.95, dc) : 0.0;
-          thin = max(thin, smoothstep(9.0, 24.0, dcam) * 0.55);
-          // the outer tile ends raggedly: its edge wanders between 18 and 25 m (fixed to the
-          // ground, so it does not swim), and toward it whole clumps drop out rather than shrink
-          float er = uR * (0.97 - 0.28 * wNoise(wpos * 0.09));
-          float edge = aOff.w > 0.0 ? 1.0 - smoothstep(er - 0.3 * uR, er, dc) : 1.0;
+          float wrap = smoothstep(0.86, 0.98, max(abs(rel.x), abs(rel.y)) / tileR);
+          float thin = aOff.w < 0.0 ? smoothstep(uRI * 0.7, uRI * 1.5, dcam) : 0.0;
+          thin = max(max(thin, wrap), smoothstep(9.0, 24.0, dcam) * 0.55);
+          // the outer tile ends raggedly: its edge wanders between 0.75 and 0.97 of uEdge (fixed
+          // to the ground, so it does not swim), and toward it whole clumps drop out rather than shrink
+          float er = uEdge * (0.97 - 0.22 * wNoise(wpos * 0.09));
+          float edge = aOff.w > 0.0 ? 1.0 - smoothstep(er - 0.25 * uEdge, er, dcam) : 1.0;
           // flowers only in a few patches
           bool gone = wHash(aOff.xy * 1.37) < thin || fract(aMeta.w * 61.7) > edge || kind > 1.5 && wNoise(wpos * 0.15) < 0.55;
           // a blade that is not drawn skips the rest (its triangles collapse off screen)
@@ -614,7 +636,8 @@ export class World {
   // melt into it where they end.
   buildFarGrass() {
     const COUNT = Math.round(this.opts.grass * 0.15);
-    const RC = 58; // tile half-size around the focus
+    const RC = 36; // tile half-size, ahead of the camera like the blade tiles
+    const REACH = 58; // scale of the clumps' reach from the camera (43-56 m)
     // a fan: narrow at the base, splayed at the tips, so no clump shows a long flat bottom edge.
     // x across, y = height share; z: -1 base corner, -2 notch, 0..4 spike tip
     const vtx = [-0.18, 0, -1, 0.18, 0, -1];
@@ -631,6 +654,7 @@ export class World {
       off[i * 4 + 2] = r();
       off[i * 4 + 3] = 0.6 + r() * 0.7;
     }
+    this.combR = RC;
     const geo = new THREE.InstancedBufferGeometry();
     geo.setIndex(idx);
     geo.setAttribute('position', new THREE.Float32BufferAttribute(vtx, 3));
@@ -640,14 +664,14 @@ export class World {
     geo.boundingSphere = new THREE.Sphere(new THREE.Vector3(), 1e5);
     const mat = new THREE.MeshLambertMaterial({ color: '#ffffff' });
     mat.onBeforeCompile = (sh) => {
-      Object.assign(sh.uniforms, this.grassUniforms, this.hazeUniforms, { uRC: { value: RC } });
+      Object.assign(sh.uniforms, this.grassUniforms, this.hazeUniforms, { uRC: { value: RC }, uReach: { value: REACH } });
       sh.vertexShader = sh.vertexShader
         .replace(
           '#include <common>',
           `#include <common>
           attribute vec4 aC;
-          uniform float uTime, uR, uRC, uSunSin;
-          uniform vec3 uCenter;
+          uniform float uTime, uEdge, uRC, uReach, uSunSin;
+          uniform vec3 uCenterC;
           uniform vec2 uWind;
           varying float vFar, vCloud;
           varying vec3 vCC, vWPos;
@@ -657,20 +681,24 @@ export class World {
         )
         .replace(
           '#include <beginnormal_vertex>',
-          `vec2 wpos = uCenter.xz + mod(aC.xy - uCenter.xz + uRC, 2.0 * uRC) - uRC;
-          float dc = length(wpos - uCenter.xz);
+          `vec2 rel = mod(aC.xy - uCenterC.xz + uRC, 2.0 * uRC) - uRC;
+          vec2 wpos = uCenterC.xz + rel;
           float dcam = length(wpos - cameraPosition.xz);
           float rnd = aC.z;
           // the blades' ragged edge (as in their shader): the clumps take over as the blades drop out
-          float er = uR * (0.97 - 0.28 * wNoise(wpos * 0.09));
-          float inner = smoothstep(er - 0.3 * uR, er, dc);
-          // and end raggedly themselves, where the ground's clump texture carries on
-          float eo = uRC * (0.96 - 0.22 * wNoise(wpos * 0.05 + 3.7));
-          float outer = 1.0 - smoothstep(eo - 12.0, eo, dc);
+          float er = uEdge * (0.97 - 0.22 * wNoise(wpos * 0.09));
+          float inner = smoothstep(er - 0.25 * uEdge, er, dcam);
+          // and end raggedly themselves, where the ground's clump texture carries on, and before
+          // their tile's wrap edge
+          float eo = uReach * (0.96 - 0.22 * wNoise(wpos * 0.05 + 3.7));
+          float outer = (1.0 - smoothstep(eo - 12.0, eo, dcam)) * (1.0 - smoothstep(0.88, 0.98, max(abs(rel.x), abs(rel.y)) / uRC));
+          // they are upright cards made to be seen at a grazing angle: looked down on, they show as
+          // flat spiky cut-outs, so there they give way to the ground's canopy
+          float steep = 1.0 - smoothstep(0.12, 0.25, cameraPosition.y / max(dcam, 0.5));
           float patchN = wFbm3(wpos * 0.08);
           float dens = smoothstep(0.15, 0.5, patchN);
           // fewer clumps in the thin patches; one that is not drawn collapses off screen
-          if (fract(rnd * 61.7) > inner * outer * (0.2 + 0.8 * dens)) { gl_Position = vec4(0.0, 0.0, -2.0, 1.0); return; }
+          if (fract(rnd * 61.7) > inner * outer * steep * (0.2 + 0.8 * dens)) { gl_Position = vec4(0.0, 0.0, -2.0, 1.0); return; }
           float h = 0.45 * aC.w * (0.5 + 0.5 * dens) * (0.75 + 0.5 * wNoise(wpos * 0.35)) * mix(0.3, 1.0, outer);
           float W = h * (1.0 + 0.8 * fract(rnd * 13.3));
           float x = position.x, t = position.y;
@@ -989,12 +1017,19 @@ export class World {
     this.time += dt;
     this.fieldUniforms.uTime.value = this.time;
     if (this.sky.material.uniforms.time) this.sky.material.uniforms.time.value = this.time;
-    this.grassUniforms.uCenter.value.copy(focus);
-    // the dense inner patch sits between the horse and the camera, where the
-    // ground fills most of the frame
-    const ci = this.grassUniforms.uCenterI.value.subVectors(camera.position, focus);
-    ci.y = 0;
-    ci.multiplyScalar(0.4).clampLength(0, 4).add(focus);
+    // the grass follows the camera, not the horse: zoomed out, the camera would
+    // otherwise stand where the field thins out. The blade tiles and the combs' tile
+    // sit three quarters of their half-size ahead of it, so most of each is in view;
+    // looking straight down, on it.
+    const g = this.grassUniforms;
+    const fwd = camera.getWorldDirection(this.fwd);
+    fwd.y = 0;
+    const fl = fwd.length();
+    fwd.multiplyScalar(fl > 1e-4 ? (0.75 * THREE.MathUtils.smoothstep(fl, 0.1, 0.5)) / fl : 0);
+    const cx = camera.position.x, cz = camera.position.z;
+    g.uCenter.value.set(cx, 0, cz).addScaledVector(fwd, g.uR.value);
+    g.uCenterI.value.set(cx, 0, cz).addScaledVector(fwd, g.uRI.value);
+    g.uCenterC.value.set(cx, 0, cz).addScaledVector(fwd, this.combR);
     this.grassUniforms.uHorse.value.copy(horsePos);
     this.grassUniforms.uPx.value = (2 * Math.tan(THREE.MathUtils.degToRad(camera.fov) / 2)) / this.renderer.domElement.height;
     // keep big meshes centred on the action
