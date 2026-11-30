@@ -1,9 +1,8 @@
 # Research: DevOps and security
 
-Status: COMPLETE (2026-11-30). Research only: no tracked file, setting, issue or PR was changed. Everything
-below was checked against `main` at `ebd099e` ("Merge pull request #18 from mselin/grass-leftovers").
+Research report from 2026-11-30, made against `main` at ebd099e; file:line references are as of that commit. The ranked list across all four areas is [`docs/IMPROVEMENTS.md`](../IMPROVEMENTS.md). Scratch scripts and captures mentioned below lived in a session scratch directory, written `<scratch>` here, which is not kept; each is described well enough to be rewritten.
 
-## Assignment
+## Scope
 
 Audit and research the project's DEVOPS and SECURITY posture and propose improvements. Cover: (1) dependencies — `npm audit`, `npm outdated`, lockfile hygiene, Dependabot (today only github-actions is configured: is npm missing?), Renovate vs Dependabot, `npm ci --ignore-scripts`, provenance/`npm audit signatures`; (2) GitHub Actions — the workflow in .github/workflows/ci.yml (SHA pinning, permissions, persist-credentials, concurrency, caching, Pages deploy), static analysis of workflows (zizmor, actionlint), OpenSSF Scorecard, CodeQL for JavaScript, secret scanning and push protection, branch protection/rulesets (read them with `gh api` GETs), signed commits, environment protection for Pages, artifact attestations / SLSA provenance for the built site; (3) the deployed site — security headers actually served (check https://mselin.github.io/horse/ with curl -sI), what GitHub Pages can and cannot set, a Content-Security-Policy via <meta> that works with this app (Vite module workers, blob: workers?, inline styles from lil-gui, WebGL), Subresource Integrity, third-party requests (are any external hosts loaded at runtime? grep the source), Permissions-Policy, referrer policy, HTTPS enforcement; (4) test and release quality in CI — visual regression screenshots, performance budget (bundle size, Lighthouse CI), npm script hygiene, Node version pinning (.nvmrc / engines), reproducible builds, release tagging/changelog; (5) repository hygiene — LICENSE/THIRD_PARTY_NOTICES, SECURITY.md, CODEOWNERS, the public `video-snippets` branch that holds third-party documentary footage (legal/licence risk; already flagged once to the owner — give a concrete recommendation), large files in history. For each proposal: current state with evidence (file:line, command output), impact (High/Medium/Low), effort (S under a day, M a few days, L a week+), risk of breaking CI or the site, exact change (e.g. YAML snippet), how to verify. Cite sources with URLs; mark anything you only saw as a search summary (not fetched) as "(search summary)".
 
@@ -1150,9 +1149,9 @@ Suggested order of PRs:
 
 ## Changes
 
-None, research only. The only file written in the repository is this handover file. Scratch work (clean
+None, research only. Scratch work (clean
 builds, CSP variants, proposed workflows, cloned documentation) is under
-`/tmp/claude-0/-home-user/d50c5ecc-39c2-52c2-9ddb-15987b4d7ed8/scratchpad/devops/`.
+`<scratch>/devops/`.
 
 ## Verification
 

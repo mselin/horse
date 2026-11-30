@@ -1,8 +1,8 @@
 # Research: rendering and performance
 
-Status: DONE (research only; all measurements below were run on 2026-11-30 on this container, no GPU).
+Research report from 2026-11-30, made against `main` at ebd099e; file:line references are as of that commit. The ranked list across all four areas is [`docs/IMPROVEMENTS.md`](../IMPROVEMENTS.md). Scratch scripts and captures mentioned below lived in a session scratch directory, written `<scratch>` here, which is not kept; each is described well enough to be rewritten.
 
-## Assignment
+## Scope
 
 Research how RENDERING and PERFORMANCE could be improved. Rendering: shadows (current set-up vs cascaded shadow maps, PCSS/contact shadows under hooves), ambient occlusion (SSAO/GTAO/N8AO, baked AO from the SDF), anti-aliasing (MSAA vs SMAA/FXAA/TAA, and hair/grass aliasing), tone mapping (ACES vs AgX/Neutral in three.js r187) and the existing exposure/bloom set-up, sky and atmosphere (physically based sky, aerial perspective, clouds), and whether moving to three.js WebGPURenderer + TSL (compute for grass/hair, with WebGL2 fallback) is worth it now (browser support end of 2026, three.js maturity, risk). Performance: measure what you can — production bundle size (raw and gzip, per chunk), time to first frame, SDF bake time on first load vs IndexedDB-cached load, draw calls and triangles per quality level — and propose improvements (adaptive resolution / dynamic pixel ratio from frame time, grass LOD, hair LOD, frustum/distance culling, worker/OffscreenCanvas, faster bake, shipping a precomputed bake, code-splitting lil-gui and debug tools, compression, startup UX). For each proposal: what the code does now (file:line), impact (High/Medium/Low), effort (S under a day, M a few days, L a week+), risk (especially phones at `low` quality), where it lands, how to verify. Cite sources with URLs; mark anything you only saw as a search summary (not fetched) as "(search summary)".
 
@@ -93,7 +93,7 @@ Research how RENDERING and PERFORMANCE could be improved. Rendering: shadows (cu
 
 ### Measurements
 
-The scratch scripts are in `/tmp/claude-0/-home-user/d50c5ecc-39c2-52c2-9ddb-15987b4d7ed8/scratchpad/render/`. They are not in the repository and may be cleaned up; each is described below so it can be rewritten. Browser runs used Playwright headless Chromium with SwiftShader (`--use-gl=angle --use-angle=swiftshader --enable-unsafe-swiftshader --ignore-gpu-blocklist`), the same flags as `tests/smoke.mjs`, against `npm run build && npx vite preview --port 4191 --strictPort --host 127.0.0.1`.
+The scratch scripts are in `<scratch>/render/`. They are not in the repository and may be cleaned up; each is described below so it can be rewritten. Browser runs used Playwright headless Chromium with SwiftShader (`--use-gl=angle --use-angle=swiftshader --enable-unsafe-swiftshader --ignore-gpu-blocklist`), the same flags as `tests/smoke.mjs`, against `npm run build && npx vite preview --port 4191 --strictPort --host 127.0.0.1`.
 
 **SwiftShader is a CPU rasteriser.** Its frame times are relative at best and noisy (about ±30 % between runs). They say nothing about real GPU frame time. Bake time, bundle size, triangle and draw counts, and JavaScript CPU time are meaningful.
 
@@ -269,13 +269,13 @@ The hair simulation runs on the guides only, so its cost does not depend on stra
 - **No screen-space AO.**
   - `GTAOPass`, `SAOPass` and `SSAOPass` render normals through `scene.overrideMaterial`. That replaces the vertex-shader-built grass and hair geometry, giving wrong or missing occluders. `GTAOPass.setGBuffer()` could take a custom G-buffer, but that means an extra pass over 1.3–2.9 M triangles.
   - N8AO's README says "hardware antialiasing does NOT work with ambient occlusion" and recommends SMAA ([N8AO](https://github.com/N8python/n8ao), fetched), which conflicts with MSAA plus alpha-to-coverage.
-  - The horse's self-AO is already baked from the SDF, which is better quality than SSAO for a single creature. What is missing is the horse's occlusion of the ground (P7).
+  - The horse's self-AO is already baked from the SDF, which is better quality than SSAO for a single creature. What is missing is the horse's occlusion of the ground (P6).
 - **Sky and atmosphere.**
   - Preetham plus built-in clouds, `FogExp2` and the height haze cover the brief at almost no cost.
   - Physically based options are heavy here:
     - [takram three-geospatial atmosphere](https://github.com/takram-design-engineering/three-geospatial/tree/main/packages/atmosphere) (fetched): Bruneton precomputed LUTs, built for an ECEF/globe frame, and its effects need pmndrs `postprocessing`, which is a different composer from three's `EffectComposer`.
-    - Hillaire's sky-view and aerial-perspective LUTs ([sebh/UnrealEngineSkyAtmosphere](https://github.com/sebh/UnrealEngineSkyAtmosphere), fetched, MIT) would be the right model if a physical sky is wanted. That is optional (P12).
-- **PMREM** is regenerated only on time-of-day change (`World.js:281-282`), not per frame. There is a small issue with slider drags (P13).
+    - Hillaire's sky-view and aerial-perspective LUTs ([sebh/UnrealEngineSkyAtmosphere](https://github.com/sebh/UnrealEngineSkyAtmosphere), fetched, MIT) would be the right model if a physical sky is wanted. That is optional (P13).
+- **PMREM** is regenerated only on time-of-day change (`World.js:281-282`), not per frame. There is a small issue with slider drags (P11).
 - **Main thread**: about 1 ms of simulation per frame (Measurement 6). Moving rendering to a worker with OffscreenCanvas would add message plumbing for the HUD, lil-gui, input and audio and save almost nothing. Not recommended. (Safari 17+ supports WebGL in OffscreenCanvas per [web.dev](https://web.dev/articles/offscreen-canvas) (search summary).)
 - **Draw calls** (44) are low; batching is not needed.
 
@@ -533,7 +533,7 @@ None, research only.
 
 ### What I ran
 
-All runs were on this container: Linux, Xeon 2.1 GHz, no GPU, Chromium headless shell with SwiftShader. The scratch scripts are in `/tmp/claude-0/-home-user/d50c5ecc-39c2-52c2-9ddb-15987b4d7ed8/scratchpad/render/`.
+All runs were on this container: Linux, Xeon 2.1 GHz, no GPU, Chromium headless shell with SwiftShader. The scratch scripts are in `<scratch>/render/`.
 
 - `npm run build`, with sizes per file (Measurement 1). Also two scratch Vite configs: a `manualChunks` split, and a `renderedLength` module report written by a `generateBundle` plugin.
 - Minimal app-mode Vite builds of `three` versus `three/webgpu` (+ `three/tsl`) for the size comparison.

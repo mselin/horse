@@ -1,8 +1,8 @@
 # Research: look
 
-Status: DONE (milestone 3: code read, web research done, captures made, proposals ranked).
+Research report from 2026-11-30, made against `main` at ebd099e; file:line references are as of that commit. The ranked list across all four areas is [`docs/IMPROVEMENTS.md`](../IMPROVEMENTS.md). Scratch scripts and captures mentioned below lived in a session scratch directory, written `<scratch>` here, which is not kept; each is described well enough to be rewritten.
 
-## Assignment
+## Scope
 
 Research how the horse's LOOK could be improved: coat and fur, mane/tail/facial hair, eyes, skin (muzzle, thin skin over veins), muscle and tendon definition, and skinning/deformation (volume loss at stifle and elbow under linear blend skinning). For each area: (1) describe what the project does now, with file:line evidence; (2) compare with current real-time techniques (games, film-to-realtime, papers) and with horse reference (coat colours, dapples, hair growth direction, wet/sweat, dust); (3) propose concrete improvements that fit this codebase (three.js r187 WebGL2, runs on phones at `low` quality, everything procedural). Rank each proposal by impact on realism (High/Medium/Low), effort (S = under a day, M = a few days, L = a week+), risk (perf on phones, regressions), and say where in the code it lands and how it could be verified (e.g. a capture comparison with the existing Playwright set-up on software GL). Cite sources with URLs; mark any source you only saw as a search summary (not fetched) as "(search summary)".
 
@@ -456,12 +456,12 @@ None, research only.
 **Code read:** `coat.js`, `Hair.js`, `FacialHairs.js`, `Eyes.js`, `Horse.js`, `anatomy.js`, `sdf.js`, `bake.js`, `cache.js`, `rig.js`, `src/main.js`, `src/preview.js`, `tests/smoke.mjs`, README "How it works", RESOURCES §2/§4/§5/§6, and MOTION-NOTES "Realism checklist" and "Known gaps". In three r187 (`node_modules/three`, version 0.187.0) I read the `skinning_vertex` and `skinnormal_vertex` chunks and confirmed `SkinnedMesh.applyBoneTransform`.
 
 **Captures**
-- Made with a scratch Playwright script on software GL, outside the repo: `/tmp/claude-0/-home-user/d50c5ecc-39c2-52c2-9ddb-15987b4d7ed8/scratchpad/look/cap.mjs`.
+- Made with a scratch Playwright script on software GL, outside the repo: `<scratch>/look/cap.mjs`.
 - Chromium ran with ANGLE/SwiftShader, the same flags as `tests/smoke.mjs`.
 - Pages were `preview.html` on a Vite dev server (`preview.html` is not in the production build).
 - The script waits for "verts" in the status text, then 8 s, then reads the canvas with `toDataURL`. `page.screenshot` timed out on software GL; `preview.js` sets `preserveDrawingBuffer`, so `toDataURL` works.
 - Each capture took about 21–26 s at `cell=0.012` and 88,740 vertices.
-- Images are in `/tmp/claude-0/-home-user/d50c5ecc-39c2-52c2-9ddb-15987b4d7ed8/scratchpad/look/cap/`:
+- Images are in `<scratch>/look/cap/`:
   - `view_side_cell_0_012`, `view_eyeclose_cell_0_012`, `view_muzzle_cell_0_012`
   - `view_side_…_gait_gallop_t_2_0_nohair`, `view_side_…_t_2_12_nohair`
   - `view_hindlegs_…_t_2_0_nohair`, `view_legs_…_t_2_12_nohair`, `view_rq34_…_t_2_0_nohair`

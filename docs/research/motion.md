@@ -1,8 +1,8 @@
 # Research: motion
 
-Status: COMPLETE. Research only: no code was changed, and nothing was committed or pushed. This file is the only one written.
+Research report from 2026-11-30, made against `main` at ebd099e; file:line references are as of that commit. The ranked list across all four areas is [`docs/IMPROVEMENTS.md`](../IMPROVEMENTS.md). Scratch scripts and captures mentioned below lived in a session scratch directory, written `<scratch>` here, which is not kept; each is described well enough to be rewritten.
 
-## Assignment
+## Scope
 
 Research how the horse's MOTION could be improved. (1) For each item in "Known gaps" and the unchecked items of the "Realism checklist" in docs/MOTION-NOTES.md, find published data or techniques that would close it (equine biomechanics: Clayton, Back, Barrey, Hildebrand, Witte, Starke/Weller etc.; game/film procedural quadruped animation), and propose a concrete approach that fits the existing code (file:line where it lands), with impact (High/Medium/Low), effort (S under a day, M a few days, L a week+), risk, and how to verify it with the repo's own tools (`npm run test:motion`, `npm run gait-timing`, captures). (2) Survey wider approaches — motion matching, Mode-Adaptive Neural Networks for quadrupeds (Zhang et al. 2018), DeepPhase / periodic autoencoders (Starke 2022), physics-based or RL quadruped controllers, procedural animation talks — and judge honestly whether any fits a browser project with no mocap data and a GPL licence (datasets and their licences matter), or whether the procedural approach should stay and be refined. (3) Look for motion missing entirely: e.g. transitions (walk→trot→canter timing), turning (body lean, bend through the spine, lead changes), stopping/sliding stop, standing behaviour (weight shift, resting a hind leg, head down grazing, tail swish at flies, ear movement, breathing, chewing), terrain (slopes). Rank everything. Cite sources with URLs; mark anything you only saw as a search summary (not fetched) as "(search summary)".
 
@@ -395,7 +395,7 @@ None, research only.
   | gallop 16 | 2.33 Hz | 0.19/0.18 | 0.38 | — |
 
   Aerial time follows from these: 0.116, 0.142 and 0.163 s at 10, 13.5 and 16 m/s.
-- **Scratch probe**, at /tmp/claude-0/-home-user/d50c5ecc-39c2-52c2-9ddb-15987b4d7ed8/scratchpad/motion/probe.mjs. It is outside the repo and may be cleared. It drives `Locomotion` headless at 120 Hz with `buildSkeleton` and samples root, body and bone transforms. Recreate it from this description if needed.
+- **Scratch probe**, at <scratch>/motion/probe.mjs. It is outside the repo and may be cleared. It drives `Locomotion` headless at 120 Hz with `buildSkeleton` and samples root, body and bone transforms. Recreate it from this description if needed.
 
   Halts (stop command to `standing`):
 
