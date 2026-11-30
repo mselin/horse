@@ -5,6 +5,27 @@ updates:
     directory: /
     schedule:
       interval: monthly
+    # A release has to be a week old before it is proposed, so a hijacked one is
+    # usually caught and pulled first. Security updates are not delayed.
+    cooldown:
+      default-days: 7
     groups:
       actions:
         patterns: ["*"]
+
+  # lil-gui, vite, playwright and html-validate: one pull request a month for
+  # their minor and patch versions, and a separate one for each major version.
+  # three.js gets its own pull request, because its 0.x minor versions often
+  # change the API; the motion and smoke tests decide whether it can go in.
+  - package-ecosystem: npm
+    directory: /
+    schedule:
+      interval: monthly
+    cooldown:
+      default-days: 7
+      semver-major-days: 14
+    groups:
+      npm-minor-and-patch:
+        patterns: ["*"]
+        update-types: [minor, patch]
+        exclude-patterns: ["three"]

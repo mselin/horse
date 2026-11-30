@@ -8,16 +8,16 @@ and "Known gaps" at the end of `docs/MOTION-NOTES.md`.
 
 ## Task
 
-continue with improvements. Currently grass looks pretty uneven.
+continue with improvements
 
-(#19 `research-improvements` merged as 29e1d5b. The owner's screenshot: orbit camera zoomed out to about 20 m, sunrise (t 0.045), trot. Dense band of blades around the horse, sparse tufts on bare ground under the camera, and flat spiky "star" shapes on the ground near the camera.)
+(After #20 `grass-evenness` merged as ccf667a. Picked suggested first PR 1 from `docs/IMPROVEMENTS.md`: CI hardening, which also fits the owner's DevOps-security focus. Owner-only settings O1–O6 are reported, never changed from here.)
 
 ## Plan
 
-1. Branch `grass-evenness` from `main` 29e1d5b; reproduce the screenshot (orbit 12–28 m out, 2–7 m up) and the default views. Check: before captures show the dense disc around the horse and sparse foreground. **Done** (scratch `even/before-*`).
-2. Key the grass to the camera, not the horse: both blade tiles centred ahead of the camera; thinning, widening, ragged edge and the combs' take-over by distance from the camera; a fade before each tile's wrap edge; combs dropped where they are seen from above. Check: captures at every distance show the densest grass in the foreground, no bare ring, no flat star shapes; default close view no worse. **Done** (scratch `even/a4-sheet.jpg` vs `before-sheet.jpg`).
-3. Even out the near field itself if it still reads as tufts on sand (bare-ground patches, clump spacing). Check: close captures read as continuous cover. **Done with step 2** (looser outer clumps, more ground cover; a4 orbit/z12 read as continuous; low, top-down, into-sun, c0 and wide checked).
-4. Smoke test, build, frame time against the baseline; docs (README "How it works", IMPROVEMENTS P5 row); PR. Check: All checks passed green; merge when the owner says "merge it". **PR open, waiting for checks.**
+1. Branch `ci-hardening` from `main` ccf667a; read `docs/research/devops.md` proposals 2, 3, 7, 8, 9, 10 and Appendix A. Check: plan below matches them. **Done.**
+2. `ci.yml`: build job uploads the smoke-tested `dist/` (main only); `pages` becomes deploy-only (no checkout, no npm; keep one retry); cancel in progress only on PRs; `npm ci --ignore-scripts`; `npm audit signatures`; html-validate from the lockfile; `node-version-file: .nvmrc`. Check: actionlint/zizmor clean if available; YAML parses. **Done** (actionlint 1.7.12 and zizmor 1.33.1 `--offline --persona auditor`: no findings).
+3. `.nvmrc` (24), `engines`, html-validate exact devDependency, `tools/size-check.mjs` + `test:size` with a budget a little above today's build; `dependabot.yml` npm with cooldown (three in its own PR); `SECURITY.md`. Check: clean-copy `npm ci --ignore-scripts`, motion, build, size, html-validate, smoke all pass; size check fails with a low budget. **Done** (clean `git archive` copy, Node 22: all pass; size js 226.1 of 240 kB, css 1.8 of 4 kB). `npm audit signatures` and Node 24 only run in CI.
+4. Docs (README CI table, IMPROVEMENTS status, this file), PR. Check: All checks passed; merge when the owner says "merge it"; after merge the main run publishes (the deploy path is only testable on main).
 
 ## Established
 
@@ -68,6 +68,7 @@ continue with improvements. Currently grass looks pretty uneven.
 
 ## Changes
 
+- `horse`, branch `ci-hardening` (from `main` ccf667a): `.github/workflows/ci.yml` (tested `dist/` uploaded by the build job on main; deploy-only `pages` job with one retry; PR-only cancelling; `npm ci --ignore-scripts`; `npm audit signatures`; html-validate from the lockfile; `.nvmrc`), `.nvmrc` 24, `package.json` (`engines >=22.12`, `test:size`, html-validate 11.21.1 exact; the lockfile's stale root licence MIT → GPL-3.0-or-later), `tools/size-check.mjs`, `.github/dependabot.yml` (npm, cooldowns, three separate), `SECURITY.md`, README "Checks and publishing", IMPROVEMENTS row.
 - `horse`, branch `grass-evenness` (from `main` 29e1d5b):
   - 4e4a98e: `src/world/World.js` grass tiles and combs keyed to the camera and led ahead; outer tile 22 m with a view-space early-out; loose outer groups; ground cover `exp(-1.1·dens/viewY)` and clump texture from 3 m; combs dropped from above. `src/main.js` presets (counts, `nearShare`, `farTile`).
   - docs commit: README "How it works" grass, IMPROVEMENTS P5 row (partly done), this file.
@@ -106,7 +107,7 @@ continue with improvements. Currently grass looks pretty uneven.
 
 ## Next
 
-Wait for the `grass-evenness` PR's checks; merge (merge commit) only when the owner says "merge it". Candidate next tasks: the suggested first PRs in `docs/IMPROVEMENTS.md`, or the high-orbit canopy beyond the blades.
+Open the `ci-hardening` PR and wait for checks. Then the owner's new request (verbatim): "most annoying thing wit the blades of grass is their sudden appearance and dissappearance in viewport. Research a method to fix that." Find every hard on/off in the blade shader (`thin`, `wrap`, `edge`, the view early-out, the combs' take-over), measure the popping between frames of a moving camera, research fixes, write `docs/research/grass-popping.md`.
 
 ## Subagent files
 
