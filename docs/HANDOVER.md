@@ -8,21 +8,17 @@ and "Known gaps" at the end of `docs/MOTION-NOTES.md`.
 
 ## Task
 
-continue
+Continue
 
-Check how to fake or make grass look realistic in distance too.
-
-(Taken as two parts on one branch. (a) "continue": the first candidate left by the grass task, midday wash-out, together with the related one, into-sun views and the chase shot washed out by bloom; both come from the same exposure, tone-mapping and bloom chain. Every time of day and view should keep its colour and contrast, and the default low-sun look should stay as it is. (b) The owner's added request, sent mid-task: research how renderers fake or render grass far away (beyond the 26 m of real blades, out to the horizon and the hills), then apply what fits.)
+(Taken as the next candidates left by the distant-grass task: research options R8 and R9 from `docs/RESOURCES.md` §6. R8: a ring of comb-shaped grass clumps from where the blades end (about 22 m) out to about 60 m, so that band gets vertical texture instead of reading as a flat painted ground. R9: a grass fringe standing on the hill skylines, so the hill tops read as grass against the sky. Built on branch `far-grass`, stacked on `exposure` (PR #16), which stays unmerged until the owner says "merge it".)
 
 ## Plan
 
-1. Branch `exposure` from `main` 1235f78, record task and plan. Check: this file committed on the branch. **Done.**
-2. Baseline: captures at several times of day (0.045 default, 0.15, 0.3, 0.5, 0.85) for orbit, behind, into the sun and the chase shot (c2), with mean luminance and the share of clipped pixels per image; plus wide/far views for the distant grass. Check: numbers here. **Done** (wide/far views still to take with step 5).
-3. Diagnose the wash-out: which part (sky, ground, horse; bloom or tone curve), by turning bloom off and reading the light levels per time of day. Check: cause written in Established. **Done.**
-4. Research distant grass (subagent, `docs/handover/far-grass-research.md`). Check: ranked recommendations with sources, read and listed under Subagent files. **Done** (R1–R7 applied, R8/R9 left as candidates).
-5. Fix exposure (**done**, commit below), then distant grass, in `src/main.js` / `src/world/World.js`. Check: midday and into-sun images keep colour and contrast (mean luminance and clipped share near the default's); the default time of day looks the same; the far field reads as grass in wide and far views; frame time on `low` within about 10 % of the baseline. **Done.**
-6. Verify: `npm run test:motion`, `npm run test:smoke`, frame time. Check: all pass. **Done** (motion check and smoke test pass).
-7. Docs (README if behaviour changes, `docs/RESOURCES.md` §6, this file; fold and delete the research file), push, PR. Check: PR open, All checks passed green; merge when the owner says "merge it". **PR opened; waiting for checks.**
+1. Branch `far-grass` from `exposure` 3323221, record task and plan. Check: this file committed on the branch. **Done.**
+2. R8 comb clumps 22–60 m in `src/world/World.js` (instanced combs, same tile wrap, ragged inner edge and gusts as the blades, canopy colours). Check: wide/far/orbit captures at 0.045 and 0.3 show grass tufts in the 22–60 m band with no visible ring at either end and no shimmer between frames. **To do.**
+3. R9 skyline fringe on the hills (strip on the skyline seen from the focus, ragged top, hill colour, backlight glow). Check: into-sun and wide captures show a fuzzy grass edge on the crests, no floating strips or seams. **To do.**
+4. Verify: captures against `far5-*`, frame time on desktop low/medium and Pixel 7 low within about 10 % of `main` (2662 / 4314 / 2562 ms), `npm run test:motion`, `npm run test:smoke`. Check: numbers here, tests pass. **To do.**
+5. Docs (README World bullets, `docs/RESOURCES.md` §6: R8/R9 out of the options list, this file), push, PR with base `main` noting it is stacked on #16. Check: PR open, All checks passed green; merge when the owner says "merge it". **To do.**
 
 ## Established
 
@@ -116,7 +112,7 @@ Check how to fake or make grass look realistic in distance too.
 
 ## Next
 
-Wait for the PR's checks (Site checks, Build and browser smoke test, All checks passed). When green and the owner says "merge it", merge with a merge commit (`gh api -X PUT repos/mselin/horse/pulls/N/merge -f merge_method=merge -f sha=<head>`), unsubscribe from the PR, and update History here on the next branch.
+Implement R8 in `src/world/World.js`: a `buildFarGrass()` instanced comb mesh (5 spikes on one base, about 1 m wide, 0.5–1 m tall, facing the camera about Y), mod-wrapped in a 64 m half-size tile around the focus, drawn only between the blades' ragged edge `er` and a ragged 60 m outer edge, with the blades' gust wind and the ground canopy colours. PR #16 (`exposure`) is green and waits for "merge it".
 
 Candidates after this task, from the roadmap:
 - Grass leftovers: back faces flip the width-rounding term (minor); denser near-camera grass on `low`; a ring of comb clumps from 22 to ~60 m for vertical texture in that band (research R8, about +5 % frame time); a grass fringe on the hill skylines (R9).
