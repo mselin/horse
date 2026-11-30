@@ -19,8 +19,8 @@ Check how to fake or make grass look realistic in distance too.
 1. Branch `exposure` from `main` 1235f78, record task and plan. Check: this file committed on the branch. **Done.**
 2. Baseline: captures at several times of day (0.045 default, 0.15, 0.3, 0.5, 0.85) for orbit, behind, into the sun and the chase shot (c2), with mean luminance and the share of clipped pixels per image; plus wide/far views for the distant grass. Check: numbers here. **Done** (wide/far views still to take with step 5).
 3. Diagnose the wash-out: which part (sky, ground, horse; bloom or tone curve), by turning bloom off and reading the light levels per time of day. Check: cause written in Established. **Done.**
-4. Research distant grass (subagent, `docs/handover/far-grass-research.md`). Check: ranked recommendations with sources, read and listed under Subagent files. **Running.**
-5. Fix exposure (**done**, commit below), then distant grass, in `src/main.js` / `src/world/World.js`. Check: midday and into-sun images keep colour and contrast (mean luminance and clipped share near the default's); the default time of day looks the same; the far field reads as grass in wide and far views; frame time on `low` within about 10 % of the baseline.
+4. Research distant grass (subagent, `docs/handover/far-grass-research.md`). Check: ranked recommendations with sources, read and listed under Subagent files. **Done** (R1–R7 applied, R8/R9 left as candidates).
+5. Fix exposure (**done**, commit below), then distant grass, in `src/main.js` / `src/world/World.js`. Check: midday and into-sun images keep colour and contrast (mean luminance and clipped share near the default's); the default time of day looks the same; the far field reads as grass in wide and far views; frame time on `low` within about 10 % of the baseline. **Exposure done; distant grass implemented, timing and final captures in progress.**
 6. Verify: `npm run test:motion`, `npm run test:smoke`, frame time. Check: all pass.
 7. Docs (README if behaviour changes, `docs/RESOURCES.md` §6, this file; fold and delete the research file), push, PR. Check: PR open, All checks passed green; merge when the owner says "merge it".
 
@@ -70,6 +70,12 @@ Check how to fake or make grass look realistic in distance too.
 
 - `horse`, branch `exposure` (from `main` 1235f78):
   - `src/world/World.js`: `addSkyGain` patches both Sky materials (`texColor * skyGain`); `setTimeOfDay` sets `skyGain = SKY_E0 / sunE` (sunE as in Sky.js, so sky radiance now grows about as sunE^0.5), `world.light = sqrt(sunE / SKY_E0)` (1 at t 0.045), scales fog, haze and the env ground by `light`, and sets the incident-light meter `world.meter = light^-0.4` (`METER_SLOPE`).
+  - `src/world/World.js`, distant grass (uncommitted until the next push):
+    - Hills (`buildHills`): ring 180–1400 m; a fold attribute (`aFold`, Laplacian of the height over ±30 m) darkens and greens draws and pales crests; brush clumps; spotted rust patches; a screen-derivative bump (no tangents) faded edge-on; RPV bowl canopy light (`gFar` 1, `gCover` 1). The contour benches were removed (they aliased into dotted crests).
+    - Ground: the near detail (thatch, dirt, straw) only runs inside `far < 1`; clump-scale noise in three octaves, each faded by its screen footprint (`fwidth`), so the plain keeps texture past the blades without shimmer; wind waves to the horizon, brighter where the grass leans away from the camera.
+    - Cloud shadows (`wCloud`): noise on a layer 1500 m up, projected along the sun, drifting with the wind; on the plain beyond 40 m and on the hills.
+    - Haze: one height-dependent haze (K 0.32, scale height 150 m) for blades, ground and hills, plus a fade to sky at the hill ring's edge (`HAZE_EDGE`).
+    - Blades: the outer tile ends raggedly (edge noise fixed to the ground, whole clumps drop out, wider and shorter toward the edge); at least 1 px wide, the covered share goes to alpha with alpha to coverage (`uPx`, set per frame).
   - `src/main.js`: `applyExposure()` sets `toneMappingExposure = 0.62 · meter · 2^ev`, the bloom threshold (2.48 / exposure) and cap (`LOOK.bloomCap` 2 / exposure), and the grade's `uKey` (shadow lift stays the same on screen); the bloom high-pass passes only the light over the threshold, capped; film grain divided by `uKey` too; the Exposure slider is in stops (-2…+2); `__app.applyExposure`, `__app.LOOK` for tuning. Callers of `world.setTimeOfDay` must call `applyExposure()` after it.
 - Merged before this task: #15 `grass` (merge commit 1235f78), see History.
 
@@ -103,10 +109,10 @@ Check how to fake or make grass look realistic in distance too.
 
 ## Next
 
-Plan step 5, distant grass: read `docs/handover/far-grass-research.md` in full (recommendations R1…), compare with the baseline captures `exp/farbase-desktop-medium-{wide,far}_{0.045,0.3}.jpg` (scratch; taken after the exposure fix), implement the cheap recommendations in `src/world/World.js`, capture the same views (scratch `grass-check.cjs … wide@0.045 far@0.045 wide@0.3 far@0.3`) and time `perf` on `low`.
+Rebuild (`node node_modules/vite/bin/vite.js build`; preview on :4180), capture `far5` orbit/into/far/wide at 0.045 and 0.3 and c2@0.3 with scratch `grass-check.cjs`, check the 1 px blades (R7) do not stipple or brighten the far field; time `perf` (desktop low, medium; Pixel 7 low) against 2662 / 4314 / 2562 ms. Then `npm run test:motion`, `npm run test:smoke`, delete `docs/handover/far-grass-research.md` (already folded into `docs/RESOURCES.md` §6 and README), push, open the PR.
 
 Candidates after this task, from the roadmap:
-- Grass leftovers from the research: back faces flip the width-rounding term (minor); a minimum pixel width for far blades; denser near-camera grass on `low`.
+- Grass leftovers: back faces flip the width-rounding term (minor); denser near-camera grass on `low`; a ring of comb clumps from 22 to ~60 m for vertical texture in that band (research R8, about +5 % frame time); a grass fringe on the hill skylines (R9).
 - Gallop trunk pitch: the footage's withers window rises about twice as much as ours (10.7% against 5.2%); needs a cleaner side-on gallop. Check a differential measure (withers minus croup) first.
 - Quantise speed changes to the stride cycle.
 - Pastern approaching horizontal at the gallop.
@@ -117,4 +123,4 @@ Candidates after this task, from the roadmap:
 
 ## Subagent files
 
-- `docs/handover/far-grass-research.md`: distant-grass research (techniques, sources, ranked recommendations for World.js). Running.
+- `docs/handover/far-grass-research.md`: distant-grass research (techniques, sources, recommendations R1–R9). Done and read; to be folded into `docs/RESOURCES.md` §6 and deleted.

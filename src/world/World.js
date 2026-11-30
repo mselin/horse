@@ -79,13 +79,19 @@ const CANOPY_LIGHT = /* glsl */ `
 varying vec3 vViewPosition;
 struct LambertMaterial { vec3 diffuseColor; float specularStrength; };
 float gCover; // share of the view taken by grass rather than the soil and thatch under it
+float gFar = 0.0; // 1 where the surface stands for a whole canopy seen from afar (far ground, hills)
+float gCloud = 1.0; // sunlight left under the cloud shadows
 void RE_Direct_Lambert(const in IncidentLight directLight, const in vec3 geometryPosition, const in vec3 geometryNormal, const in vec3 geometryViewDir, const in vec3 geometryClearcoatNormal, const in LambertMaterial material, inout ReflectedLight reflectedLight) {
   vec3 c = material.diffuseColor;
   float irr = 0.3 + 0.5 * saturate(dot(geometryNormal, directLight.direction));
   // looking toward the sun, the grass glows with the light coming through it (as the blades do)
   float fwd = pow(saturate(dot(-geometryViewDir, directLight.direction)), 5.0) * 1.6;
-  vec3 e = irr * c + (c * c * 2.2 + c * 0.25) * fwd * 0.8 * gCover;
-  reflectedLight.directDiffuse += wHot(geometryViewDir, directLight.direction) * directLight.color * BRDF_Lambert(e);
+  // a canopy is brighter seen edge-on than from above (the "bowl" of grassland
+  // reflectance models): 1 at the angle the blades end, 0.82 on a slope facing
+  // the viewer, 1.1 at the horizon
+  float bowl = mix(1.0, pow(saturate(dot(geometryNormal, geometryViewDir)) + 0.1, -0.22) * 0.668, gFar);
+  vec3 e = irr * c * bowl + (c * c * 2.2 + c * 0.25) * fwd * 0.8 * gCover;
+  reflectedLight.directDiffuse += gCloud * wHot(geometryViewDir, directLight.direction) * directLight.color * BRDF_Lambert(e);
 }
 void RE_IndirectDiffuse_Lambert(const in vec3 irradiance, const in vec3 geometryPosition, const in vec3 geometryNormal, const in vec3 geometryViewDir, const in vec3 geometryClearcoatNormal, const in LambertMaterial material, inout ReflectedLight reflectedLight) {
   reflectedLight.indirectDiffuse += irradiance * BRDF_Lambert(material.diffuseColor);
@@ -94,24 +100,40 @@ void RE_IndirectDiffuse_Lambert(const in vec3 irradiance, const in vec3 geometry
 #define RE_IndirectDiffuse RE_IndirectDiffuse_Lambert
 `;
 
-// Fog for the ground and hills: the haze colour depends on the view direction
-// (bluish sky away from the sun, warm glow toward it). Needs vWPos.
+// Fog for the grass, ground and hills: one density for all, thinning with
+// height, and a colour that depends on the view direction (bluish sky away
+// from the sun, warm glow toward it). Needs vWPos. HAZE_EDGE also fades the
+// ground fully into the haze before its far edge.
 const HAZE_PARS = /* glsl */ `
 uniform vec3 uSunDirW, uHazeSky, uHazeSun;
-#ifndef HAZE_K
-#define HAZE_K 0.55
-#endif
 `;
 const HAZE_FRAGMENT = /* glsl */ `
 #ifdef USE_FOG
   {
-    float fogF = 1.0 - exp(-vFogDepth * fogDensity * HAZE_K);
+    // mean haze density along the view ray, for a haze that halves every ~100 m of height
+    float y0 = max(cameraPosition.y, 0.0), y1 = max(vWPos.y, 0.0), dy = y1 - y0;
+    float hd = abs(dy) > 1.0 ? (exp(-y0 / 150.0) - exp(-y1 / 150.0)) * 150.0 / dy : exp(-y0 / 150.0);
+    float fogF = 1.0 - exp(-vFogDepth * fogDensity * 0.32 * hd);
+#ifdef HAZE_EDGE
+    fogF = max(fogF, smoothstep(1000.0, 1400.0, length(vWPos.xz - cameraPosition.xz)));
+#endif
     vec3 vd = normalize(vWPos - cameraPosition);
     float toSun = saturate(dot(normalize(vec3(vd.x, 0.0, vd.z)), normalize(vec3(uSunDirW.x, 0.0, uSunDirW.z))));
     vec3 haze = mix(uHazeSky, uHazeSun, pow(toSun, 3.0));
     gl_FragColor.rgb = mix(gl_FragColor.rgb, haze, fogF);
   }
 #endif
+`;
+
+// Cloud shadows on the far field: where the ray toward the sun meets a cloud
+// layer 1.5 km up, clouds about 800 m across drifting with the wind. Needs
+// HAZE_PARS, GROUND_FN, uTime and uWind.
+const CLOUD_FN = /* glsl */ `
+float wCloud(vec3 p) {
+  vec2 q = p.xz + uSunDirW.xz / max(uSunDirW.y, 0.1) * (1500.0 - p.y);
+  float n = wFbm3(q * 0.0012 + uWind * (uTime * 0.012));
+  return 1.0 - 0.5 * smoothstep(0.56, 0.7, n);
+}
 `;
 
 export class World {
@@ -249,7 +271,7 @@ export class World {
         .replace('#include <common>', '#include <common>\nvarying vec3 vWPos;')
         .replace('#include <worldpos_vertex>', '#include <worldpos_vertex>\nvWPos = (modelMatrix * vec4(transformed, 1.0)).xyz;');
       sh.fragmentShader = sh.fragmentShader
-        .replace('#include <common>', '#include <common>\nvarying vec3 vWPos;\nuniform float uTime;\nuniform vec2 uWind;\n' + HAZE_PARS + GROUND_FN)
+        .replace('#include <common>', '#include <common>\nvarying vec3 vWPos;\nuniform float uTime;\nuniform vec2 uWind;\n#define HAZE_EDGE\n' + HAZE_PARS + GROUND_FN + CLOUD_FN)
         .replace(
           '#include <color_fragment>',
           `#include <color_fragment>
@@ -257,22 +279,27 @@ export class World {
           // the same patch noise as the grass: bare where it is low, moist and greener where it is high
           float patchN = wFbm3(wp * 0.08);
           float dens = smoothstep(0.15, 0.5, patchN);
-          float n2 = wFbm(wp * 0.9);
-          float n3 = wNoise(wp * 9.0);
           float camD = length(wp - cameraPosition.xz);
           float far = smoothstep(6.0, 38.0, camD);
-          // thatch lies along the wind in streaks
+          gFar = far;
           vec2 sw = vec2(dot(wp, uWind), dot(wp, vec2(-uWind.y, uWind.x)));
-          float streak = wNoise(sw * vec2(3.0, 16.0));
-          vec3 thatch = mix(vec3(0.38, 0.28, 0.12), vec3(0.54, 0.41, 0.19), n2) * (0.75 + 0.4 * streak);
-          vec3 dirt = mix(vec3(0.27, 0.2, 0.12), vec3(0.36, 0.27, 0.16), n2);
-          // a prairie floor is mostly thatch: bare soil only in the thinnest patches
-          vec3 c = mix(dirt, thatch, smoothstep(-0.15, 0.25, dens + 0.3 * (n2 - 0.5)));
-          c = mix(c, vec3(0.12, 0.15, 0.05), smoothstep(0.5, 0.75, patchN) * 0.45);
-          c *= 0.88 + 0.24 * n3;
-          // close up, loose straws lying along the wind (faded out before they would shimmer)
-          float straw = wNoise(sw * vec2(14.0, 90.0));
-          c *= mix(1.0, 0.78 + 0.44 * straw, 1.0 - smoothstep(3.0, 10.0, camD));
+          vec3 c = vec3(0.0);
+          // the thatch and soil only show near the camera: far away the canopy covers them
+          if (far < 1.0) {
+            float n2 = wFbm(wp * 0.9);
+            float n3 = wNoise(wp * 9.0);
+            // thatch lies along the wind in streaks
+            float streak = wNoise(sw * vec2(3.0, 16.0));
+            vec3 thatch = mix(vec3(0.38, 0.28, 0.12), vec3(0.54, 0.41, 0.19), n2) * (0.75 + 0.4 * streak);
+            vec3 dirt = mix(vec3(0.27, 0.2, 0.12), vec3(0.36, 0.27, 0.16), n2);
+            // a prairie floor is mostly thatch: bare soil only in the thinnest patches
+            c = mix(dirt, thatch, smoothstep(-0.15, 0.25, dens + 0.3 * (n2 - 0.5)));
+            c = mix(c, vec3(0.12, 0.15, 0.05), smoothstep(0.5, 0.75, patchN) * 0.45);
+            c *= 0.88 + 0.24 * n3;
+            // close up, loose straws lying along the wind (faded out before they would shimmer)
+            float straw = wNoise(sw * vec2(14.0, 90.0));
+            c *= mix(1.0, 0.78 + 0.44 * straw, 1.0 - smoothstep(3.0, 10.0, camD));
+          }
           // seen from afar the ground is the tops of the grass: golden, in big patches
           float big = wFbm(wp * 0.012 + 7.0);
           vec3 canopy = mix(vec3(0.4, 0.3, 0.13), vec3(0.56, 0.43, 0.2), smoothstep(0.3, 0.7, big)) * mix(0.72, 1.0, dens);
@@ -281,9 +308,23 @@ export class World {
           float gap = exp(-0.55 * dens / max(normalize(cameraPosition - vWPos).y, 0.03));
           gCover = max(1.0 - gap, far);
           c = mix(c, canopy, gCover);
-          // gusts lay the grass over and show its paler side
+          // past the blades, clumps and stands of 1-9 m keep the texture going;
+          // each size fades out before it gets smaller than a few pixels, so it never shimmers
+          vec2 fw = fwidth(wp);
+          float fp = max(fw.x, fw.y);
+          float cl = (wNoise(wp * 0.8 + 3.1) - 0.5) * (1.0 - smoothstep(0.12, 0.35, fp * 0.8))
+                   + (wNoise(wp * 0.33 + 9.7) - 0.5) * (1.0 - smoothstep(0.12, 0.35, fp * 0.33)) * 0.8
+                   + (wNoise(wp * 0.11 + 1.3) - 0.5) * (1.0 - smoothstep(0.12, 0.35, fp * 0.11)) * 0.6;
+          c *= 1.0 + 0.5 * cl * smoothstep(12.0, 26.0, camD);
+          // gusts lay the grass over and show its paler side (the same gusts as the blades);
+          // far away, long slow waves across the wind as well, lighter where the grass
+          // leans away from the viewer and darker where it leans toward them
           float gust = smoothstep(0.3, 0.85, wNoise(wp * 0.07 - uWind * uTime * 0.45));
-          c *= 1.0 + 0.16 * gust * gCover;
+          float g2 = smoothstep(0.4, 0.8, wNoise(sw * vec2(0.025, 0.007) - vec2(uTime * 0.15, 0.0)));
+          float lean = dot(uWind, normalize(wp - cameraPosition.xz));
+          c *= 1.0 + 0.16 * gust * gCover + far * (0.02 + 0.06 * lean) * (0.5 * gust + g2);
+          // cloud shadows only far out, so the horse and the grass around it never go dark
+          if (camD > 40.0) gCloud = mix(1.0, wCloud(vWPos), smoothstep(40.0, 120.0, camD));
           diffuseColor.rgb = c;`
         )
         .replace(
@@ -369,7 +410,9 @@ export class World {
     geo.setAttribute('aMeta', new THREE.InstancedBufferAttribute(meta, 4));
     geo.instanceCount = COUNT;
     geo.boundingSphere = new THREE.Sphere(new THREE.Vector3(), 1e5);
-    const mat = new THREE.MeshLambertMaterial({ color: '#ffffff', side: THREE.DoubleSide });
+    // alpha to coverage (the scene target has 4 samples): a blade narrower than a pixel
+    // is drawn one pixel wide and covers only part of it, so far blades do not crawl
+    const mat = new THREE.MeshLambertMaterial({ color: '#ffffff', side: THREE.DoubleSide, alphaToCoverage: true });
     this.grassUniforms = {
       ...this.fieldUniforms,
       uCenter: { value: new THREE.Vector3() },
@@ -377,6 +420,7 @@ export class World {
       uR: { value: R },
       uRI: { value: RI },
       uHorse: { value: new THREE.Vector3() },
+      uPx: { value: 1e-3 }, // width of a pixel per metre of distance, set each frame
     };
     mat.onBeforeCompile = (sh) => {
       Object.assign(sh.uniforms, this.grassUniforms, this.hazeUniforms);
@@ -389,8 +433,8 @@ export class World {
           uniform float uTime, uR, uRI;
           uniform vec3 uCenter, uCenterI, uHorse;
           uniform vec2 uWind;
-          uniform float uSunSin;
-          varying float vGH;
+          uniform float uSunSin, uPx;
+          varying float vGH, vCov;
           varying vec4 vGInfo;
           varying vec3 vGUp;
           varying vec3 vWPos;
@@ -411,9 +455,12 @@ export class World {
           float dcam = length(wpos - cameraPosition.xz);
           float thin = aOff.w < 0.0 ? smoothstep(uRI * 0.55, uRI * 0.95, dc) : 0.0;
           thin = max(thin, smoothstep(9.0, 24.0, dcam) * 0.55);
-          float edge = aOff.w > 0.0 ? 1.0 - smoothstep(uR * 0.7, uR * 0.97, dc) : 1.0;
+          // the outer tile ends raggedly: its edge wanders between 18 and 25 m (fixed to the
+          // ground, so it does not swim), and toward it whole clumps drop out rather than shrink
+          float er = uR * (0.97 - 0.28 * wNoise(wpos * 0.09));
+          float edge = aOff.w > 0.0 ? 1.0 - smoothstep(er - 0.3 * uR, er, dc) : 1.0;
           // flowers only in a few patches
-          bool gone = wHash(aOff.xy * 1.37) < thin || edge <= 0.0 || kind > 1.5 && wNoise(wpos * 0.15) < 0.55;
+          bool gone = wHash(aOff.xy * 1.37) < thin || fract(aMeta.w * 61.7) > edge || kind > 1.5 && wNoise(wpos * 0.15) < 0.55;
           // a blade that is not drawn skips the rest (its triangles collapse off screen)
           if (gone) { gl_Position = vec4(0.0, 0.0, -2.0, 1.0); return; }
           // patches: bare ground where the noise is low, taller grass where it is high
@@ -422,11 +469,16 @@ export class World {
           float h = 0.45 * abs(aOff.w) * (0.5 + 0.5 * dens) * (0.75 + 0.5 * wNoise(wpos * 0.35));
           if (kind > 1.5) h = 0.42 * abs(aOff.w) * (0.8 + 0.4 * dens);
           if (dens < 0.02 && kind < 1.5 && rb < 0.6) h = 0.0;
-          h *= edge;
+          h *= mix(0.6, 1.0, edge);
           // width profile: blades taper to a point; seed stems are thin with a spindle head; flowers a round head
           float w = 0.024 * (0.75 + 0.5 * rb) * (1.0 - pow(t, 1.4) * 0.9);
           if (kind > 0.5) w = t > 0.8 ? (kind > 1.5 ? 0.034 : 0.022) : (t > 0.6 ? 0.007 : 0.005);
-          w *= 1.0 + smoothstep(6.0, 22.0, dcam) * 1.2;
+          // fewer but wider blades far away, and wider still where the field thins at its edge
+          w *= (1.0 + smoothstep(6.0, 22.0, dcam) * 1.2) * mix(1.6, 1.0, edge);
+          // at least one pixel wide; the share of the pixel the blade really covers goes to alpha
+          float wMin = uPx * dcam;
+          vCov = min(w / max(wMin, 1e-5), 1.0);
+          w = max(w, wMin);
           // wind: slow gusts roll across the field, each blade flutters a little
           float gust = smoothstep(0.3, 0.85, wNoise(wpos * 0.07 - uWind * uTime * 0.45));
           float flut = sin(uTime * (2.2 + rb * 1.6) + rb * 6.2832 + dot(wpos, uWind) * 0.9);
@@ -468,7 +520,7 @@ export class World {
         .replace(
           '#include <common>',
           `#include <common>
-          varying float vGH;
+          varying float vGH, vCov;
           varying vec4 vGInfo;
           varying vec3 vGUp;
           varying vec3 vWPos;
@@ -506,7 +558,8 @@ export class World {
           col *= mix(0.8, 1.0, smoothstep(0.0, 0.5, t));
           // gusts lay the blades over and show their paler sides
           col *= 1.0 + 0.18 * vGInfo.w * t;
-          diffuseColor.rgb = col;`
+          diffuseColor.rgb = col;
+          diffuseColor.a = max(vCov, 0.25);`
         )
         .replace(
           '#include <normal_fragment_begin>',
@@ -521,43 +574,91 @@ export class World {
     this.scene.add(this.grass);
   }
 
+  // Hills around the plain, following the camera focus. They are lit and
+  // coloured like the plain's canopy: denser, greener grass and brush in the
+  // draws, short pale grass on the crests, stands of bronze bluestem, a
+  // 10-40 m relief the mesh is too coarse to carry, and the same wind waves
+  // and cloud shadows as the far plain.
   buildHills() {
     const geo = new THREE.RingGeometry(180, 1400, 160, 24);
     geo.rotateX(-Math.PI / 2);
     const pos = geo.attributes.position;
     const r = mulberry(5);
     const ph = [r() * 10, r() * 10, r() * 10];
-    for (let i = 0; i < pos.count; i++) {
-      const x = pos.getX(i), z = pos.getZ(i);
+    const hAt = (x, z) => {
       const d = Math.hypot(x, z);
       const a = Math.atan2(z, x);
       const rise = THREE.MathUtils.smoothstep(d, 180, 600);
       const h =
         rise * (40 + 70 * Math.max(0, Math.sin(a * 3 + ph[0])) + 35 * Math.sin(a * 7 + ph[1]) + 18 * Math.sin(a * 17 + ph[2])) *
         (0.6 + 0.4 * Math.sin(d * 0.006 + a * 2));
-      pos.setY(i, Math.max(0, h) - 1);
+      return Math.max(0, h) - 1;
+    };
+    // aFold: how far the ground lies below the mean of its surroundings 30 m away
+    // (> 0 in draws and hollows, < 0 on spurs and crests), in units of 2.5 m: mostly -0.9 to 0.6
+    const fold = new Float32Array(pos.count);
+    for (let i = 0; i < pos.count; i++) {
+      const x = pos.getX(i), z = pos.getZ(i), e = 30;
+      pos.setY(i, hAt(x, z));
+      fold[i] = ((hAt(x + e, z) + hAt(x - e, z) + hAt(x, z + e) + hAt(x, z - e)) / 4 - hAt(x, z)) / 2.5;
     }
+    geo.setAttribute('aFold', new THREE.BufferAttribute(fold, 1));
     geo.computeVertexNormals();
     const mat = new THREE.MeshLambertMaterial({ color: '#ffffff' });
+    const pars = 'uniform float uTime;\nuniform vec2 uWind;\nvarying vec3 vHP;\nvarying vec3 vWPos;\nvarying float vFold;\nvarying float vCloud;\n' + HAZE_PARS + GROUND_FN;
     mat.onBeforeCompile = (sh) => {
-      Object.assign(sh.uniforms, this.hazeUniforms);
+      Object.assign(sh.uniforms, this.fieldUniforms, this.hazeUniforms);
       sh.vertexShader = sh.vertexShader
-        .replace('#include <common>', '#include <common>\nvarying vec3 vHP;\nvarying vec3 vWPos;')
+        .replace('#include <common>', '#include <common>\nattribute float aFold;\n' + pars + CLOUD_FN)
         .replace(
           '#include <worldpos_vertex>',
-          '#include <worldpos_vertex>\nvHP = position;\nvWPos = (modelMatrix * vec4(transformed, 1.0)).xyz;'
+          `#include <worldpos_vertex>
+          vHP = position;
+          vWPos = (modelMatrix * vec4(transformed, 1.0)).xyz;
+          vFold = aFold;
+          // clouds are hundreds of metres across: per vertex is enough
+          vCloud = wCloud(vWPos);`
         );
       sh.fragmentShader = sh.fragmentShader
-        .replace('#include <common>', '#include <common>\nvarying vec3 vHP;\nvarying vec3 vWPos;\n#define HAZE_K 0.3\n' + HAZE_PARS + GROUND_FN)
+        .replace('#include <common>', '#include <common>\n' + pars)
+        .replace('#include <lights_lambert_pars_fragment>', CANOPY_LIGHT)
         .replace(
           '#include <color_fragment>',
           `#include <color_fragment>
-          // cured grass in big patches, dark scrub in the folds
           float n = wFbm(vHP.xz * 0.01);
-          float scrub = smoothstep(0.5, 0.75, wFbm(vHP.xz * vec2(0.03, 0.05) + 3.0));
-          vec3 c = mix(vec3(0.3, 0.22, 0.09), vec3(0.42, 0.32, 0.15), n);
-          c = mix(c, vec3(0.12, 0.12, 0.05), scrub * 0.7);
+          float sp = wFbm3(vHP.xz * 0.03 + 11.0);
+          // the plain's canopy colours, with stands of bronze bluestem
+          vec3 c = mix(vec3(0.4, 0.3, 0.13), vec3(0.56, 0.43, 0.2), smoothstep(0.3, 0.7, n));
+          c = mix(c, vec3(0.42, 0.22, 0.11), smoothstep(0.58, 0.72, sp) * 0.45);
+          // draws: denser, greener grass and brush; crests: short, pale grass
+          float draw = smoothstep(0.1, 0.7, vFold + 0.4 * (sp - 0.5));
+          c = mix(c, vec3(0.13, 0.14, 0.05), draw * 0.7);
+          // dark clumps of brush, thickest in the draws, which give the slopes their scale
+          float brush = smoothstep(0.62, 0.78, wNoise(vHP.xz * 0.07 + 5.0)) * (0.25 + 0.75 * draw);
+          c = mix(c, vec3(0.07, 0.08, 0.03), brush * 0.8);
+          c = mix(c, vec3(0.62, 0.52, 0.32), smoothstep(0.3, 0.9, -vFold) * 0.25);
+          // the far plain's wind waves, lighter where the grass leans away from the viewer
+          vec2 sw2 = vec2(dot(vWPos.xz, uWind), dot(vWPos.xz, vec2(-uWind.y, uWind.x)));
+          float g2 = smoothstep(0.4, 0.8, wNoise(sw2 * vec2(0.025, 0.007) - vec2(uTime * 0.15, 0.0)));
+          float lean = dot(uWind, normalize(vWPos.xz - cameraPosition.xz));
+          c *= 1.0 + g2 * (0.02 + 0.06 * lean);
+          gCover = 1.0;
+          gFar = 1.0;
+          gCloud = vCloud;
           diffuseColor.rgb = c;`
+        )
+        .replace(
+          '#include <normal_fragment_maps>',
+          `#include <normal_fragment_maps>
+          // 10-40 m relief from one noise, with slopes from screen derivatives (bump mapping
+          // without a map); metres throughout, so the 8 m amplitude is a real height
+          float hb = wFbm3(vHP.xz * 0.035) * 8.0;
+          vec3 sx = dFdx(-vViewPosition), sy = dFdy(-vViewPosition);
+          vec3 r1 = cross(sy, normal), r2 = cross(normal, sx);
+          float det = dot(sx, r1);
+          // faded out where the slope is seen edge-on, where it would flicker along the skyline
+          float bk = smoothstep(0.05, 0.3, dot(normal, normalize(vViewPosition)));
+          normal = normalize(abs(det) * normal - sign(det) * bk * (dFdx(hb) * r1 + dFdy(hb) * r2));`
         )
         .replace('#include <fog_fragment>', HAZE_FRAGMENT);
     };
@@ -626,6 +727,7 @@ export class World {
     ci.y = 0;
     ci.multiplyScalar(0.4).clampLength(0, 4).add(focus);
     this.grassUniforms.uHorse.value.copy(horsePos);
+    this.grassUniforms.uPx.value = (2 * Math.tan(THREE.MathUtils.degToRad(camera.fov) / 2)) / this.renderer.domElement.height;
     // keep big meshes centred on the action
     this.ground.position.set(Math.round(focus.x / 50) * 50, 0, Math.round(focus.z / 50) * 50);
     this.hills.position.set(focus.x, 0, focus.z);
