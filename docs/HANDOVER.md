@@ -8,18 +8,16 @@ and "Known gaps" at the end of `docs/MOTION-NOTES.md`.
 
 ## Task
 
-merge it
+continue with improvements. Currently grass looks pretty uneven.
 
-And then research for improvements
-
-(#18 `grass-leftovers` merged as ebd099e. "Research for improvements" is taken as research only: no code changes. Survey the whole project (horse look, motion, rendering, performance, and the DevOps/security side: dependencies, CI, supply chain, site hardening), compare it with current techniques and published data, and leave a prioritised list of improvements with effort, risk and sources in the repo, so the owner can pick what to build next.)
+(#19 `research-improvements` merged as 29e1d5b. The owner's screenshot: orbit camera zoomed out to about 20 m, sunrise (t 0.045), trot. Dense band of blades around the horse, sparse tufts on bare ground under the camera, and flat spiky "star" shapes on the ground near the camera.)
 
 ## Plan
 
-1. Branch `research-improvements` from `main` ebd099e, record task and plan. Check: this file committed on the branch. **Done.**
-2. Research in parallel, one subagent per area, each with its own `docs/handover/<slug>.md`: (a) look (coat, hair, eyes, skin, muscles, skinning), (b) motion (known gaps, quadruped animation methods, secondary motion), (c) rendering and performance (shadows, AO, AA, atmosphere, WebGPU, mobile, bake/startup, bundle), (d) DevOps and security (dependencies, Actions, supply chain, Pages headers, CSP/SRI, regression tests in CI). Check: four files with findings, each tied to file:line in this repo and to sources. **Done.**
-3. Synthesise into `docs/IMPROVEMENTS.md`: ranked by impact against effort and risk, each item with where it lands in the code, how to verify it, and sources; link it from README and the MOTION-NOTES roadmap. Check: doc written; subagent files folded in and deleted. **Done:** `docs/IMPROVEMENTS.md` (71 links and anchors checked), reports kept in `docs/research/`, `docs/handover/` empty.
-4. Update this file (Next = top candidate), push, PR. Check: PR open, All checks passed green; merge when the owner says "merge it". **In progress.**
+1. Branch `grass-evenness` from `main` 29e1d5b; reproduce the screenshot (orbit 12–28 m out, 2–7 m up) and the default views. Check: before captures show the dense disc around the horse and sparse foreground. **Done** (scratch `even/before-*`).
+2. Key the grass to the camera, not the horse: both blade tiles centred ahead of the camera; thinning, widening, ragged edge and the combs' take-over by distance from the camera; a fade before each tile's wrap edge; combs dropped where they are seen from above. Check: captures at every distance show the densest grass in the foreground, no bare ring, no flat star shapes; default close view no worse. **Done** (scratch `even/a4-sheet.jpg` vs `before-sheet.jpg`).
+3. Even out the near field itself if it still reads as tufts on sand (bare-ground patches, clump spacing). Check: close captures read as continuous cover. **Done with step 2** (looser outer clumps, more ground cover; a4 orbit/z12 read as continuous). Still to check: low quality, top-down camera, into-sun, frame time.
+4. Smoke test, build, frame time against the baseline; docs (README "How it works", MOTION-NOTES if touched); PR. Check: All checks passed green; merge when the owner says "merge it".
 
 ## Established
 
@@ -104,9 +102,7 @@ And then research for improvements
 
 ## Next
 
-Wait for the owner's "merge it" on the research PR. Then the top candidate is the **CI hardening PR** (IMPROVEMENTS.md tier 1, DevOps): replace `.github/workflows/ci.yml` with Appendix A of `docs/research/devops.md` (build job uploads the tested `dist/`, deploy-only Pages job, `cancel-in-progress` for PRs only, `npm ci --ignore-scripts`, `npm audit signatures`, html-validate in devDependencies, `.nvmrc` 24 + `node-version-file`, `tools/size-check.mjs` + `test:size`), add the npm ecosystem to `.github/dependabot.yml` and a `SECURITY.md`. Verify with actionlint and the PR's own run, then the first `main` deploy. Alongside, the owner does O1–O6 (footage branch, Dependabot alerts, ruleset bypass, CodeQL, private vulnerability reporting, Pages/Actions settings).
-
-Following candidates, in order: CSP `<meta>` + hygiene; smoke screenshots as CI artifacts; motion quick wins (P2 lean, P1 gallop pitch, P5, P9); startup overlap + hair LOD; look shader batch (3, 4, 5, 8). Full order in IMPROVEMENTS.md "Suggested first PRs".
+Check `low` quality, a steep camera (z10_20_0), into-sun and cinematic views, and frame time (`perf` view against `main`) with scratch `grass-even.cjs`; then smoke test, build, docs (README "How it works" grass paragraph), PR.
 
 ## Subagent files
 
