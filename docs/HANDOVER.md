@@ -8,16 +8,16 @@ and "Known gaps" at the end of `docs/MOTION-NOTES.md`.
 
 ## Task
 
-continue with improvements
+most annoying thing wit the blades of grass is their sudden appearance and dissappearance in viewport. Research a method to fix that.
 
-(After #20 `grass-evenness` merged as ccf667a. Picked suggested first PR 1 from `docs/IMPROVEMENTS.md`: CI hardening, which also fits the owner's DevOps-security focus. Owner-only settings O1–O6 are reported, never changed from here.)
+(Research done and merged as #22 (0ee4ea8). Before it, on "continue with improvements", CI hardening was picked from suggested first PR 1 in `docs/IMPROVEMENTS.md`: #21 `ci-hardening`, this branch, with `main` merged in after #22. Owner-only settings O1–O6 are reported, never changed from here.)
 
 ## Plan
 
-1. Branch `ci-hardening` from `main` ccf667a; read `docs/research/devops.md` proposals 2, 3, 7, 8, 9, 10 and Appendix A. Check: plan below matches them. **Done.**
-2. `ci.yml`: build job uploads the smoke-tested `dist/` (main only); `pages` becomes deploy-only (no checkout, no npm; keep one retry); cancel in progress only on PRs; `npm ci --ignore-scripts`; `npm audit signatures`; html-validate from the lockfile; `node-version-file: .nvmrc`. Check: actionlint/zizmor clean if available; YAML parses. **Done** (actionlint 1.7.12 and zizmor 1.33.1 `--offline --persona auditor`: no findings).
-3. `.nvmrc` (24), `engines`, html-validate exact devDependency, `tools/size-check.mjs` + `test:size` with a budget a little above today's build; `dependabot.yml` npm with cooldown (three in its own PR); `SECURITY.md`. Check: clean-copy `npm ci --ignore-scripts`, motion, build, size, html-validate, smoke all pass; size check fails with a low budget. **Done** (clean `git archive` copy, Node 22: all pass; size js 226.1 of 240 kB, css 1.8 of 4 kB). `npm audit signatures` and Node 24 only run in CI.
-4. Docs (README CI table, IMPROVEMENTS status, this file), PR. Check: All checks passed; merge when the owner says "merge it"; after merge the main run publishes (the deploy path is only testable on main).
+1. Grass popping: measure, research, write `docs/research/grass-popping.md` and `tools/grass-pop-check.mjs`. Check: green, merged on "merge it". **Done** (#22, merge 0ee4ea8).
+2. CI hardening, `ci.yml`: build job uploads the smoke-tested `dist/` (main only); `pages` becomes deploy-only (no checkout, no npm; one retry); cancel in progress only on PRs; `npm ci --ignore-scripts`; `npm audit signatures`; html-validate from the lockfile; `node-version-file: .nvmrc`. Check: actionlint/zizmor clean. **Done** (actionlint 1.7.12, zizmor 1.33.1 `--offline --persona auditor`: no findings).
+3. `.nvmrc` (24), `engines`, html-validate exact devDependency, `tools/size-check.mjs` + `test:size`; `dependabot.yml` npm with cooldown (three in its own PR); `SECURITY.md`. Check: clean-copy `npm ci --ignore-scripts`, motion, build, size, html-validate, smoke pass; size check fails with a low budget. **Done** (size js 226.1 of 240 kB, css 1.8 of 4 kB). `npm audit signatures` and Node 24 only run in CI.
+4. Docs (README CI table, IMPROVEMENTS status, this file), PR #21. Check: All checks passed after the merge of `main`; merge when the owner says "merge it"; then the first `main` run publishes through the deploy-only job. **Waiting for checks.**
 
 ## Established
 
@@ -37,6 +37,7 @@ continue with improvements
 - **Research** (sources in `docs/RESOURCES.md` §6; only github.com was fetchable, the rest is from search summaries): Ghost of Tsushima (GDC 2021: curved blades, rounded normals, clumps, edge-on thickening, fewer/wider far blades), GodotGrass, Unity-Grass, al-ro three.js grass (ground coloured like the grass so gaps read as grass; forward scatter `pow(dot(-V,L),n)`), Beer-Lambert sun penetration and gap fraction, the hotspot (opposition) effect, tallgrass prairie palette (bluestem bronze, turkeyfoot heads, silver seed heads).
 - **Grass now** (`src/world/World.js` `buildGrass`): clumps (2 % flower clumps, 22 % seeding) of curved 9-vertex blades in two world-anchored wrap tiles, both centred 0.75 × their half-size ahead of the camera (horizontal view direction; on the camera when looking straight down; `update()`). Inner tile `nearTile` 9 m (low 7.5) holds `nearShare` of the blades (medium 0.45, high 0.43, low 0.6) in tight bunches of 4–12; outer tile `farTile` 22 m (low 17) in loose groups of 2–6. Counts: low 36k, medium 76k, high 115k (main.js:40). Every fade goes by distance from the camera (`dcam`): inner thinning past 0.7–1.5 × nearTile, a fade before each tile's wrap edge, 55 % thinning from 9–24 m, ragged end at `uEdge` = 1.45 × farTile (24–31 m on medium). Blades outside the view (1 m margin, view space) and hidden blades exit the vertex shader early. Blades built in the `beginnormal_vertex` replacement (it runs before `begin_vertex`). Normal = face normal tilted by the bend, rounded across the width, blended to up with distance. `GRASS_LIGHT` replaces `lights_lambert_pars_fragment`: wrapped diffuse, back and forward transmission, sheen, sun penetration `exp(-0.35·dens·(1-t)/sinSun)`, hotspot, sky AO at the base. Gusts are a travelling noise shared with the ground.
 - **Far combs** (`buildFarGrass`): own tile RC 36 m centred 27 m ahead; take over from `uEdge` to `uReach` 58 m (ragged both ends); dropped where the camera looks down steeply (`cameraPosition.y / dcam` 0.12–0.25), where they showed as flat stars.
+- **Grass popping** (`docs/research/grass-popping.md`): every blade and comb test is binary (`hash < smoothstep(…)`, World.js:503–511, combs :690–701), so each one switches in a single frame. `tools/grass-pop-check.mjs` (medium, 1920×1080, 3 s shots): today 6,212 blade pops/s at a trot chase, 17,445 at a gallop (3.45 M px/s), 76–85 % of the popped px from the inner thinning at 6.3–13.5 m; combs 22–37 % of all popped px. Fix: the cull distance per blade `a + (b−a)·isst(r)` (`isst` = inverse smoothstep), height × `clamp((d − dcam)/3 + 0.5)`, `d ≥ a + 1.5`; the wrap fade keeps its 0.06·R band; combs scale height by `sqrt(s)`. Result: 0 pops at 60 and 30 fps, cover within 0.5 %, +23–29 % blades through the vertex shader. A 2 m band is clean at 60 fps only.
 - **Coverage rule of thumb:** visible cover ∝ density × blade width × height / sin(view elevation). Tight clumps on a sparse lattice read as tufts on sand from above; loose groups and a ground that takes the canopy colour (`gap = exp(-1.1·dens/viewY)`, clump texture from 3 m) read as even cover.
 - **Ground and hills now:** ground = thatch streaks along the wind, dirt only in the thinnest patches, close-up straw; it turns into a grass-canopy colour by the view-angle gap fraction and with distance (`gCover`), glows toward the sun like the blades (`CANOPY_LIGHT`). One haze (`HAZE_FRAGMENT`, toward-sun tint, `HAZE_K` 0.55, hills 0.3) on grass, ground and hills, so there is no step where the blades end. `wFbm3` (3 octaves) for the patch noise, which grass and ground must share.
 - **Why midday and into-sun wash out** (scratch `probe.cjs`: scene rendered without post into a float target, luminance by region; desktop medium, orbit view unless noted):
@@ -65,25 +66,23 @@ continue with improvements
   - #16 exposure follows the light (sky gain, incident-light meter, capped bloom); distant grass (ragged field edge, 1 px blades, canopy ground, cloud shadows, hills with draws and brush, one haze)
   - #17 far grass: comb clumps out to about 55 m, grass and bush fringe on the hill skylines (merge e9dde0c)
   - #18 grass back faces rounded outward; fuller near grass on `low` (merge ebd099e)
+  - #19 improvement research (`docs/IMPROVEMENTS.md`, `docs/research/`); #20 grass keyed to the camera (ccf667a); #22 grass-popping research (0ee4ea8)
 
 ## Changes
 
-- `horse`, branch `ci-hardening` (from `main` ccf667a): `.github/workflows/ci.yml` (tested `dist/` uploaded by the build job on main; deploy-only `pages` job with one retry; PR-only cancelling; `npm ci --ignore-scripts`; `npm audit signatures`; html-validate from the lockfile; `.nvmrc`), `.nvmrc` 24, `package.json` (`engines >=22.12`, `test:size`, html-validate 11.21.1 exact; the lockfile's stale root licence MIT → GPL-3.0-or-later), `tools/size-check.mjs`, `.github/dependabot.yml` (npm, cooldowns, three separate), `SECURITY.md`, README "Checks and publishing", IMPROVEMENTS row.
-- `horse`, branch `grass-evenness` (from `main` 29e1d5b):
-  - 4e4a98e: `src/world/World.js` grass tiles and combs keyed to the camera and led ahead; outer tile 22 m with a view-space early-out; loose outer groups; ground cover `exp(-1.1·dens/viewY)` and clump texture from 3 m; combs dropped from above. `src/main.js` presets (counts, `nearShare`, `farTile`).
-  - docs commit: README "How it works" grass, IMPROVEMENTS P5 row (partly done), this file.
-- Last merged: #19 `research-improvements` (29e1d5b), docs only: `docs/IMPROVEMENTS.md` and `docs/research/`. Shared GLSL in `src/world/World.js`: `GROUND_FN`, `GRASS_LIGHT`, `CANOPY_LIGHT`, `HAZE_PARS`/`HAZE_FRAGMENT`, `CLOUD_FN`, `HILL_COLOR`; `applyExposure()` in `src/main.js` must follow `world.setTimeOfDay`.
+- `horse`, branch `ci-hardening` (#21, from `main` ccf667a, `main` 0ee4ea8 merged in): `.github/workflows/ci.yml` (tested `dist/` uploaded by the build job on main; deploy-only `pages` job with one retry; PR-only cancelling; `npm ci --ignore-scripts`; `npm audit signatures`; html-validate from the lockfile; `.nvmrc`), `.nvmrc` 24, `package.json` (`engines >=22.12`, `test:size`, html-validate 11.21.1 exact; the lockfile's stale root licence MIT → GPL-3.0-or-later), `tools/size-check.mjs`, `.github/dependabot.yml` (npm, cooldowns, three separate), `SECURITY.md`, README "Checks and publishing", IMPROVEMENTS row.
+- Merged: #22 `grass-popping` (0ee4ea8): `tools/grass-pop-check.mjs` (`node tools/grass-pop-check.mjs [fade B] [--fps 30] [--only gallop]`), `docs/research/grass-popping.md`, IMPROVEMENTS (reports table, Tier 1 rendering row, note in Suggested first PRs), RESOURCES §8. No shader change yet.
+- Shared GLSL in `src/world/World.js`: `GROUND_FN`, `GRASS_LIGHT`, `CANOPY_LIGHT`, `HAZE_PARS`/`HAZE_FRAGMENT`, `CLOUD_FN`, `HILL_COLOR`; `applyExposure()` in `src/main.js` must follow `world.setTimeOfDay`.
 
 ## Verification
 
-- Captures (scratch `grass-even.cjs`, `even/before-sheet.jpg` vs `even/a4-sheet.jpg`, low in `a4-sheet-low.jpg`), desktop medium at t 0.045: orbit 12–28 m out and 2–7 m up, z20_4_20, z28_7_-30, z12_2_-60, top-down z10_20_0, into-sun, c0, wide. Before: dense disc round the horse, sparse tufts and flat stars in the foreground. After: densest in the foreground at every distance, no bare ring, no stars.
-- Frame time (`perf` view, SwiftShader, same scene, branch vs `main` worktree): medium ≈ 4689 vs 4519 ms (+4 %; grass hidden 3337 vs 3260); low ≈ 2779 vs 2580 (+6–8 %). The cost is more blades in view, not the count (low at 30k timed the same as at 36k).
-- `npm run test:motion`, `npm run build`, `npm run test:smoke` (computer, phone, no-WebGL passes): all pass.
-- Known limit: from the highest orbit (7 m up, 28 m out) the blades end near the horse and the canopy beyond is smoother and blotchier.
-- Unverified: real GPUs and phones (frame times are relative, software GL only).
+- CI hardening: actionlint 1.7.12 and zizmor 1.33.1 (`--offline --persona auditor`) clean; a clean `git archive` copy on Node 22 passes `npm ci --ignore-scripts`, motion, build, size (js 226.1 of 240 kB, css 1.8 of 4 kB), html-validate and smoke; the size check fails with a low budget. #21's own run was green at 0e6eb88. Not verified: the deploy-only `pages` job, which runs only on `main`.
+- `node tools/grass-pop-check.mjs` (today), `fade 3` and `fade 2`, each at `--fps 60` and `30`: tables in the research report. A full run reproduces the tables exactly and takes about 40 s.
+- Not verified: the real shader (unchanged), GPU and phone frame time, how blades growing out of the ground at 6–13 m look in motion, comb `sqrt(s)` scaling. The model leaves out the horse's occlusion, the wind lean and lighting.
 
 ## Dead ends
 
+- Grass popping: a fade in threshold space (`clamp((r − thin·(1+δ) + δ)/δ)`) is about 1.25 m long where the smoothstep is steepest, so at 30 fps the gallop still pops (42,900/s at δ 0.35); interpolating in `thin` space has the same problem. A wrap fade B metres wide shrank blades beside the camera (side cover −21 %). Applying one fade three times cubed it (a sim bug, not a method failure). A one-sided fade (ending at today's switch) thins the near field.
 - Grass evenness: tight 4–12 clumps across the whole field read as tufts on sand from 10–20 m; a ground gap coefficient of 0.55 left too much bare ground showing; an outer tile of 17 m with the edge at 26 m left the high orbit's mid band bare; dropping the combs only at 0.25–0.5 (height/distance) still showed them as stars from the steep orbit.
 - `low` near tile 6.5 m with 65 % of the blades: dense at the camera but visibly thin just behind the horse (thinning starts at 0.55 × the half-width from the tile centre).
 
@@ -107,7 +106,7 @@ continue with improvements
 
 ## Next
 
-Open the `ci-hardening` PR and wait for checks. Then the owner's new request (verbatim): "most annoying thing wit the blades of grass is their sudden appearance and dissappearance in viewport. Research a method to fix that." Find every hard on/off in the blade shader (`thin`, `wrap`, `edge`, the view early-out, the combs' take-over), measure the popping between frames of a moving camera, research fixes, write `docs/research/grass-popping.md`.
+Wait for #21's checks on the merge of `main`; merge (merge commit) only when the owner says "merge it", then watch the first `main` run's deploy-only `pages` job. After that, offer the grass fade: the GLSL sketches in `docs/research/grass-popping.md` "The method", update the tool's `now` mode to the new shader and rerun, then the render, look and cost checks in its "Verification plan".
 
 ## Subagent files
 
