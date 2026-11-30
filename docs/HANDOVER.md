@@ -15,10 +15,10 @@ continue
 ## Plan
 
 1. Branch `grass-leftovers` from `main` e9dde0c, record task and plan. Check: this file committed on the branch. **Done.**
-2. Back faces: build the blade normal in the fragment shader from two varyings (face normal, rounding offset), flipping only the face part on back faces. Check: behind/into captures show back-lit blades rounded like front ones; front faces unchanged; no shader errors. **Implemented; no shader errors, lower-half luminance unchanged; close-ups being judged.**
-3. `low` near field: baseline captures and blade density near the camera on `low` and `medium`; give `low` a denser near field (inner tile share or size) without raising the count much. Check: `low` near-field captures read as full as `medium`; Pixel 7 `low` frame time within about 5 % of `main`. **Chosen: `low` nearShare 0.7, nearTile 7.5 (wired through `QUALITY`); perf not yet measured.**
-4. Verify: `npm run test:motion`, `npm run test:smoke`, frame time desktop low/medium and Pixel 7 low against `main`. Check: numbers here, tests pass.
-5. Docs (README World bullet, this file), push, PR. Check: PR open, All checks passed green; merge when the owner says "merge it".
+2. Back faces: build the blade normal in the fragment shader from two varyings (face normal, rounding offset), flipping only the face part on back faces. Check: behind/into captures show back-lit blades rounded like front ones; front faces unchanged; no shader errors. **Done.**
+3. `low` near field: baseline captures and blade density near the camera on `low` and `medium`; give `low` a denser near field (inner tile share or size) without raising the count much. Check: `low` near-field captures read as full as `medium`; Pixel 7 `low` frame time within about 5 % of `main`. **Done** (0.7 / 7.5).
+4. Verify: `npm run test:motion`, `npm run test:smoke`, frame time desktop low/medium and Pixel 7 low against `main`. Check: numbers here, tests pass. **Done.**
+5. Docs (README World bullet, this file), push, PR. Check: PR open, All checks passed green; merge when the owner says "merge it". **README done; PR next.**
 
 ## Established
 
@@ -87,9 +87,16 @@ continue
   - No shader errors in any capture; still frame 42 calls.
   - Frame time (4 renders, software GL) against #15: desktop low 2766 ms (+3.9 %), medium 4191 ms (−2.9 %), Pixel 7 low 2344 ms (−8.5 %).
 - Far grass (`far-grass`): clumps as in step 2. Skyline fins: far 0.045 and wide 0.3 show a fuzzy grass edge and rounded bushes in the saddles; into 0.045/0.3, c2 0.3 clean; no seams, floating strips or shader errors; 44 calls, +10k triangles. Frame time, same machine, everything on against clumps and fins hidden: desktop low 2928–2980 against 2811–2910 ms (+2–4 %), medium 4377/4607 against 4371/4377 (0 to +5 %), Pixel 7 low 2558/2629 against 2517/2598 (+1.5 %). The machine ran about 5 % slower than when `main` was timed. `npm run test:motion` and `npm run test:smoke` pass.
+- Grass leftovers (`grass-leftovers`, scratch `gl/`; base = `main` build, bf/final = this branch):
+  - Back faces: no shader errors, 44 calls, triangles unchanged (low 1,259,199, medium 2,159,567). Lower-half mean luminance unchanged (medium orbit 102.9 → 102.6); per-pixel mean change 3–7 levels, where back-facing blades changed shading. Close-ups (camera 2.2, 0.45, 1.4, fov 30; and into the sun): the dark, hollow-looking half on back-facing blades is gone; front faces unchanged.
+  - `low` near field, variants (share-tile): 0.62-7, 0.7-7.5, 0.65-6.5 against `low` and `medium` in orbit and behind. 0.7-7.5 reads about as full as `medium` from the camera to just past the horse; 0.65-6.5 thins visibly behind the horse; `medium` stays fuller 5–9 m out. The built app with `QUALITY.low` matches the 0.7-7.5 capture.
+  - Frame time (`perf` view, 4 renders, software GL, main/branch alternated twice): desktop low 3247/2962 → 2908/3106 ms (−3 %), medium 4693/4626 → 4805/4734 (+2 %), Pixel 7 low 2829/2655 → 2711/2698 (−1 %). All within run-to-run noise.
+  - `npm run test:motion` and `npm run test:smoke` pass.
 - Unverified: real GPU (all captures use software GL); the far grass in motion (wind waves, cloud drift, blade crawl) was not watched in real time; the research sources are search summaries only; cloud shadows start at 40 m (none on the near field or the horse); the horse's flank is darker at noon (sun overhead, grazing light), judged acceptable.
 
 ## Dead ends
+
+- `low` near tile 6.5 m with 65 % of the blades: dense at the camera but visibly thin just behind the horse (thinning starts at 0.55 × the half-width from the tile centre).
 
 - Skyline fins: brush heights straight from the hills' brush mask made flat-topped walls like rock ledges; lumps at 0.4/m made spires; crowns at 0.2/m with a square-root profile read as bushes.
 - Far combs: lit with `GRASS_LIGHT` they came out darker than the ground (no bowl term, sun attenuated low in the clump), so their outer end showed as a dark ring; `CANOPY_LIGHT` with an up normal matches. A wide flat comb body (notches at 22–42 % of the height, base as wide as the comb) read as crowns on plinths, and its straight dark bottom edge against the lighter ground in front showed as flat slabs; a fan (narrow base) with a ground-coloured base fixed both.
@@ -111,7 +118,7 @@ continue
 
 ## Next
 
-Judge the close-up back-face captures (scratch `gl/cmp-close.png`, `gl/cmp-closeinto.png`: base = `main` build on :4181, bf = this branch on :4180), then step 3's perf: rebuild `dist`, time `perf` view desktop low/medium and Pixel 7 low against `dist-main` (scratch `grass-check.cjs`), then step 4 tests.
+Open the PR for `grass-leftovers`, subscribe, wait for All checks passed; merge only when the owner says "merge it" for that PR. Then pick from the candidates below.
 
 Candidates after this task, from the roadmap:
 - Hill skyline fringe: ridges that run toward the camera get little fringe (fins only unfold on silhouette edges).
