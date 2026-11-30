@@ -6,6 +6,31 @@
 import * as THREE from 'three';
 import { Sky } from 'three/addons/objects/Sky.js';
 
+// Sun elevation in degrees for a time of day (0 = sunrise, 0.5 = noon, 1 = sunset).
+const sunElevation = (t) => Math.sin(Math.PI * t) * 58 + 2;
+// The sun's strength in the three.js Sky (Sky.js sunIntensity: EE 1000, cutoff
+// π/1.95, steepness 1.5) for the cosine of the sun's zenith angle.
+const skySunE = (cosZenith) => 1000 * Math.max(0, 1 - Math.exp(-(Math.PI / 1.95 - Math.acos(cosZenith)) / 1.5));
+// The default low sun (t 0.045) is the reference: there the sky and the exposure
+// were tuned by eye, so its look stays as it was.
+// How far the exposure follows the light (1 = fully, 0 = fixed exposure). At 0.4
+// the ground at noon is about 10 % brighter on screen than at the default time:
+// 0.8 made noon darker than dawn, 0 kept it near the tone curve's shoulder.
+const METER_SLOPE = 0.4;
+const SKY_E0 = skySunE(Math.sin(THREE.MathUtils.degToRad(sunElevation(0.045))));
+// Adds a gain to a Sky's output. The Sky's radiance grows about as sunE^1.5 with the
+// sun's height, much faster than the light on the ground: at noon it was more than
+// five times the sunlit grass, where a clear sky is about one to two times.
+function addSkyGain(sky) {
+  const m = sky.material;
+  m.uniforms.skyGain = { value: 1 };
+  const fs = m.fragmentShader
+    .replace('void main() {', 'uniform float skyGain;\nvoid main() {')
+    .replace('gl_FragColor = vec4( texColor, 1.0 );', 'gl_FragColor = vec4( texColor * skyGain, 1.0 );');
+  if (!fs.includes('texColor * skyGain')) console.warn('Sky shader changed: no sky gain');
+  m.fragmentShader = fs;
+}
+
 const GROUND_FN = /* glsl */ `
 float wHash(vec2 p){ p = fract(p*vec2(123.34, 456.21)); p += dot(p, p+45.32); return fract(p.x*p.y); }
 float wNoise(vec2 p){ vec2 i=floor(p), f=fract(p); f=f*f*(3.0-2.0*f);
@@ -108,6 +133,7 @@ export class World {
     // no hard sun disc: its radiance (~6e4) would bloom over the whole frame;
     // the Mie glow around the sun remains
     if (su.showSunDisc) su.showSunDisc.value = 0;
+    addSkyGain(this.sky);
     if (su.cloudCoverage) {
       su.cloudCoverage.value = 0.32;
       su.cloudDensity.value = 0.5;
@@ -139,8 +165,11 @@ export class World {
     // the sun disc carries enormous radiance: keep it out of the IBL (the
     // directional light provides the sun)
     if (this.envSky.material.uniforms.showSunDisc) this.envSky.material.uniforms.showSunDisc.value = 0;
+    addSkyGain(this.envSky);
     this.envScene.add(this.envSky);
-    const envGround = new THREE.Mesh(new THREE.CircleGeometry(900, 32), new THREE.MeshBasicMaterial({ color: '#5a4a35' }));
+    this.envGroundColor = new THREE.Color('#5a4a35');
+    const envGround = new THREE.Mesh(new THREE.CircleGeometry(900, 32), new THREE.MeshBasicMaterial({ color: this.envGroundColor.clone() }));
+    this.envGround = envGround;
     envGround.rotation.x = -Math.PI / 2;
     envGround.position.y = -2;
     this.envScene.add(envGround);
@@ -168,7 +197,7 @@ export class World {
   // t: 0 = sunrise, 0.5 = noon, 1 = sunset
   setTimeOfDay(t) {
     this.tod = t;
-    const elev = Math.sin(Math.PI * t) * 58 + 2; // degrees
+    const elev = sunElevation(t); // degrees
     const az = 70 + t * 100; // low sun ahead of the default heading: raking light on the flanks
     const phi = THREE.MathUtils.degToRad(90 - elev);
     const theta = THREE.MathUtils.degToRad(az);
@@ -181,13 +210,26 @@ export class World {
     const warm = THREE.MathUtils.clamp(1 - (elev - 4) / 40, 0, 1);
     this.sun.color.setRGB(1, 0.93 - 0.2 * warm, 0.84 - 0.36 * warm);
     this.sun.intensity = 1.2 + 2.6 * THREE.MathUtils.clamp(elev / 25, 0, 1);
-    this.fogColor.setRGB(0.8 - 0.04 * warm, 0.74 - 0.06 * warm, 0.66 - 0.12 * warm);
+    // Sky and ambient follow the sun's strength more gently (sky radiance then grows
+    // as sunE^0.5); the haze and fog colours, which stand for the sky near the
+    // horizon, scale with it, so the hills still fade into the sky at noon.
+    const sunE = Math.max(skySunE(this.sunDir.y), 1);
+    const skyGain = Math.min(SKY_E0 / sunE, 1.5);
+    this.sky.material.uniforms.skyGain.value = skyGain;
+    this.envSky.material.uniforms.skyGain.value = skyGain;
+    this.light = Math.sqrt(sunE / SKY_E0); // light level, 1 at the default time of day
+    const hl = this.light;
+    this.envGround.material.color.copy(this.envGroundColor).multiplyScalar(hl); // light bounced off the ground
+    this.fogColor.setRGB((0.8 - 0.04 * warm) * hl, (0.74 - 0.06 * warm) * hl, (0.66 - 0.12 * warm) * hl);
     this.scene.fog.color.copy(this.fogColor);
     const hz = this.hazeUniforms;
     hz.uSunDirW.value.copy(this.sunDir);
     this.fieldUniforms.uSunSin.value = this.sunDir.y;
-    hz.uHazeSky.value.setRGB(0.38 + 0.05 * warm, 0.5, 0.62 - 0.04 * warm);
-    hz.uHazeSun.value.setRGB(1.05, 0.9 - 0.08 * warm, 0.72 - 0.2 * warm);
+    hz.uHazeSky.value.setRGB((0.38 + 0.05 * warm) * hl, 0.5 * hl, (0.62 - 0.04 * warm) * hl);
+    hz.uHazeSun.value.setRGB(1.05 * hl, (0.9 - 0.08 * warm) * hl, (0.72 - 0.2 * warm) * hl);
+    // Incident-light meter, as a photographer meters daylight: exposure falls as
+    // the light rises, but not all the way, so noon still reads brighter than dawn.
+    this.meter = Math.pow(this.light, -METER_SLOPE);
     if (this.envTarget) this.envTarget.dispose();
     this.envTarget = this.pmrem.fromScene(this.envScene, 0, 0.1, 2000);
     this.scene.environment = this.envTarget.texture;

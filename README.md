@@ -226,7 +226,13 @@ browser and the quality in use.
      grass colour at a distance and at low view angles, so the field looks
      continuous to the horizon
    - distant hills, haze that is warmer toward the sun, and hoof dust
-   - post-processing: bloom, warm grade, vignette and grain
+   - exposure follows the light like a camera's light meter, so midday
+     keeps its colour instead of washing out; the sky brightens with the
+     sun about as much as the ground does. The **Exposure** slider adds
+     or removes stops on top of that.
+   - post-processing: bloom on only the light above a threshold, capped,
+     so the sky around a low sun glows without veiling the horse; warm
+     grade, vignette and grain
 
 See [docs/RESOURCES.md](docs/RESOURCES.md) for every reference used.
 

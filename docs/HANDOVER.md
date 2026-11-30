@@ -20,7 +20,7 @@ Check how to fake or make grass look realistic in distance too.
 2. Baseline: captures at several times of day (0.045 default, 0.15, 0.3, 0.5, 0.85) for orbit, behind, into the sun and the chase shot (c2), with mean luminance and the share of clipped pixels per image; plus wide/far views for the distant grass. Check: numbers here. **Done** (wide/far views still to take with step 5).
 3. Diagnose the wash-out: which part (sky, ground, horse; bloom or tone curve), by turning bloom off and reading the light levels per time of day. Check: cause written in Established. **Done.**
 4. Research distant grass (subagent, `docs/handover/far-grass-research.md`). Check: ranked recommendations with sources, read and listed under Subagent files. **Running.**
-5. Fix exposure, then distant grass, in `src/main.js` / `src/world/World.js`. Check: midday and into-sun images keep colour and contrast (mean luminance and clipped share near the default's); the default time of day looks the same; the far field reads as grass in wide and far views; frame time on `low` within about 10 % of the baseline.
+5. Fix exposure (**done**, commit below), then distant grass, in `src/main.js` / `src/world/World.js`. Check: midday and into-sun images keep colour and contrast (mean luminance and clipped share near the default's); the default time of day looks the same; the far field reads as grass in wide and far views; frame time on `low` within about 10 % of the baseline.
 6. Verify: `npm run test:motion`, `npm run test:smoke`, frame time. Check: all pass.
 7. Docs (README if behaviour changes, `docs/RESOURCES.md` §6, this file; fold and delete the research file), push, PR. Check: PR open, All checks passed green; merge when the owner says "merge it".
 
@@ -68,13 +68,22 @@ Check how to fake or make grass look realistic in distance too.
 
 ## Changes
 
-- `horse`, branch `exposure` (from `main` 1235f78): nothing yet beyond this file.
+- `horse`, branch `exposure` (from `main` 1235f78):
+  - `src/world/World.js`: `addSkyGain` patches both Sky materials (`texColor * skyGain`); `setTimeOfDay` sets `skyGain = SKY_E0 / sunE` (sunE as in Sky.js, so sky radiance now grows about as sunE^0.5), `world.light = sqrt(sunE / SKY_E0)` (1 at t 0.045), scales fog, haze and the env ground by `light`, and sets the incident-light meter `world.meter = light^-0.4` (`METER_SLOPE`).
+  - `src/main.js`: `applyExposure()` sets `toneMappingExposure = 0.62 · meter · 2^ev`, the bloom threshold (2.48 / exposure) and cap (`LOOK.bloomCap` 2 / exposure), and the grade's `uKey` (shadow lift stays the same on screen); the bloom high-pass passes only the light over the threshold, capped; film grain divided by `uKey` too; the Exposure slider is in stops (-2…+2); `__app.applyExposure`, `__app.LOOK` for tuning. Callers of `world.setTimeOfDay` must call `applyExposure()` after it.
 - Merged before this task: #15 `grass` (merge commit 1235f78), see History.
 
 ## Verification
 
 - `main` at 1235f78 (#15): all checks and Publish succeeded.
-- From #15 (grass): frame time on software GL, desktop `low` 2662 ms, `medium` 4314 ms, Pixel 7 `low` 2562 ms (4 renders, relative only). Midday (`setTimeOfDay(0.3)`) washes out to pale grey, before and after #15 (ground #95998A before, #A8AA96 after).
+- From #15 (grass): frame time on software GL, desktop `low` 2662 ms, `medium` 4314 ms, Pixel 7 `low` 2562 ms (4 renders, relative only).
+- Exposure, captures (scratch `lum.py`, 0–255; ground = lower half, sky = top third), base → now with slope 0.4:
+  - orbit 0.045 (default): unchanged, ground 103, sat 0.41.
+  - orbit 0.15: ground 150 → 113, all sat 0.21 → 0.33. orbit 0.3: ground 167 → 112, sat 0.11 → 0.29, sky clipped 0.4 % → 0. orbit 0.5: ground 112, sat 0.27. orbit 0.85: ground 139 → 102, sky clipped 5.9 % → 0, sat 0.18 → 0.31.
+  - into 0.3: sky clipped 92 % → 0, sat 0.06 → 0.25. c2 0.3: sky clipped 42 % → 0, sat 0.08 → 0.29. into 0.045: the bloom veil over the horse is gone (clean backlit silhouette); bloom cap 2 leaves a soft glow on the ridge under the sun (cap 0.25: no glow; 1: barely).
+  - Built app (no overrides) reproduces these exactly; orbit 0.045 equals `main` (ground 103.1, sat 0.53).
+  - Slope 0 put midday ground at 128 (hazy); 0.55 at 106 (dim); 0.8 made noon darker than dawn.
+- Unverified: real GPU (all captures use software GL); the horse's flank is darker at noon (sun overhead, grazing light), judged acceptable.
 
 ## Dead ends
 
@@ -94,7 +103,7 @@ Check how to fake or make grass look realistic in distance too.
 
 ## Next
 
-Plan step 5, exposure: in World.js, scale both Sky materials by a gain that falls with sun elevation, and compute a meter factor from the light level (calibrated so t 0.045 gives 1). In main.js, set `toneMappingExposure = 0.62 · meter · 2^EV`, with the Exposure slider in EV; set the bloom threshold relative to exposure, and have the high-pass pass only the excess over threshold, capped. Probe with the scratch `probe2.cjs`, which renders every view in one page.
+Plan step 5, distant grass: read `docs/handover/far-grass-research.md` in full (recommendations R1…), compare with the baseline captures `exp/farbase-desktop-medium-{wide,far}_{0.045,0.3}.jpg` (scratch; taken after the exposure fix), implement the cheap recommendations in `src/world/World.js`, capture the same views (scratch `grass-check.cjs … wide@0.045 far@0.045 wide@0.3 far@0.3`) and time `perf` on `low`.
 
 Candidates after this task, from the roadmap:
 - Grass leftovers from the research: back faces flip the width-rounding term (minor); a minimum pixel width for far blades; denser near-camera grass on `low`.

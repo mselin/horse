@@ -76,27 +76,53 @@ const composer = new EffectComposer(renderer, rt);
 composer.setPixelRatio(renderer.getPixelRatio());
 composer.addPass(new RenderPass(scene, camera));
 const bloom = new UnrealBloomPass(new THREE.Vector2(innerWidth, innerHeight), 0.06, 0.4, 4.0);
+// Only the light above the threshold blooms, and at most BLOOM_CAP of it. The stock
+// high-pass lets a pixel through whole once it crosses the threshold, so the sky
+// round a low sun (10 to 200 times the grass) veiled the horse in white.
+bloom.highPassUniforms.bloomCap = { value: 1 };
+bloom.materialHighPassFilter.fragmentShader = /* glsl */ `
+  uniform sampler2D tDiffuse; uniform float luminosityThreshold, bloomCap; varying vec2 vUv;
+  void main() {
+    vec4 texel = texture2D(tDiffuse, vUv);
+    float v = luminance(texel.rgb);
+    float over = min(max(v - luminosityThreshold, 0.0), bloomCap);
+    gl_FragColor = vec4(texel.rgb * (over / max(v, 1e-4)), 1.0);
+  }`;
+bloom.materialHighPassFilter.needsUpdate = true;
 composer.addPass(bloom);
 const grade = new ShaderPass({
-  uniforms: { tDiffuse: { value: null }, uTime: { value: 0 }, uVignette: { value: 0.32 }, uGrain: { value: 0.025 } },
+  // uKey: exposure relative to the default, so the shadow lift stays the same on screen
+  uniforms: { tDiffuse: { value: null }, uTime: { value: 0 }, uVignette: { value: 0.32 }, uGrain: { value: 0.025 }, uKey: { value: 1 } },
   vertexShader: /* glsl */ `varying vec2 vUv; void main(){ vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position,1.0); }`,
   fragmentShader: /* glsl */ `
-    uniform sampler2D tDiffuse; uniform float uTime, uVignette, uGrain; varying vec2 vUv;
+    uniform sampler2D tDiffuse; uniform float uTime, uVignette, uGrain, uKey; varying vec2 vUv;
     float h(vec2 p){ return fract(sin(dot(p, vec2(12.9898,78.233))) * 43758.5453); }
     void main(){
       vec4 c = texture2D(tDiffuse, vUv);
       // warm, slightly lifted shadows (western film look)
-      float l = dot(c.rgb, vec3(0.2126, 0.7152, 0.0722));
+      float l = dot(c.rgb, vec3(0.2126, 0.7152, 0.0722)) * uKey;
       c.rgb = mix(c.rgb, c.rgb * vec3(1.05, 1.0, 0.92), 0.6);
-      c.rgb += vec3(0.010, 0.006, 0.0) * (1.0 - smoothstep(0.0, 0.3, l));
+      c.rgb += vec3(0.010, 0.006, 0.0) / uKey * (1.0 - smoothstep(0.0, 0.3, l));
       vec2 d = vUv - 0.5;
       c.rgb *= 1.0 - uVignette * smoothstep(0.25, 0.85, dot(d, d) * 2.2);
-      c.rgb += (h(vUv * 1000.0 + uTime) - 0.5) * uGrain * (0.4 + l);
+      c.rgb += (h(vUv * 1000.0 + uTime) - 0.5) * uGrain * (0.4 + l) / uKey; // same grain on screen at any exposure
       gl_FragColor = c;
     }`,
 });
 composer.addPass(grade);
 composer.addPass(new OutputPass());
+
+// Exposure follows the light (World's incident-light meter, 1 at the default low
+// sun), times the Exposure slider in stops. The bloom threshold and cap are set on
+// screen brightness, so they move with the exposure.
+const LOOK = { exposure: 0.62, bloomThreshold: 2.48, bloomCap: 2 };
+function applyExposure() {
+  const e = LOOK.exposure * world.meter * 2 ** state.ev;
+  renderer.toneMappingExposure = e;
+  bloom.threshold = LOOK.bloomThreshold / e;
+  bloom.highPassUniforms.bloomCap.value = LOOK.bloomCap / e;
+  grade.uniforms.uKey.value = e / LOOK.exposure;
+}
 
 addEventListener('resize', () => {
   camera.aspect = innerWidth / innerHeight;
@@ -137,7 +163,7 @@ const state = {
   sockLH: true,
   sockRH: false,
   timeOfDay: 0.045,
-  exposure: 0.62,
+  ev: 0, // exposure compensation in stops, on top of the meter
   camera: params.get('cam') || 'orbit',
   demo: !params.has('nodemo'),
   sound: false,
@@ -153,6 +179,7 @@ const state = {
   slowmo: Math.min(16, Math.max(1, +(params.get('slow') ?? 1) || 1)),
   stats: params.has('stats'),
 };
+applyExposure();
 const SLOWMO_STEPS = [1, 2, 4, 8, 16];
 
 const horse = new Horse(baked, { coat: state.coat });
@@ -420,8 +447,14 @@ fCond.add(state, 'sweat', 0, 1, 0.01).name('Sweat').listen();
 fCond.add(state, 'veins', 0, 1, 0.01).name('Veins');
 fCond.add(state, 'hairDetail', 0, 1, 0.01).name('Coat hair detail');
 const fLook = gui.addFolder('Light & render');
-fLook.add(state, 'timeOfDay', 0.04, 0.96, 0.01).name('Time of day').onFinishChange((v) => world.setTimeOfDay(v));
-fLook.add(state, 'exposure', 0.4, 2, 0.01).name('Exposure').onChange((v) => (renderer.toneMappingExposure = v));
+fLook
+  .add(state, 'timeOfDay', 0.04, 0.96, 0.01)
+  .name('Time of day')
+  .onFinishChange((v) => {
+    world.setTimeOfDay(v);
+    applyExposure();
+  });
+fLook.add(state, 'ev', -2, 2, 0.1).name('Exposure (stops)').onChange(applyExposure);
 fLook.add(state, 'hair').name('Mane & tail').onChange((v) => (hair.group.visible = v));
 fLook.add(state, 'skeleton').name('Show skeleton').onChange((v) => (skeletonHelper.visible = v));
 fLook
@@ -504,7 +537,7 @@ if (params.has('capture')) {
 document.getElementById('loader').classList.add('done');
 hud.classList.remove('hidden');
 window.__ready = true;
-window.__app = { horse, loco, hair, world, camera, state, renderer, scene, composer, support, touch, quality };
+window.__app = { horse, loco, hair, world, camera, state, renderer, scene, composer, support, touch, quality, applyExposure, LOOK };
 
 const hudSlow = document.getElementById('hudSlow');
 
