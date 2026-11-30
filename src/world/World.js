@@ -81,6 +81,7 @@ struct LambertMaterial { vec3 diffuseColor; float specularStrength; };
 float gCover; // share of the view taken by grass rather than the soil and thatch under it
 float gFar = 0.0; // 1 where the surface stands for a whole canopy seen from afar (far ground, hills)
 float gCloud = 1.0; // sunlight left under the cloud shadows
+float gGlow = 1.0; // scales the glow toward the sun (more where the grass stands thin against the sky)
 void RE_Direct_Lambert(const in IncidentLight directLight, const in vec3 geometryPosition, const in vec3 geometryNormal, const in vec3 geometryViewDir, const in vec3 geometryClearcoatNormal, const in LambertMaterial material, inout ReflectedLight reflectedLight) {
   vec3 c = material.diffuseColor;
   float irr = 0.3 + 0.5 * saturate(dot(geometryNormal, directLight.direction));
@@ -90,7 +91,7 @@ void RE_Direct_Lambert(const in IncidentLight directLight, const in vec3 geometr
   // reflectance models): 1 at the angle the blades end, 0.82 on a slope facing
   // the viewer, 1.1 at the horizon
   float bowl = mix(1.0, pow(saturate(dot(geometryNormal, geometryViewDir)) + 0.1, -0.22) * 0.668, gFar);
-  vec3 e = irr * c * bowl + (c * c * 2.2 + c * 0.25) * fwd * 0.8 * gCover;
+  vec3 e = irr * c * bowl + (c * c * 2.2 + c * 0.25) * fwd * 0.8 * gCover * gGlow;
   reflectedLight.directDiffuse += gCloud * wHot(geometryViewDir, directLight.direction) * directLight.color * BRDF_Lambert(e);
 }
 void RE_IndirectDiffuse_Lambert(const in vec3 irradiance, const in vec3 geometryPosition, const in vec3 geometryNormal, const in vec3 geometryViewDir, const in vec3 geometryClearcoatNormal, const in LambertMaterial material, inout ReflectedLight reflectedLight) {
@@ -133,6 +134,30 @@ float wCloud(vec3 p) {
   vec2 q = p.xz + uSunDirW.xz / max(uSunDirW.y, 0.1) * (1500.0 - p.y);
   float n = wFbm3(q * 0.0012 + uWind * (uTime * 0.012));
   return 1.0 - 0.5 * smoothstep(0.56, 0.7, n);
+}
+`;
+
+// The hills' colour at hill-local point hp (world point wpos, fold as aFold).
+// brush: how much of the point is dark brush. Needs GROUND_FN, uTime, uWind.
+const HILL_COLOR = /* glsl */ `
+vec3 hillColor(vec2 hp, vec3 wpos, float fold, out float brush) {
+  float n = wFbm(hp * 0.01);
+  float sp = wFbm3(hp * 0.03 + 11.0);
+  // the plain's canopy colours, with stands of bronze bluestem
+  vec3 c = mix(vec3(0.4, 0.3, 0.13), vec3(0.56, 0.43, 0.2), smoothstep(0.3, 0.7, n));
+  c = mix(c, vec3(0.42, 0.22, 0.11), smoothstep(0.58, 0.72, sp) * 0.45);
+  // draws: denser, greener grass and brush; crests: short, pale grass
+  float draw = smoothstep(0.1, 0.7, fold + 0.4 * (sp - 0.5));
+  c = mix(c, vec3(0.13, 0.14, 0.05), draw * 0.7);
+  // dark clumps of brush, thickest in the draws, which give the slopes their scale
+  brush = smoothstep(0.62, 0.78, wNoise(hp * 0.07 + 5.0)) * (0.25 + 0.75 * draw);
+  c = mix(c, vec3(0.07, 0.08, 0.03), brush * 0.8);
+  c = mix(c, vec3(0.62, 0.52, 0.32), smoothstep(0.3, 0.9, -fold) * 0.25);
+  // the far plain's wind waves, lighter where the grass leans away from the viewer
+  vec2 sw2 = vec2(dot(wpos.xz, uWind), dot(wpos.xz, vec2(-uWind.y, uWind.x)));
+  float g2 = smoothstep(0.4, 0.8, wNoise(sw2 * vec2(0.025, 0.007) - vec2(uTime * 0.15, 0.0)));
+  float lean = dot(uWind, normalize(wpos.xz - cameraPosition.xz));
+  return c * (1.0 + g2 * (0.02 + 0.06 * lean));
 }
 `;
 
@@ -211,6 +236,7 @@ export class World {
 
     this.buildGround();
     this.buildGrass();
+    this.buildFarGrass();
     this.buildHills();
     this.buildDust();
     this.setTimeOfDay(0.045);
@@ -574,6 +600,136 @@ export class World {
     this.scene.add(this.grass);
   }
 
+  // Past the blades: grass clumps as camera-facing "combs" (a low body with five
+  // spikes), from where the blades drop out to a ragged edge at about 43-56 m. Seen
+  // at a grazing angle, they give that band the upright, broken texture of grass,
+  // which the flat ground cannot. They share the blades' tile wrap, ragged edge,
+  // patches, wind and light, and take the colours of the ground's canopy, so they
+  // melt into it where they end.
+  buildFarGrass() {
+    const COUNT = Math.round(this.opts.grass * 0.15);
+    const RC = 58; // tile half-size around the focus
+    // a fan: narrow at the base, splayed at the tips, so no clump shows a long flat bottom edge.
+    // x across, y = height share; z: -1 base corner, -2 notch, 0..4 spike tip
+    const vtx = [-0.18, 0, -1, 0.18, 0, -1];
+    for (const x of [-0.32, -0.11, 0.11, 0.32]) vtx.push(x, 0.3, -2);
+    for (let k = 0; k < 5; k++) vtx.push(-0.4 + 0.2 * k, 1, k);
+    // the body as a fan from the left base corner, then one triangle per spike
+    const idx = [0, 1, 5, 0, 5, 4, 0, 4, 3, 0, 3, 2, 0, 2, 6, 2, 3, 7, 3, 4, 8, 4, 5, 9, 5, 1, 10];
+    // aC: x, z, random, height scale
+    const off = new Float32Array(COUNT * 4);
+    const r = mulberry(23);
+    for (let i = 0; i < COUNT; i++) {
+      off[i * 4] = (r() * 2 - 1) * RC;
+      off[i * 4 + 1] = (r() * 2 - 1) * RC;
+      off[i * 4 + 2] = r();
+      off[i * 4 + 3] = 0.6 + r() * 0.7;
+    }
+    const geo = new THREE.InstancedBufferGeometry();
+    geo.setIndex(idx);
+    geo.setAttribute('position', new THREE.Float32BufferAttribute(vtx, 3));
+    geo.setAttribute('normal', new THREE.Float32BufferAttribute(new Float32Array(vtx.length), 3));
+    geo.setAttribute('aC', new THREE.InstancedBufferAttribute(off, 4));
+    geo.instanceCount = COUNT;
+    geo.boundingSphere = new THREE.Sphere(new THREE.Vector3(), 1e5);
+    const mat = new THREE.MeshLambertMaterial({ color: '#ffffff' });
+    mat.onBeforeCompile = (sh) => {
+      Object.assign(sh.uniforms, this.grassUniforms, this.hazeUniforms, { uRC: { value: RC } });
+      sh.vertexShader = sh.vertexShader
+        .replace(
+          '#include <common>',
+          `#include <common>
+          attribute vec4 aC;
+          uniform float uTime, uR, uRC, uSunSin;
+          uniform vec3 uCenter;
+          uniform vec2 uWind;
+          varying float vFar, vCloud;
+          varying vec3 vCC, vWPos;
+          ${HAZE_PARS}
+          ${GROUND_FN}
+          ${CLOUD_FN}`
+        )
+        .replace(
+          '#include <beginnormal_vertex>',
+          `vec2 wpos = uCenter.xz + mod(aC.xy - uCenter.xz + uRC, 2.0 * uRC) - uRC;
+          float dc = length(wpos - uCenter.xz);
+          float dcam = length(wpos - cameraPosition.xz);
+          float rnd = aC.z;
+          // the blades' ragged edge (as in their shader): the clumps take over as the blades drop out
+          float er = uR * (0.97 - 0.28 * wNoise(wpos * 0.09));
+          float inner = smoothstep(er - 0.3 * uR, er, dc);
+          // and end raggedly themselves, where the ground's clump texture carries on
+          float eo = uRC * (0.96 - 0.22 * wNoise(wpos * 0.05 + 3.7));
+          float outer = 1.0 - smoothstep(eo - 12.0, eo, dc);
+          float patchN = wFbm3(wpos * 0.08);
+          float dens = smoothstep(0.15, 0.5, patchN);
+          // fewer clumps in the thin patches; one that is not drawn collapses off screen
+          if (fract(rnd * 61.7) > inner * outer * (0.2 + 0.8 * dens)) { gl_Position = vec4(0.0, 0.0, -2.0, 1.0); return; }
+          float h = 0.45 * aC.w * (0.5 + 0.5 * dens) * (0.75 + 0.5 * wNoise(wpos * 0.35)) * mix(0.3, 1.0, outer);
+          float W = h * (1.0 + 0.8 * fract(rnd * 13.3));
+          float x = position.x, t = position.y;
+          // notches between the spikes: uneven, so the clump has no flat body edge
+          if (position.z < -1.5) t = 0.06 + 0.22 * wHash(vec2(rnd * 13.0, x * 7.0));
+          else if (position.z > -0.5) {
+            // spikes: uneven, the outer ones shorter and splayed; one clump in four has a seed stalk
+            float sh = wHash(vec2(rnd * 17.0, position.z));
+            t = (0.45 + 0.55 * sh * sh) * (1.0 - 0.7 * abs(x));
+            if (fract(rnd * 3.7) < 0.25 && abs(position.z - floor(fract(rnd * 5.3) * 5.0)) < 0.5) t = 1.35;
+            x = x * (1.5 + 0.6 * fract(rnd * 11.1)) + (wHash(vec2(position.z, rnd * 29.0)) - 0.5) * 0.25;
+          }
+          // the blades' wind
+          float gust = smoothstep(0.3, 0.85, wNoise(wpos * 0.07 - uWind * uTime * 0.45));
+          float flut = sin(uTime * (2.2 + rnd * 1.6) + rnd * 6.2832 + dot(wpos, uWind) * 0.9);
+          vec2 bend = uWind * (0.1 + 0.4 * gust + 0.07 * flut);
+          vec2 toCam = normalize(cameraPosition.xz - wpos);
+          vec2 across = vec2(toCam.y, -toCam.x);
+          vec3 gp = vec3(wpos.x, 0.0, wpos.y);
+          gp.xz += across * x * W + bend * h * t * t;
+          // the base sits just under the ground, so no seam shows where they meet
+          gp.y = t > 0.01 ? h * t * (1.0 - 0.45 * dot(bend, bend) * t * t) : -0.04;
+          // lit as the ground's canopy (normal up, CANOPY_LIGHT), so the clumps match the ground
+          // they stand on and show only as texture: darker deep in the clump, paler at the tips
+          vec3 objectNormal = vec3(0.0, 1.0, 0.0);
+          // the ground's canopy colour here; darker low in the clump, paler tips, one clump in eight bronze
+          float big = wFbm(wpos * 0.012 + 7.0);
+          vec3 canopy = mix(vec3(0.4, 0.3, 0.13), vec3(0.56, 0.43, 0.2), smoothstep(0.3, 0.7, big)) * mix(0.72, 1.0, dens);
+          canopy = mix(canopy, vec3(0.19, 0.22, 0.07), smoothstep(0.55, 0.8, patchN) * 0.5);
+          float cr = fract(rnd * 5.17);
+          vec3 tip = mix(canopy * 1.2, mix(vec3(0.6, 0.45, 0.2), vec3(0.74, 0.6, 0.34), cr), 0.3);
+          tip = mix(tip, vec3(0.36, 0.15, 0.07), 0.35 * step(0.88, fract(cr * 7.31)));
+          // the base takes the colour of the canopy around it; darker inside the clump, paler tips
+          float shade = t < 0.3 ? mix(0.95, 0.76, t / 0.3) : mix(0.76, 1.0, min((t - 0.3) / 0.3, 1.0));
+          vec3 col = mix(canopy * shade, tip, smoothstep(0.55, 1.0, t))
+              * (0.9 + 0.2 * fract(rnd * 3.3)) * (1.0 + 0.18 * gust * t);
+          // toward the outer edge the clumps shrink and take the ground's colour, so they leave no ring
+          vCC = mix(canopy, col, outer);
+          vWPos = gp;
+          vFar = smoothstep(6.0, 38.0, dcam);
+          // under the cloud shadows, as on the far ground
+          vCloud = dcam > 40.0 ? mix(1.0, wCloud(gp), smoothstep(40.0, 120.0, dcam)) : 1.0;`
+        )
+        .replace('#include <begin_vertex>', 'vec3 transformed = gp;');
+      sh.fragmentShader = sh.fragmentShader
+        .replace(
+          '#include <common>',
+          `#include <common>
+          varying float vFar, vCloud;
+          varying vec3 vCC, vWPos;
+          ${HAZE_PARS}
+          ${GROUND_FN}`
+        )
+        .replace('#include <lights_lambert_pars_fragment>', CANOPY_LIGHT)
+        .replace('#include <fog_fragment>', HAZE_FRAGMENT)
+        .replace(
+          '#include <color_fragment>',
+          '#include <color_fragment>\ndiffuseColor.rgb = vCC;\ngCover = 1.0;\ngFar = vFar;\ngCloud = vCloud;'
+        );
+    };
+    this.farGrass = new THREE.Mesh(geo, mat);
+    this.farGrass.frustumCulled = false;
+    this.scene.add(this.farGrass);
+  }
+
   // Hills around the plain, following the camera focus. They are lit and
   // coloured like the plain's canopy: denser, greener grass and brush in the
   // draws, short pale grass on the crests, stands of bronze bluestem, a
@@ -620,28 +776,13 @@ export class World {
           vCloud = wCloud(vWPos);`
         );
       sh.fragmentShader = sh.fragmentShader
-        .replace('#include <common>', '#include <common>\n' + pars)
+        .replace('#include <common>', '#include <common>\n' + pars + HILL_COLOR)
         .replace('#include <lights_lambert_pars_fragment>', CANOPY_LIGHT)
         .replace(
           '#include <color_fragment>',
           `#include <color_fragment>
-          float n = wFbm(vHP.xz * 0.01);
-          float sp = wFbm3(vHP.xz * 0.03 + 11.0);
-          // the plain's canopy colours, with stands of bronze bluestem
-          vec3 c = mix(vec3(0.4, 0.3, 0.13), vec3(0.56, 0.43, 0.2), smoothstep(0.3, 0.7, n));
-          c = mix(c, vec3(0.42, 0.22, 0.11), smoothstep(0.58, 0.72, sp) * 0.45);
-          // draws: denser, greener grass and brush; crests: short, pale grass
-          float draw = smoothstep(0.1, 0.7, vFold + 0.4 * (sp - 0.5));
-          c = mix(c, vec3(0.13, 0.14, 0.05), draw * 0.7);
-          // dark clumps of brush, thickest in the draws, which give the slopes their scale
-          float brush = smoothstep(0.62, 0.78, wNoise(vHP.xz * 0.07 + 5.0)) * (0.25 + 0.75 * draw);
-          c = mix(c, vec3(0.07, 0.08, 0.03), brush * 0.8);
-          c = mix(c, vec3(0.62, 0.52, 0.32), smoothstep(0.3, 0.9, -vFold) * 0.25);
-          // the far plain's wind waves, lighter where the grass leans away from the viewer
-          vec2 sw2 = vec2(dot(vWPos.xz, uWind), dot(vWPos.xz, vec2(-uWind.y, uWind.x)));
-          float g2 = smoothstep(0.4, 0.8, wNoise(sw2 * vec2(0.025, 0.007) - vec2(uTime * 0.15, 0.0)));
-          float lean = dot(uWind, normalize(vWPos.xz - cameraPosition.xz));
-          c *= 1.0 + g2 * (0.02 + 0.06 * lean);
+          float brush;
+          vec3 c = hillColor(vHP.xz, vWPos, vFold, brush);
           gCover = 1.0;
           gFar = 1.0;
           gCloud = vCloud;
@@ -664,6 +805,128 @@ export class World {
     };
     this.hills = new THREE.Mesh(geo, mat);
     this.scene.add(this.hills);
+    this.hills.add(this.buildHillFins(geo, pars));
+  }
+
+  // A grass fringe on the hill skylines, as fins (Lengyel et al. 2001, for fur):
+  // a strip standing on every convex edge of the hill mesh, shown only where that
+  // edge is on the skyline seen from the camera and folded away everywhere else.
+  // Its top is ragged (short grass, bushes where the hills have brush) and it
+  // glows when the sun is behind it.
+  buildHillFins(geo, pars) {
+    const pos = geo.attributes.position, nor = geo.attributes.normal, fold = geo.attributes.aFold;
+    const idx = geo.index.array;
+    const P = (i, v = new THREE.Vector3()) => v.fromBufferAttribute(pos, i);
+    const faceN = [];
+    const edges = new Map();
+    const a = new THREE.Vector3(), b = new THREE.Vector3(), c = new THREE.Vector3();
+    for (let f = 0; f < idx.length / 3; f++) {
+      const i0 = idx[f * 3], i1 = idx[f * 3 + 1], i2 = idx[f * 3 + 2];
+      P(i0, a); P(i1, b); P(i2, c);
+      const n = b.sub(a).cross(c.sub(a)).normalize();
+      if (n.y < 0) n.negate();
+      faceN.push(n.clone());
+      for (const [u, v, w] of [[i0, i1, i2], [i1, i2, i0], [i2, i0, i1]]) {
+        const key = Math.min(u, v) * 65536 + Math.max(u, v);
+        const e = edges.get(key);
+        if (e) { e.f2 = f; e.w2 = w; } else edges.set(key, { u, v, f1: f, f2: -1 });
+      }
+    }
+    const out = { position: [], normal: [], aFold: [], aTop: [], aN1: [], aN2: [], aMid: [], aDir: [] };
+    const index = [];
+    for (const e of edges.values()) {
+      // inner edges only, off the flat plain, and convex: a concave edge is never on the skyline
+      if (e.f2 < 0 || Math.max(pos.getY(e.u), pos.getY(e.v)) < 0.5) continue;
+      const n1 = faceN[e.f1], n2 = faceN[e.f2];
+      if (n1.dot(P(e.w2, c).sub(P(e.u, a))) > -0.05) continue;
+      P(e.u, a); P(e.v, b);
+      const mid = a.clone().add(b).multiplyScalar(0.5), dir = b.clone().sub(a);
+      const base = out.position.length / 3;
+      for (const top of [0, 1]) {
+        for (const i of [e.u, e.v]) {
+          out.position.push(pos.getX(i), pos.getY(i), pos.getZ(i));
+          out.normal.push(nor.getX(i), nor.getY(i), nor.getZ(i));
+          out.aFold.push(fold.getX(i));
+          out.aTop.push(top);
+          out.aN1.push(n1.x, n1.y, n1.z);
+          out.aN2.push(n2.x, n2.y, n2.z);
+          out.aMid.push(mid.x, mid.y, mid.z);
+          out.aDir.push(dir.x, dir.y, dir.z);
+        }
+      }
+      index.push(base, base + 1, base + 2, base + 2, base + 1, base + 3);
+    }
+    const fg = new THREE.BufferGeometry();
+    for (const [k, arr] of Object.entries(out)) fg.setAttribute(k, new THREE.Float32BufferAttribute(arr, k === 'aFold' || k === 'aTop' ? 1 : 3));
+    fg.setIndex(index);
+    this.hillFinCount = index.length / 6;
+    const mat = new THREE.MeshLambertMaterial({ color: '#ffffff', side: THREE.DoubleSide, alphaToCoverage: true });
+    mat.onBeforeCompile = (sh) => {
+      Object.assign(sh.uniforms, this.fieldUniforms, this.hazeUniforms);
+      sh.vertexShader = sh.vertexShader
+        .replace('#include <common>', '#include <common>\nattribute float aFold, aTop;\nattribute vec3 aN1, aN2, aMid, aDir;\nvarying float vT, vSil;\n' + pars + CLOUD_FN)
+        .replace(
+          '#include <begin_vertex>',
+          `#include <begin_vertex>
+          // the hills only move, never turn: object-space normals are world normals
+          vec3 toC = normalize(cameraPosition - (modelMatrix * vec4(aMid, 1.0)).xyz);
+          float s1 = dot(aN1, toC), s2 = dot(aN2, toC);
+          // 1 on the skyline (one face toward the camera, one away), fading out within 2 degrees of it
+          vSil = smoothstep(-0.035, 0.0, max(s1, s2)) * (1.0 - smoothstep(0.0, 0.035, min(s1, s2)));
+          // the fin stands across the view, so it never shows edge-on to the camera
+          vec3 up = cross(aDir, toC);
+          up = dot(up, up) > 1e-8 * dot(aDir, aDir) ? normalize(up) : vec3(0.0, 1.0, 0.0);
+          if (up.y < 0.0) up = -up;
+          vT = mix(-0.4, 5.5 * vSil, aTop);
+          transformed += up * vT;`
+        )
+        .replace(
+          '#include <project_vertex>',
+          `#include <project_vertex>
+          // the whole fin folds away together (every input here is the same for its four corners)
+          if (vSil <= 0.0) { gl_Position = vec4(0.0, 0.0, -2.0, 1.0); return; }`
+        )
+        .replace(
+          '#include <worldpos_vertex>',
+          `#include <worldpos_vertex>
+          vHP = position;
+          vWPos = (modelMatrix * vec4(transformed, 1.0)).xyz;
+          vFold = aFold;
+          vCloud = wCloud(vWPos);`
+        );
+      sh.fragmentShader = sh.fragmentShader
+        .replace('#include <common>', '#include <common>\nvarying float vT, vSil;\n' + pars + HILL_COLOR)
+        .replace('#include <lights_lambert_pars_fragment>', CANOPY_LIGHT)
+        .replace(
+          '#include <color_fragment>',
+          `#include <color_fragment>
+          float brush;
+          vec3 c = hillColor(vHP.xz, vWPos, vFold, brush);
+          // the fringe's height along the edge: short grass with a ragged top (its finest
+          // octave faded out where it would be under a pixel), taller over the brush
+          vec2 q = vHP.xz;
+          float fw = length(fwidth(q));
+          float fine = 1.0 - smoothstep(0.2, 0.5, fw * 1.7);
+          float hg = 0.5 + 0.7 * wNoise(q * 0.6) + 0.6 * wNoise(q * 1.7 + 7.0) * fine;
+          // brush in rounded crowns a few metres across, not a flat-topped wall
+          float lump = 0.75 * wNoise(q * 0.2 + 3.0) + 0.25 * wNoise(q * 0.7 + 9.0) * fine;
+          hg = (hg + brush * 2.8 * sqrt(saturate((lump - 0.15) / 0.6))) * vSil;
+          float cov = saturate((hg - vT) / max(fwidth(vT), 1e-3) + 0.5);
+          if (cov < 0.01) discard;
+          diffuseColor.a = cov;
+          float up = saturate(vT / max(hg, 0.1));
+          gCover = 1.0;
+          gFar = 1.0;
+          gCloud = vCloud;
+          // thin against the sky, the grass lets more of the sun through than the slope does
+          gGlow = 1.0 + 1.5 * up;
+          diffuseColor.rgb = c;`
+        )
+        // lit as the slope under it (no flip on the far side, no bump: it is faded out on the skyline too)
+        .replace('#include <normal_fragment_maps>', 'normal = normalize(vNormal);')
+        .replace('#include <fog_fragment>', HAZE_FRAGMENT);
+    };
+    return new THREE.Mesh(fg, mat);
   }
 
   buildDust() {

@@ -229,9 +229,11 @@ browser and the quality in use.
    - past the blades the ground carries on as grass: thatch close up, then
      the canopy colour with clump texture filtered to the pixel size,
      canopy lighting that changes with the view angle, wind waves and
-     drifting cloud shadows out to the horizon
+     drifting cloud shadows out to the horizon. Out to about 55 m, small
+     fan-shaped clumps stand on it, so that band has upright texture too
    - grassy hills with darker draws and brush, paler crests and the same
-     cloud shadows; one haze for everything, thinner with height and
+     cloud shadows, and a fringe of grass and rounded bushes standing on
+     their skylines; one haze for everything, thinner with height and
      warmer toward the sun; hoof dust
    - exposure follows the light like a camera's light meter, so midday
      keeps its colour instead of washing out; the sky brightens with the
