@@ -102,7 +102,7 @@ And then research for improvements
 
 ## Next
 
-Launch the four research subagents (plan step 2), then read their files and write `docs/IMPROVEMENTS.md`.
+Wait for the four research subagents (launched; files listed below), read each file, then write `docs/IMPROVEMENTS.md` (plan step 3).
 
 Candidates already on the roadmap (to be ranked in `docs/IMPROVEMENTS.md`):
 - Hill skyline fringe for ridges that run toward the camera.
@@ -113,4 +113,7 @@ Candidates already on the roadmap (to be ranked in `docs/IMPROVEMENTS.md`):
 
 ## Subagent files
 
-- None open. The distant-grass research (`docs/handover/far-grass-research.md`) was folded into `docs/RESOURCES.md` §6 and the README, then deleted.
+- `docs/handover/research-look.md`: coat, hair, eyes, skin, muscles, skinning. Running.
+- `docs/handover/research-motion.md`: known gaps, learned/physics methods, missing behaviours. Running.
+- `docs/handover/research-render-perf.md`: shadows, AO, AA, tone mapping, sky, WebGPU; bundle, bake and startup measurements. Running.
+- `docs/handover/research-devops.md`: dependencies, Actions, supply chain, Pages headers/CSP, CI quality, repo hygiene. Running.
