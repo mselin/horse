@@ -4,18 +4,21 @@
 // src/world/World.js (buildGrass, buildFarGrass, update), run along moving-camera
 // paths. It counts blades and combs whose drawn size changes by more than 20 %
 // between two frames while their base stays in view (a "pop"), weighted by their
-// size on a 1920×1080 screen, and names the test that switched. Research tool for
+// size on a 1920×1080 screen, and names the test that switched. Written for
 // docs/research/grass-popping.md; it copies the shader's logic, so it has to be
 // kept in step with World.js by hand.
 //
-//   node tools/grass-pop-check.mjs                 the shader as it is (hard on/off)
-//   node tools/grass-pop-check.mjs fade 3          proposed: each blade fades over 3 m
-//   options: --fps 30 (default 60), --only gallop (shots whose name contains it)
+//   node tools/grass-pop-check.mjs                 the shader as it is: each blade and comb
+//                                                  grows in or sinks over 3 m (FADE_FN)
+//   node tools/grass-pop-check.mjs hard            the tests as they were before the fade
+//                                                  (hard on/off), for comparison
+//   options: --fps 30 (default 60), --only gallop (shots whose name contains it),
+//            --band 2 (fade band in metres, default 3 as the shader's uFade)
 
 const args = process.argv.slice(2);
 const opt = (k, d) => { const i = args.indexOf(k); return i < 0 ? d : args.splice(i, 2)[1]; };
 const FPS = +opt('--fps', 60), ONLY = opt('--only', '');
-const MODE = args[0] === 'fade' ? 'fade' : 'now', B = +(args[1] || 3);
+const B = +opt('--band', 3), MODE = args[0] === 'hard' ? 'hard' : 'fade';
 
 // ---- the shader's helpers (World.js), in float32 where the hash depends on it ----
 const f32 = Math.fround, fract = (x) => x - Math.floor(x);
@@ -99,16 +102,17 @@ function blade(c, i, o) {
   const kind = Math.floor(meta[i * 4 + 2]), rb = fract(meta[i * 4 + 2]);
   const hsh = wHash(off[i * 4] * 1.37, off[i * 4 + 1] * 1.37), cr = fract(meta[i * 4 + 3] * 61.7);
   const t = {};
-  if (MODE === 'now') {
-    // as the shader: hash below the thinning, or clump random above the edge -> gone
+  if (MODE === 'hard') {
+    // before the fade: hash below the thinning, or clump random above the edge -> gone
     t['inner thinning'] = inner && hsh < sstep(RI * 0.7, RI * 1.5, dcam) ? 0 : 1;
     t['tile wrap'] = hsh < sstep(0.86, 0.98, cheb / tileR) ? 0 : 1;
     t['far thinning'] = hsh < sstep(9, 24, dcam) * 0.55 ? 0 : 1;
     t['ragged edge'] = cr > edge ? 0 : 1;
   } else {
-    // proposed: the distance at which today's test would drop this blade, from the inverse
-    // of its smoothstep, never sooner than half a band past the start of the ramp; the blade
-    // fades linearly over B metres centred there. The wrap fade stays inside today's band.
+    // as the shader (FADE_FN): the distance at which the hard test would drop this blade,
+    // from the inverse of its smoothstep, never sooner than half a band past the start of
+    // the ramp; the blade fades linearly over B metres centred there. The wrap fade stays
+    // inside the hard test's band.
     const fadeTo = (d) => clamp01((d - dcam) / B + 0.5);
     t['inner thinning'] = inner ? fadeTo(RI * 0.7 + Math.max(RI * 0.8 * isst(hsh), B / 2)) : 1;
     t['far thinning'] = hsh < 0.55 ? fadeTo(9 + Math.max(15 * isst(hsh / 0.55), B / 2)) : 1;
@@ -141,15 +145,16 @@ function comb(c, i, o) {
   const dens = sstep(0.15, 0.5, wFbm3(wx * 0.08, wz * 0.08));
   const outer = (1 - sstep(eo - 12, eo, dcam)) * (1 - sstep(0.88, 0.98, cheb / RC));
   const t = {};
-  if (MODE === 'now') {
+  if (MODE === 'hard') {
     const take = sstep(er - 0.25 * EDGE, er, dcam), steep = 1 - sstep(0.12, 0.25, ratio);
     const keep = rr <= take * outer * steep * (0.2 + 0.8 * dens) ? 1 : 0;
     // name the test that is closest to its switch
     t['take-over'] = rr <= take ? 1 : 0; t['steep view'] = rr <= steep ? 1 : 0; t['outer end'] = keep;
     o.s = keep;
   } else {
-    // per-comb distances as for the blades; the steep test fades in its own ratio, by 0.03;
-    // the patch density is fixed to the ground and stays a hard test on a second random
+    // as the shader: per-comb distances as for the blades; the steep test fades in its own
+    // ratio, by 0.03; the patch density is fixed to the ground and stays a hard test on a
+    // second random
     t['take-over'] = clamp01((dcam - (er - 0.25 * EDGE + Math.max(0.25 * EDGE * isst(rr), B / 2))) / B + 0.5);
     t['outer end'] = Math.min(clamp01((eo - 12 + Math.min(12 * isst(1 - rr), 12 - B / 2) - dcam) / B + 0.5),
       clamp01(((0.93 + 0.05 * isst(rr)) * RC - cheb) / (0.05 * RC)));
@@ -172,7 +177,7 @@ const SHOTS = {
   'camera rising 2→8 m': (t) => [[-14, 2 + 2 * t, 3], [0, 1, 0], 38],
 };
 const SECS = 3, N = SECS * FPS, per = (x) => Math.round(x / SECS);
-console.log(`grass pop check: ${MODE === 'now' ? 'hard on/off (as World.js today)' : `fade over ${B} m`}, ${FPS} fps, medium (76k blades, ${CC} combs), ${W}×${H}`);
+console.log(`grass pop check: ${MODE === 'hard' ? 'hard on/off (as before the fade)' : `fade over ${B} m${B === 3 ? ' (as World.js)' : ''}`}, ${FPS} fps, medium (76k blades, ${CC} combs), ${W}×${H}`);
 console.log('a pop: a blade or comb whose drawn share changes by more than 20 % in one frame, base in view\n');
 console.log('shot                    pops/s  popped px/s   comb pops/s  comb px/s   blades drawn  cover px    popped px/s by cause');
 for (const [name, path] of Object.entries(SHOTS)) {
