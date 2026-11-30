@@ -10,16 +10,19 @@ and "Known gaps" at the end of `docs/MOTION-NOTES.md`.
 
 continue
 
-(Taken as: the first candidate left by the grass task, midday wash-out, together with the related one, into-sun views and the chase shot washed out by bloom. Both come from the same exposure, tone-mapping and bloom chain. Goal: every time of day and view keeps its colour and contrast, and the default low-sun look stays as it is.)
+Check how to fake or make grass look realistic in distance too.
+
+(Taken as two parts on one branch. (a) "continue": the first candidate left by the grass task, midday wash-out, together with the related one, into-sun views and the chase shot washed out by bloom; both come from the same exposure, tone-mapping and bloom chain. Every time of day and view should keep its colour and contrast, and the default low-sun look should stay as it is. (b) The owner's added request, sent mid-task: research how renderers fake or render grass far away (beyond the 26 m of real blades, out to the horizon and the hills), then apply what fits.)
 
 ## Plan
 
 1. Branch `exposure` from `main` 1235f78, record task and plan. Check: this file committed on the branch. **Done.**
-2. Baseline: captures at several times of day (0.045 default, 0.15, 0.3, 0.5, 0.85) for orbit, behind, into the sun and the chase shot (c2), with mean luminance and the share of clipped pixels per image. Check: numbers here.
-3. Diagnose: which part washes out (sky, ground, horse; bloom or tone curve), by turning bloom off and reading the light levels per time of day. Check: cause written in Established.
-4. Fix in `src/main.js` / `src/world/World.js`. Check: midday and into-sun images keep colour and contrast (mean luminance and clipped share near the default's), and the default time of day looks the same as before.
-5. Verify: `npm run test:motion`, `npm run test:smoke`, frame time unchanged. Check: all pass.
-6. Docs (README if behaviour changes, this file), push, PR. Check: PR open, All checks passed green; merge when the owner says "merge it".
+2. Baseline: captures at several times of day (0.045 default, 0.15, 0.3, 0.5, 0.85) for orbit, behind, into the sun and the chase shot (c2), with mean luminance and the share of clipped pixels per image; plus wide/far views for the distant grass. Check: numbers here. **Running.**
+3. Diagnose the wash-out: which part (sky, ground, horse; bloom or tone curve), by turning bloom off and reading the light levels per time of day. Check: cause written in Established.
+4. Research distant grass (subagent, `docs/handover/far-grass-research.md`). Check: ranked recommendations with sources, read and listed under Subagent files. **Running.**
+5. Fix exposure, then distant grass, in `src/main.js` / `src/world/World.js`. Check: midday and into-sun images keep colour and contrast (mean luminance and clipped share near the default's); the default time of day looks the same; the far field reads as grass in wide and far views; frame time on `low` within about 10 % of the baseline.
+6. Verify: `npm run test:motion`, `npm run test:smoke`, frame time. Check: all pass.
+7. Docs (README if behaviour changes, `docs/RESOURCES.md` §6, this file; fold and delete the research file), push, PR. Check: PR open, All checks passed green; merge when the owner says "merge it".
 
 ## Established
 
@@ -100,4 +103,4 @@ Candidates after this task, from the roadmap:
 
 ## Subagent files
 
-- None.
+- `docs/handover/far-grass-research.md`: distant-grass research (techniques, sources, ranked recommendations for World.js). Running.
