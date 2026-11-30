@@ -8,16 +8,17 @@ and "Known gaps" at the end of `docs/MOTION-NOTES.md`.
 
 ## Task
 
-most annoying thing wit the blades of grass is their sudden appearance and dissappearance in viewport. Research a method to fix that.
+implement the grass fade
 
-(Research only: write up and offer the implementation. #20 `grass-evenness` merged as ccf667a. #21 `ci-hardening` is open and green, waiting for the owner's "merge it".)
+(The method from `docs/research/grass-popping.md` (#22, merged as 0ee4ea8), in the real shader. #21 `ci-hardening` is open and green on 5a6b37f, waiting for the owner's "merge it".)
 
 ## Plan
 
-1. Branch `grass-popping` from `main` ccf667a; read today's culls in `World.js`. Check: every on/off test listed with file:line. **Done** (research report, table "How the grass is culled today").
-2. Measure the pops: a CPU copy of the blade and comb visibility tests, five camera shots, pops weighted by screen size and attributed to a cause. Check: `tools/grass-pop-check.mjs` reproduces the counts. **Done.**
-3. Research how games fade grass; design a fix and measure it in the same tool. Check: 0 pops at 60 and 30 fps with cover within 1 %. **Done** (fade over 3 m: 0 pops, cover within 0.5 %).
-4. Write `docs/research/grass-popping.md`, add the IMPROVEMENTS row and the RESOURCES §8 mention; PR. Check: All checks passed green; merge only when the owner says "merge it". **PR to open.**
+1. Branch `grass-fade` from `main` 0ee4ea8. Blades: a per-blade fade distance for each test, height × s; combs: the same, height × sqrt(s); `uFade` 3 m. Check: `npm run build` passes and the page renders. **In progress.**
+2. `tools/grass-pop-check.mjs`: the default mode is the shipped fade, the old one stays as `hard`. Check: 0 pops at 60 and 30 fps, cover within 1 % of `hard`.
+3. Real renders: a gallop chase (wind frozen, horse hidden), frame differences, `main` vs branch; look in motion, including the hills' foot. Check: no single-frame blade appearances on the branch.
+4. Cost: perf overlay at low and medium, `main` vs branch. Check: frame time within noise or the cost stated.
+5. `npm run test:motion`, `npm run build`, `npm run test:smoke`; docs (README grass, IMPROVEMENTS row done, research note, RESOURCES sources to §6, this file); PR. Check: All checks passed green; merge only when the owner says "merge it".
 
 ## Established
 
