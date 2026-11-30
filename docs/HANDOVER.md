@@ -20,9 +20,9 @@ Check how to fake or make grass look realistic in distance too.
 2. Baseline: captures at several times of day (0.045 default, 0.15, 0.3, 0.5, 0.85) for orbit, behind, into the sun and the chase shot (c2), with mean luminance and the share of clipped pixels per image; plus wide/far views for the distant grass. Check: numbers here. **Done** (wide/far views still to take with step 5).
 3. Diagnose the wash-out: which part (sky, ground, horse; bloom or tone curve), by turning bloom off and reading the light levels per time of day. Check: cause written in Established. **Done.**
 4. Research distant grass (subagent, `docs/handover/far-grass-research.md`). Check: ranked recommendations with sources, read and listed under Subagent files. **Done** (R1–R7 applied, R8/R9 left as candidates).
-5. Fix exposure (**done**, commit below), then distant grass, in `src/main.js` / `src/world/World.js`. Check: midday and into-sun images keep colour and contrast (mean luminance and clipped share near the default's); the default time of day looks the same; the far field reads as grass in wide and far views; frame time on `low` within about 10 % of the baseline. **Exposure done; distant grass implemented, timing and final captures in progress.**
-6. Verify: `npm run test:motion`, `npm run test:smoke`, frame time. Check: all pass.
-7. Docs (README if behaviour changes, `docs/RESOURCES.md` §6, this file; fold and delete the research file), push, PR. Check: PR open, All checks passed green; merge when the owner says "merge it".
+5. Fix exposure (**done**, commit below), then distant grass, in `src/main.js` / `src/world/World.js`. Check: midday and into-sun images keep colour and contrast (mean luminance and clipped share near the default's); the default time of day looks the same; the far field reads as grass in wide and far views; frame time on `low` within about 10 % of the baseline. **Done.**
+6. Verify: `npm run test:motion`, `npm run test:smoke`, frame time. Check: all pass. **Done** (motion check and smoke test pass).
+7. Docs (README if behaviour changes, `docs/RESOURCES.md` §6, this file; fold and delete the research file), push, PR. Check: PR open, All checks passed green; merge when the owner says "merge it". **PR opened; waiting for checks.**
 
 ## Established
 
@@ -89,9 +89,16 @@ Check how to fake or make grass look realistic in distance too.
   - into 0.3: sky clipped 92 % → 0, sat 0.06 → 0.25. c2 0.3: sky clipped 42 % → 0, sat 0.08 → 0.29. into 0.045: the bloom veil over the horse is gone (clean backlit silhouette); bloom cap 2 leaves a soft glow on the ridge under the sun (cap 0.25: no glow; 1: barely).
   - Built app (no overrides) reproduces these exactly; orbit 0.045 equals `main` (ground 103.1, sat 0.53).
   - Slope 0 put midday ground at 128 (hazy); 0.55 at 106 (dim); 0.8 made noon darker than dawn.
-- Unverified: real GPU (all captures use software GL); the horse's flank is darker at noon (sun overhead, grazing light), judged acceptable.
+- Distant grass (scratch `grass-check.cjs`, desktop medium; `far4`/`far5` against `fin`, `farbase`, `m04`):
+  - orbit 0.045 (default): same light and colour; hills now show draws, brush and crests instead of smooth dunes. into 0.045 / 0.3 and c2 0.3: no glow on the hills, no veil. wide 0.3: hills textured but still pale at midday (overhead sun, little shading).
+  - 1 px blades (R7): band 10–26 m mean luminance unchanged (119.0 / 133.1), no stipple; mean pixel change 2–2.5 levels.
+  - No shader errors in any capture; still frame 42 calls.
+  - Frame time (4 renders, software GL) against #15: desktop low 2766 ms (+3.9 %), medium 4191 ms (−2.9 %), Pixel 7 low 2344 ms (−8.5 %).
+- Unverified: real GPU (all captures use software GL); the far grass in motion (wind waves, cloud drift, blade crawl) was not watched in real time; the research sources are search summaries only; cloud shadows start at 40 m (none on the near field or the horse); the horse's flank is darker at noon (sun overhead, grazing light), judged acceptable.
 
 ## Dead ends
+
+- Hills: contour benches (`sin(height · 0.6)`) aliased into dotted, saw-toothed crests seen edge-on; removed. The fold divided by 6 was too weak to show draws (p5 −0.37, p95 0.24); /2.5 works. Haze K 0.45 with 150–250 m scale height left the hills grey. Far wind waves at ±28 % looked like flicker; ±8 % reads as wind.
 
 - Refining the whole grid around the head doubled vertices and bake time; a separate head mesh stitched to the body replaced it.
 - Zipping head and body by shortest rung diverged at the throat; merging the two boundary loops by angle works.
@@ -109,7 +116,7 @@ Check how to fake or make grass look realistic in distance too.
 
 ## Next
 
-Rebuild (`node node_modules/vite/bin/vite.js build`; preview on :4180), capture `far5` orbit/into/far/wide at 0.045 and 0.3 and c2@0.3 with scratch `grass-check.cjs`, check the 1 px blades (R7) do not stipple or brighten the far field; time `perf` (desktop low, medium; Pixel 7 low) against 2662 / 4314 / 2562 ms. Then `npm run test:motion`, `npm run test:smoke`, delete `docs/handover/far-grass-research.md` (already folded into `docs/RESOURCES.md` §6 and README), push, open the PR.
+Wait for the PR's checks (Site checks, Build and browser smoke test, All checks passed). When green and the owner says "merge it", merge with a merge commit (`gh api -X PUT repos/mselin/horse/pulls/N/merge -f merge_method=merge -f sha=<head>`), unsubscribe from the PR, and update History here on the next branch.
 
 Candidates after this task, from the roadmap:
 - Grass leftovers: back faces flip the width-rounding term (minor); denser near-camera grass on `low`; a ring of comb clumps from 22 to ~60 m for vertical texture in that band (research R8, about +5 % frame time); a grass fringe on the hill skylines (R9).
@@ -123,4 +130,4 @@ Candidates after this task, from the roadmap:
 
 ## Subagent files
 
-- `docs/handover/far-grass-research.md`: distant-grass research (techniques, sources, recommendations R1–R9). Done and read; to be folded into `docs/RESOURCES.md` §6 and deleted.
+- None open. The distant-grass research (`docs/handover/far-grass-research.md`) was folded into `docs/RESOURCES.md` §6 and the README, then deleted.
