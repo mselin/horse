@@ -219,22 +219,26 @@ browser and the quality in use.
 7. **World** (`src/world/World.js`):
    - physical sky with clouds and sky-based lighting
    - golden-hour sun with shadows following the horse
-   - a dry late-summer prairie: up to 90k grass blades (30k on `low`) in
+   - a dry late-summer prairie: up to 115k grass blades (36k on `low`) in
      clumps, with seed heads and a few flowers; light shines through the
      blades and dims toward their base, and gusts sweep across the field.
-     Over half the blades sit in a dense patch that follows the camera;
-     `low` packs 70 % of its blades into a smaller patch, so the grass
-     round the horse looks about as full as on `medium`. Blades are
-     rounded across their width on both faces
-   - the blades end raggedly at 20–25 m: whole clumps drop out and the
-     rest get wider. Blades thinner than a pixel are drawn one pixel wide
-     with matching coverage (alpha to coverage), so far grass does not
-     flicker
+     The grass follows the camera, not the horse: a dense patch and a wider
+     outer patch both sit just ahead of the camera, so the field is
+     densest in the foreground at any zoom and blades outside the view
+     cost almost nothing. Close up the blades grow in tight bunches,
+     further out in looser groups, and more of the ground between them
+     takes the grass colour, so the cover reads as even rather than as
+     tufts on sand. Blades are rounded across their width on both faces
+   - the blades end raggedly at 24–31 m from the camera: whole clumps drop
+     out and the rest get wider. Blades thinner than a pixel are drawn one
+     pixel wide with matching coverage (alpha to coverage), so far grass
+     does not flicker
    - past the blades the ground carries on as grass: thatch close up, then
      the canopy colour with clump texture filtered to the pixel size,
      canopy lighting that changes with the view angle, wind waves and
-     drifting cloud shadows out to the horizon. Out to about 55 m, small
-     fan-shaped clumps stand on it, so that band has upright texture too
+     drifting cloud shadows out to the horizon. Out to about 55 m from the
+     camera, small fan-shaped clumps stand on it, so that band has upright
+     texture too; seen from high above they give way to the ground
    - grassy hills with darker draws and brush, paler crests and the same
      cloud shadows, and a fringe of grass and rounded bushes standing on
      their skylines; one haze for everything, thinner with height and

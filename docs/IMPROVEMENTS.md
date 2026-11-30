@@ -97,7 +97,7 @@ Each is a small PR. The order inside the tier is the suggested build order
 | **Mane and tail volume**, flyaways and colour along the strand ([look 11](research/look.md#11-mane-and-tail-volume-flyaways-colour-along-the-strand-medium--s--low)) | look | Medium / S / Low | Hair.js:445-448, :687-691 | Mane and tail captures |
 | **Eye**: iris parallax and refraction, wet lid line, pigmented margin ([look 7](research/look.md#7-eye-iris-parallax-and-refraction-wet-lid-line-pigmented-margin-medium--sm--low)) | look | Medium / S–M / Low | `src/horse/Eyes.js:36-62` | `view=eyeclose` from three angles |
 | **Visual regression, step 2** ([devops 11](research/devops.md#11-visual-regression-keep-a-screenshot-of-every-run-first-then-compare)): compare the smoke screenshots against stored baselines with a tolerance | devops | Medium / M / Low–Med | `tests/smoke.mjs` | Deliberately change a colour on a branch: CI must fail |
-| **Chunked grass with frustum culling** and a cheaper far blade ([P5](research/render-perf.md#p5-grass-chunked-outer-tile-with-frustum-culling-and-a-cheaper-far-blade)) | render | Medium / M / Low–Med | `src/world/World.js:382-607` | Triangles and frame time looking away from the horse |
+| **Chunked grass with frustum culling** and a cheaper far blade ([P5](research/render-perf.md#p5-grass-chunked-outer-tile-with-frustum-culling-and-a-cheaper-far-blade)). Partly done in `grass-evenness`: the tiles sit ahead of the camera and each blade outside the view leaves the vertex shader at its first test; chunks would also skip those vertex invocations | render | Medium / M / Low–Med | `src/world/World.js` `buildGrass` | Triangles and frame time looking away from the horse |
 
 ## Tier 3: large or later
 
