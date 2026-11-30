@@ -50,7 +50,7 @@ violations has been worked out and tested, including the project's own smoke tes
   - Node 26 has been Active LTS since 2026-10-28.
   - Source: nodejs/Release `schedule.json`. vite requires `^20.19.0 || >=22.12.0`.
 - `vite.config.js` uses `build.rollupOptions`, which Vite 8 marks `@deprecated Use rolldownOptions instead`
-  (node_modules/vite/dist/node/index.d.ts:926).
+  (node_modules/vite/dist/node/index.d.ts:2827-2831).
 
 **GitHub Actions (`.github/workflows/ci.yml`)**
 
@@ -95,7 +95,7 @@ Lint results:
 Run history:
 
 - 17 successful pushes to `main`, plus 1 failed push: the first one, before Pages existed.
-- 20 successful PR runs and 6 PR runs cancelled by newer pushes.
+- 20 successful PR runs and 6 PR runs cancelled by newer pushes, plus 1 successful `workflow_dispatch` run.
 - 2 Dependabot (github-actions) runs, which opened no PRs.
 
 Caching:
@@ -672,7 +672,7 @@ function cspMeta() {
 
 **How to verify** (scratch)
 
-- On a clean `git archive origin/main`: `npm ci --ignore-scripts` (21 s cold), then `npm run test:motion`,
+- On a clean `git archive origin/main`: `npm ci --ignore-scripts`, then `npm run test:motion`,
   `npm run build` and `node tests/smoke.mjs` all pass. The build is byte-identical to the live site.
 - `npx --no-install html-validate index.html preview.html` exits 0.
 - `npm audit signatures` must be checked in CI. Here the Sigstore TUF CDN is blocked by the session proxy.
@@ -770,8 +770,8 @@ if (over) process.exit(1);
 
 - `gh api repos/mselin/horse/private-vulnerability-reporting` gives `{"enabled":true}`.
 - The Security tab shows "Report a vulnerability".
-- `gh api repos/mselin/horse/community/profile --jq .files.security` is non-null. Field name per the
-  community profile API: check it.
+- `gh api repos/mselin/horse/contents/SECURITY.md --jq .path` prints `SECURITY.md` (the community profile
+  API lists no SECURITY.md field, so it cannot be checked there).
 
 **Source**
 
@@ -960,7 +960,7 @@ jobs:
   - no workflow-level env, defaults or write permissions;
   - only approved actions in the job;
   - `id-token` only in this job.
-- The upstream example also sets top-level `cache-mode: none` (a key GitHub added in September 2026).
+- The upstream example also sets top-level `cache-mode: none` (a key GitHub added in September 2026, per the scorecard-action README, "Workflow Linters").
   actionlint 1.7.12 does not know that key yet, so it is left out here.
 
 **How to verify**
@@ -1169,7 +1169,7 @@ Commands run, with their key output. Scratch paths are relative to the scratch d
 
 **Reproducible build**
 
-- `git archive origin/main` (ebd099e) → `clean/`, then `npm ci --ignore-scripts` (21 packages), then
+- `git archive origin/main` (ebd099e) → `clean/`, then `npm ci --ignore-scripts`, then
   `npm run test:motion` (pass) and `npm run build`.
 - sha256 of the dist files equals `curl` of the live files:
   - index.html `cb193d12…`
@@ -1258,7 +1258,7 @@ Commands run, with their key output. Scratch paths are relative to the scratch d
   - mdn/content 941d092
   - actions/starter-workflows e3c451d
   - ossf/scorecard-action df56f2d
-  - actions/attest and actions/attest-build-provenance 9d57eef
+  - actions/attest badbb42 and actions/attest-build-provenance 9d57eef
   - actions/deploy-pages v5.0.1
   - actions/upload-pages-artifact v5.0.0
   - nodejs/Release 6065a83

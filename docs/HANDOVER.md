@@ -17,8 +17,8 @@ And then research for improvements
 ## Plan
 
 1. Branch `research-improvements` from `main` ebd099e, record task and plan. Check: this file committed on the branch. **Done.**
-2. Research in parallel, one subagent per area, each with its own `docs/handover/<slug>.md`: (a) look (coat, hair, eyes, skin, muscles, skinning), (b) motion (known gaps, quadruped animation methods, secondary motion), (c) rendering and performance (shadows, AO, AA, atmosphere, WebGPU, mobile, bake/startup, bundle), (d) DevOps and security (dependencies, Actions, supply chain, Pages headers, CSP/SRI, regression tests in CI). Check: four files with findings, each tied to file:line in this repo and to sources. **In progress.**
-3. Synthesise into `docs/IMPROVEMENTS.md`: ranked by impact against effort and risk, each item with where it lands in the code, how to verify it, and sources; link it from README and the MOTION-NOTES roadmap. Check: doc written; subagent files folded in and deleted.
+2. Research in parallel, one subagent per area, each with its own `docs/handover/<slug>.md`: (a) look (coat, hair, eyes, skin, muscles, skinning), (b) motion (known gaps, quadruped animation methods, secondary motion), (c) rendering and performance (shadows, AO, AA, atmosphere, WebGPU, mobile, bake/startup, bundle), (d) DevOps and security (dependencies, Actions, supply chain, Pages headers, CSP/SRI, regression tests in CI). Check: four files with findings, each tied to file:line in this repo and to sources. **Done.**
+3. Synthesise into `docs/IMPROVEMENTS.md`: ranked by impact against effort and risk, each item with where it lands in the code, how to verify it, and sources; link it from README and the MOTION-NOTES roadmap. Check: doc written; subagent files folded in and deleted. **In progress.**
 4. Update this file (Next = top candidate), push, PR. Check: PR open, All checks passed green; merge when the owner says "merge it".
 
 ## Established
@@ -102,7 +102,7 @@ And then research for improvements
 
 ## Next
 
-Wait for the four research subagents (launched; files listed below), read each file, then write `docs/IMPROVEMENTS.md` (plan step 3).
+Write `docs/IMPROVEMENTS.md` from the four files below (plan step 3); move the full reports to `docs/research/` as reference, fix MOTION-NOTES:181 (lean ✓ is wrong: Locomotion.js:448 scales by 0.55), link from README and MOTION-NOTES.
 
 Candidates already on the roadmap (to be ranked in `docs/IMPROVEMENTS.md`):
 - Hill skyline fringe for ridges that run toward the camera.
@@ -116,4 +116,4 @@ Candidates already on the roadmap (to be ranked in `docs/IMPROVEMENTS.md`):
 - `docs/handover/research-look.md`: coat, hair, eyes, skin, muscles, skinning. **Done**, read: 14 proposals; top = CoR skinning (elbow notch, stifle crease visible in its gallop captures), sharp-SDF muscle normals; quick wins = coat strands, lay-aware coat specular, lit facial hairs, muzzle skin.
 - `docs/handover/research-motion.md`: known gaps, learned/physics methods, missing behaviours. **Done**, read: keep procedural (MANN/DeepPhase/PFERD/LaFAN1 are NC, not GPL-shippable); 15 proposals, top = gallop pitch with speed (gaits.js:147), lean at atan(v·ω/g) about the ground (Locomotion.js:448 scales by 0.55, so MOTION-NOTES:181's ✓ is wrong — checked), constant gallop aerial time, accel/brake posture, load-gated speed changes.
 - `docs/handover/research-render-perf.md`: shadows, AO, AA, tone mapping, sky, WebGPU; bundle, bake and startup measurements. **Done**, read: cold first frame 11.6/14.5/17.0 s (bake 7–13 s) vs warm 3.6–4.3 s; hair = 49 % of triangles at `low` (colour + shadow); 223 KiB gzip JS. Top = ship a quantised meshopt bake (1.0/2.1 MiB gzip), hair LOD + thin shadow hair, overlap startup (IndexedDB open 2 s idle, compileAsync), adaptive DPR. Keep shadows/MSAA+A2C/Preetham/baked AO; no WebGPU until H2 2027.
-- `docs/handover/research-devops.md`: dependencies, Actions, supply chain, Pages headers/CSP, CI quality, repo hygiene. Running.
+- `docs/handover/research-devops.md`: dependencies, Actions, supply chain, Pages headers/CSP, CI quality, repo hygiene. **Done**, read: 14 proposals; top = footage branch public (166 MB, legal), Pages job runs npm with the deploy token, Dependabot alerts off and npm unwatched, ruleset admin bypass `always`; a `<meta>` CSP tested with 0 violations; target ci.yml linted clean (actionlint, zizmor).
