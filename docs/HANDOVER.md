@@ -113,7 +113,7 @@ Candidates already on the roadmap (to be ranked in `docs/IMPROVEMENTS.md`):
 
 ## Subagent files
 
-- `docs/handover/research-look.md`: coat, hair, eyes, skin, muscles, skinning. Running.
+- `docs/handover/research-look.md`: coat, hair, eyes, skin, muscles, skinning. **Done**, read: 14 proposals; top = CoR skinning (elbow notch, stifle crease visible in its gallop captures), sharp-SDF muscle normals; quick wins = coat strands, lay-aware coat specular, lit facial hairs, muzzle skin.
 - `docs/handover/research-motion.md`: known gaps, learned/physics methods, missing behaviours. Running.
 - `docs/handover/research-render-perf.md`: shadows, AO, AA, tone mapping, sky, WebGPU; bundle, bake and startup measurements. Running.
 - `docs/handover/research-devops.md`: dependencies, Actions, supply chain, Pages headers/CSP, CI quality, repo hygiene. Running.
