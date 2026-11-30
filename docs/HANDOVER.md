@@ -10,18 +10,16 @@ and "Known gaps" at the end of `docs/MOTION-NOTES.md`.
 
 continue
 
-Also research how the grass / praerie could look more realistic and then implement changes.
-
-(Taken as: research how real-time renderers make grass and prairie look real, then apply the fitting techniques to the scene's grass, ground and distant hills in `src/world/World.js`, keeping phones and `low` quality fast.)
+(Taken as: the first candidate left by the grass task, midday wash-out, together with the related one, into-sun views and the chase shot washed out by bloom. Both come from the same exposure, tone-mapping and bloom chain. Goal: every time of day and view keeps its colour and contrast, and the default low-sun look stays as it is.)
 
 ## Plan
 
-1. Branch `grass` from `main` 8518724, record task and plan. Check: this file committed on the branch. **Done.**
-2. Research: real-time grass techniques and what a dry late-summer prairie looks like. Check: findings with sources in `docs/handover/grass-research.md`, folded into Established. **Done.**
-3. Baseline: screenshots of the current grass (desktop and Pixel; orbit and cinematic shots) and frame time. Check: images in the scratchpad, numbers here. **Done** (see Verification).
-4. Implement in `src/world/World.js`: blades, clumps and species mix; colour; lighting; wind; ground and hills matched to the grass in the distance. Check: build passes, before/after screenshots look more real, frame time on `low` within about 10 % of the baseline. **Done.**
-5. Verify: `npm run test:motion`, `npm run test:smoke`, html-validate if markup changes. Check: all pass. **Done** (no markup change).
-6. Docs (README World item and perf note; this file; research folded into README, `docs/RESOURCES.md` §6 and Established, then deleted), push, PR. Check: PR open, All checks passed green; merge when the owner says "merge it". **PR [mselin/horse#15](https://github.com/mselin/horse/pull/15) open, waiting for checks.**
+1. Branch `exposure` from `main` 1235f78, record task and plan. Check: this file committed on the branch. **Done.**
+2. Baseline: captures at several times of day (0.045 default, 0.15, 0.3, 0.5, 0.85) for orbit, behind, into the sun and the chase shot (c2), with mean luminance and the share of clipped pixels per image. Check: numbers here.
+3. Diagnose: which part washes out (sky, ground, horse; bloom or tone curve), by turning bloom off and reading the light levels per time of day. Check: cause written in Established.
+4. Fix in `src/main.js` / `src/world/World.js`. Check: midday and into-sun images keep colour and contrast (mean luminance and clipped share near the default's), and the default time of day looks the same as before.
+5. Verify: `npm run test:motion`, `npm run test:smoke`, frame time unchanged. Check: all pass.
+6. Docs (README if behaviour changes, this file), push, PR. Check: PR open, All checks passed green; merge when the owner says "merge it".
 
 ## Established
 
@@ -58,23 +56,17 @@ Also research how the grass / praerie could look more realistic and then impleme
   - #12 Gait dropdown follows the gait; smoke test checks it
   - #13 canter head swing re-measured: already matches the footage (docs only)
   - #14 touch controls, browser and device checks, auto low quality on phones
+  - #15 prairie grass: clumped curved blades, light through the grass, ground, hills and haze to match
 
 ## Changes
 
-- `horse`, branch `grass` (from `main` 8518724), PR [mselin/horse#15](https://github.com/mselin/horse/pull/15): grass, ground, hills and haze in `src/world/World.js` (a6d3f76); README World items; `docs/RESOURCES.md` §6 Grass and prairie (sources from the research).
-- Merged before this task: #14 `mobile-controls` (merge commit 8518724).
+- `horse`, branch `exposure` (from `main` 1235f78): nothing yet beyond this file.
+- Merged before this task: #15 `grass` (merge commit 1235f78), see History.
 
 ## Verification
 
-- `main` at 8518724 (#14): all checks and Publish succeeded; the live site serves the new markup.
-- Baseline (scratch `grass-check.cjs`, `?nodemo&capture`, one frame a view, software GL; baseline build served from `dist-before` on :4181): views orbit, into (looking into the sun), behind, wide, far, cinematic c0/c2/c4. Looks: sparse thin blades on bare sandy ground (stubble, not prairie), dark brown blade bases read as burnt, a visible edge where the blades end at 26 m, pale sand-white hills (dunes), blades black against the sun with no glow.
-- Baseline frame time (4 renders, readPixels sync; software GL, relative only): desktop 1280×720 `low` 2635 ms (no grass 2283), `medium` 4150 ms (no grass 3423); Pixel 7 `low` 2434 ms. Grass costs about 13 % on `low`, 18 % on `medium`.
-- After (captures a5–a7, desktop `medium`, scratch `grass/sheet-a7.jpg`): golden clumps with seed heads, thatch ground, tawny hills (were grey #7B7E7B), no edge at 26 m, seed heads glow white against the sun; no page errors. Into-sun and chase shots are still washed out by bloom (pre-existing).
-- Frame time after (a7, same method): desktop `low` 2662 ms (+1 %; no grass 2268), `medium` 4314 ms (+4 %), Pixel 7 `low` 2562 ms (+5 %). Inside the 10 % budget.
-- Pixel 7 `low` orbit and shot 0: sparser near the camera (30k blades), thatch ground reads as grass; no errors.
-- Midday (`setTimeOfDay(0.3)`): washed out to pale grey, but the baseline is the same (#95998A ground before, #A8AA96 after): exposure is tuned for the low sun. Not this task; listed as a candidate.
-- `npm run test:motion` passed, `npm run build` ok, `npm run test:smoke` passed (no WebGL 2 message, computer canter, phone low quality + controls).
-- Unverified: real GPUs and phones (software GL only); moving grass watched only as single frames.
+- `main` at 1235f78 (#15): all checks and Publish succeeded.
+- From #15 (grass): frame time on software GL, desktop `low` 2662 ms, `medium` 4314 ms, Pixel 7 `low` 2562 ms (4 renders, relative only). Midday (`setTimeOfDay(0.3)`) washes out to pale grey, before and after #15 (ground #95998A before, #A8AA96 after).
 
 ## Dead ends
 
@@ -94,15 +86,13 @@ Also research how the grass / praerie could look more realistic and then impleme
 
 ## Next
 
-Wait for the PR's checks; merge (merge commit) when the owner says "merge it", then unsubscribe from the PR.
+Baseline captures (plan step 2): build `main` into the scratchpad's `dist-before` (served on :4181), run the scratch `grass-check.cjs` with views `orbit@T behind@T into@T c2@T` for T in 0.045 0.15 0.3 0.5 0.85, and measure each image's mean luminance and clipped share.
 
 Candidates after this task, from the roadmap:
-- Midday exposure: at time of day 0.3 the ground, grass and hills wash out to pale grey (before and after this task); the exposure / grade is tuned for the low sun.
 - Grass leftovers from the research: back faces flip the width-rounding term (minor); a minimum pixel width for far blades; denser near-camera grass on `low`.
 - Gallop trunk pitch: the footage's withers window rises about twice as much as ours (10.7% against 5.2%); needs a cleaner side-on gallop. Check a differential measure (withers minus croup) first.
 - Quantise speed changes to the stride cycle.
 - Pastern approaching horizontal at the gallop.
-- The chase shot (cinematic shot 2) and into-sun views are washed out by bloom from the low sun, on desktop too.
 - Turn on the forehand (pivot about the forefeet) when turning on the spot.
 - Chewing, lip movement, skin twitches at rest, muscle bulging under load.
 - Dual-quaternion skinning or corrective shapes for volume loss at stifle and elbow.
@@ -110,4 +100,4 @@ Candidates after this task, from the roadmap:
 
 ## Subagent files
 
-- None open. `docs/handover/grass-research.md` (grass research) was folded into `docs/RESOURCES.md` §6, README and Established, and deleted.
+- None.
