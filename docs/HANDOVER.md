@@ -15,7 +15,7 @@ Continue
 ## Plan
 
 1. Branch `far-grass` from `exposure` 3323221, record task and plan. Check: this file committed on the branch. **Done.**
-2. R8 comb clumps 22–60 m in `src/world/World.js` (instanced combs, same tile wrap, ragged inner edge and gusts as the blades, canopy colours). Check: wide/far/orbit captures at 0.045 and 0.3 show grass tufts in the 22–60 m band with no visible ring at either end and no shimmer between frames. **To do.**
+2. R8 comb clumps 22–60 m in `src/world/World.js` (`buildFarGrass`). Check: wide/far/orbit captures at 0.045 and 0.3 show grass tufts in the 22–60 m band with no visible ring at either end and no shimmer between frames. **Done** (captures `comb4-*`; frame-to-frame change in the 35–60 m band 1.75 levels against 1.20 without the clumps, 22–35 m 4.6 against 4.4: wind, not shimmer).
 3. R9 skyline fringe on the hills (strip on the skyline seen from the focus, ragged top, hill colour, backlight glow). Check: into-sun and wide captures show a fuzzy grass edge on the crests, no floating strips or seams. **To do.**
 4. Verify: captures against `far5-*`, frame time on desktop low/medium and Pixel 7 low within about 10 % of `main` (2662 / 4314 / 2562 ms), `npm run test:motion`, `npm run test:smoke`. Check: numbers here, tests pass. **To do.**
 5. Docs (README World bullets, `docs/RESOURCES.md` §6: R8/R9 out of the options list, this file), push, PR with base `main` noting it is stacked on #16. Check: PR open, All checks passed green; merge when the owner says "merge it". **To do.**
@@ -64,6 +64,8 @@ Continue
 
 ## Changes
 
+- `horse`, branch `far-grass` (from `exposure` 3323221; uncommitted parts go in the next push):
+  - `src/world/World.js` `buildFarGrass()`: 15 % of the blade count as instanced fan-shaped combs (narrow base, 5 splayed spikes of uneven height, one in four with a seed stalk), mod-wrapped in a 58 m half-size tile around the focus. Drawn from the blades' ragged edge (`er`, same noise) to a ragged outer edge (`eo` about 45–56 m), thinned in sparse patches (`dens`). Toward the outer edge they shrink and take the ground's canopy colour, so they leave no ring. Lit with `CANOPY_LIGHT` and an up normal (`gFar` as the ground, `gCover` 1, cloud shadows past 40 m), so they match the ground and show only as texture; the blades' gust wind.
 - `horse`, branch `exposure` (from `main` 1235f78):
   - `src/world/World.js`: `addSkyGain` patches both Sky materials (`texColor * skyGain`); `setTimeOfDay` sets `skyGain = SKY_E0 / sunE` (sunE as in Sky.js, so sky radiance now grows about as sunE^0.5), `world.light = sqrt(sunE / SKY_E0)` (1 at t 0.045), scales fog, haze and the env ground by `light`, and sets the incident-light meter `world.meter = light^-0.4` (`METER_SLOPE`).
   - `src/world/World.js`, distant grass (uncommitted until the next push):
@@ -94,6 +96,7 @@ Continue
 
 ## Dead ends
 
+- Far combs: lit with `GRASS_LIGHT` they came out darker than the ground (no bowl term, sun attenuated low in the clump), so their outer end showed as a dark ring; `CANOPY_LIGHT` with an up normal matches. A wide flat comb body (notches at 22–42 % of the height, base as wide as the comb) read as crowns on plinths, and its straight dark bottom edge against the lighter ground in front showed as flat slabs; a fan (narrow base) with a ground-coloured base fixed both.
 - Hills: contour benches (`sin(height · 0.6)`) aliased into dotted, saw-toothed crests seen edge-on; removed. The fold divided by 6 was too weak to show draws (p5 −0.37, p95 0.24); /2.5 works. Haze K 0.45 with 150–250 m scale height left the hills grey. Far wind waves at ±28 % looked like flicker; ±8 % reads as wind.
 
 - Refining the whole grid around the head doubled vertices and bake time; a separate head mesh stitched to the body replaced it.
@@ -112,10 +115,10 @@ Continue
 
 ## Next
 
-Implement R8 in `src/world/World.js`: a `buildFarGrass()` instanced comb mesh (5 spikes on one base, about 1 m wide, 0.5–1 m tall, facing the camera about Y), mod-wrapped in a 64 m half-size tile around the focus, drawn only between the blades' ragged edge `er` and a ragged 60 m outer edge, with the blades' gust wind and the ground canopy colours. PR #16 (`exposure`) is green and waits for "merge it".
+Implement R9 in `src/world/World.js`: hill fins (Lengyel 2001). For each unique edge of the hill `RingGeometry` (skip edges under about 1 m high), a vertical quad sunk 0.5 m and 2–3 m tall, child of `this.hills`, with both adjacent face normals as attributes; the vertex shader shows it only on near-silhouettes (one face toward the camera, one away) and collapses the rest. Fragment: ragged top from world-xz noise with `fwidth` AA and alpha to coverage, hill colour (factor the hill colour code into a shared GLSL function), `CANOPY_LIGHT` with `gFar` 1, `gCover` 1, `HAZE_FRAGMENT` with `HAZE_EDGE`. PR #16 (`exposure`) is green and waits for "merge it".
 
 Candidates after this task, from the roadmap:
-- Grass leftovers: back faces flip the width-rounding term (minor); denser near-camera grass on `low`; a ring of comb clumps from 22 to ~60 m for vertical texture in that band (research R8, about +5 % frame time); a grass fringe on the hill skylines (R9).
+- Grass leftovers: back faces flip the width-rounding term (minor); denser near-camera grass on `low`.
 - Gallop trunk pitch: the footage's withers window rises about twice as much as ours (10.7% against 5.2%); needs a cleaner side-on gallop. Check a differential measure (withers minus croup) first.
 - Quantise speed changes to the stride cycle.
 - Pastern approaching horizontal at the gallop.

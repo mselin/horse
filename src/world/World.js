@@ -211,6 +211,7 @@ export class World {
 
     this.buildGround();
     this.buildGrass();
+    this.buildFarGrass();
     this.buildHills();
     this.buildDust();
     this.setTimeOfDay(0.045);
@@ -572,6 +573,136 @@ export class World {
     this.grass.receiveShadow = true;
     this.grass.castShadow = false;
     this.scene.add(this.grass);
+  }
+
+  // Past the blades: grass clumps as camera-facing "combs" (a low body with five
+  // spikes), from where the blades drop out to a ragged edge at about 43-56 m. Seen
+  // at a grazing angle, they give that band the upright, broken texture of grass,
+  // which the flat ground cannot. They share the blades' tile wrap, ragged edge,
+  // patches, wind and light, and take the colours of the ground's canopy, so they
+  // melt into it where they end.
+  buildFarGrass() {
+    const COUNT = Math.round(this.opts.grass * 0.15);
+    const RC = 58; // tile half-size around the focus
+    // a fan: narrow at the base, splayed at the tips, so no clump shows a long flat bottom edge.
+    // x across, y = height share; z: -1 base corner, -2 notch, 0..4 spike tip
+    const vtx = [-0.18, 0, -1, 0.18, 0, -1];
+    for (const x of [-0.32, -0.11, 0.11, 0.32]) vtx.push(x, 0.3, -2);
+    for (let k = 0; k < 5; k++) vtx.push(-0.4 + 0.2 * k, 1, k);
+    // the body as a fan from the left base corner, then one triangle per spike
+    const idx = [0, 1, 5, 0, 5, 4, 0, 4, 3, 0, 3, 2, 0, 2, 6, 2, 3, 7, 3, 4, 8, 4, 5, 9, 5, 1, 10];
+    // aC: x, z, random, height scale
+    const off = new Float32Array(COUNT * 4);
+    const r = mulberry(23);
+    for (let i = 0; i < COUNT; i++) {
+      off[i * 4] = (r() * 2 - 1) * RC;
+      off[i * 4 + 1] = (r() * 2 - 1) * RC;
+      off[i * 4 + 2] = r();
+      off[i * 4 + 3] = 0.6 + r() * 0.7;
+    }
+    const geo = new THREE.InstancedBufferGeometry();
+    geo.setIndex(idx);
+    geo.setAttribute('position', new THREE.Float32BufferAttribute(vtx, 3));
+    geo.setAttribute('normal', new THREE.Float32BufferAttribute(new Float32Array(vtx.length), 3));
+    geo.setAttribute('aC', new THREE.InstancedBufferAttribute(off, 4));
+    geo.instanceCount = COUNT;
+    geo.boundingSphere = new THREE.Sphere(new THREE.Vector3(), 1e5);
+    const mat = new THREE.MeshLambertMaterial({ color: '#ffffff' });
+    mat.onBeforeCompile = (sh) => {
+      Object.assign(sh.uniforms, this.grassUniforms, this.hazeUniforms, { uRC: { value: RC } });
+      sh.vertexShader = sh.vertexShader
+        .replace(
+          '#include <common>',
+          `#include <common>
+          attribute vec4 aC;
+          uniform float uTime, uR, uRC, uSunSin;
+          uniform vec3 uCenter;
+          uniform vec2 uWind;
+          varying float vFar, vCloud;
+          varying vec3 vCC, vWPos;
+          ${HAZE_PARS}
+          ${GROUND_FN}
+          ${CLOUD_FN}`
+        )
+        .replace(
+          '#include <beginnormal_vertex>',
+          `vec2 wpos = uCenter.xz + mod(aC.xy - uCenter.xz + uRC, 2.0 * uRC) - uRC;
+          float dc = length(wpos - uCenter.xz);
+          float dcam = length(wpos - cameraPosition.xz);
+          float rnd = aC.z;
+          // the blades' ragged edge (as in their shader): the clumps take over as the blades drop out
+          float er = uR * (0.97 - 0.28 * wNoise(wpos * 0.09));
+          float inner = smoothstep(er - 0.3 * uR, er, dc);
+          // and end raggedly themselves, where the ground's clump texture carries on
+          float eo = uRC * (0.96 - 0.22 * wNoise(wpos * 0.05 + 3.7));
+          float outer = 1.0 - smoothstep(eo - 12.0, eo, dc);
+          float patchN = wFbm3(wpos * 0.08);
+          float dens = smoothstep(0.15, 0.5, patchN);
+          // fewer clumps in the thin patches; one that is not drawn collapses off screen
+          if (fract(rnd * 61.7) > inner * outer * (0.2 + 0.8 * dens)) { gl_Position = vec4(0.0, 0.0, -2.0, 1.0); return; }
+          float h = 0.45 * aC.w * (0.5 + 0.5 * dens) * (0.75 + 0.5 * wNoise(wpos * 0.35)) * mix(0.3, 1.0, outer);
+          float W = h * (1.0 + 0.8 * fract(rnd * 13.3));
+          float x = position.x, t = position.y;
+          // notches between the spikes: uneven, so the clump has no flat body edge
+          if (position.z < -1.5) t = 0.06 + 0.22 * wHash(vec2(rnd * 13.0, x * 7.0));
+          else if (position.z > -0.5) {
+            // spikes: uneven, the outer ones shorter and splayed; one clump in four has a seed stalk
+            float sh = wHash(vec2(rnd * 17.0, position.z));
+            t = (0.45 + 0.55 * sh * sh) * (1.0 - 0.7 * abs(x));
+            if (fract(rnd * 3.7) < 0.25 && abs(position.z - floor(fract(rnd * 5.3) * 5.0)) < 0.5) t = 1.35;
+            x = x * (1.5 + 0.6 * fract(rnd * 11.1)) + (wHash(vec2(position.z, rnd * 29.0)) - 0.5) * 0.25;
+          }
+          // the blades' wind
+          float gust = smoothstep(0.3, 0.85, wNoise(wpos * 0.07 - uWind * uTime * 0.45));
+          float flut = sin(uTime * (2.2 + rnd * 1.6) + rnd * 6.2832 + dot(wpos, uWind) * 0.9);
+          vec2 bend = uWind * (0.1 + 0.4 * gust + 0.07 * flut);
+          vec2 toCam = normalize(cameraPosition.xz - wpos);
+          vec2 across = vec2(toCam.y, -toCam.x);
+          vec3 gp = vec3(wpos.x, 0.0, wpos.y);
+          gp.xz += across * x * W + bend * h * t * t;
+          // the base sits just under the ground, so no seam shows where they meet
+          gp.y = t > 0.01 ? h * t * (1.0 - 0.45 * dot(bend, bend) * t * t) : -0.04;
+          // lit as the ground's canopy (normal up, CANOPY_LIGHT), so the clumps match the ground
+          // they stand on and show only as texture: darker deep in the clump, paler at the tips
+          vec3 objectNormal = vec3(0.0, 1.0, 0.0);
+          // the ground's canopy colour here; darker low in the clump, paler tips, one clump in eight bronze
+          float big = wFbm(wpos * 0.012 + 7.0);
+          vec3 canopy = mix(vec3(0.4, 0.3, 0.13), vec3(0.56, 0.43, 0.2), smoothstep(0.3, 0.7, big)) * mix(0.72, 1.0, dens);
+          canopy = mix(canopy, vec3(0.19, 0.22, 0.07), smoothstep(0.55, 0.8, patchN) * 0.5);
+          float cr = fract(rnd * 5.17);
+          vec3 tip = mix(canopy * 1.2, mix(vec3(0.6, 0.45, 0.2), vec3(0.74, 0.6, 0.34), cr), 0.3);
+          tip = mix(tip, vec3(0.36, 0.15, 0.07), 0.35 * step(0.88, fract(cr * 7.31)));
+          // the base takes the colour of the canopy around it; darker inside the clump, paler tips
+          float shade = t < 0.3 ? mix(0.95, 0.76, t / 0.3) : mix(0.76, 1.0, min((t - 0.3) / 0.3, 1.0));
+          vec3 col = mix(canopy * shade, tip, smoothstep(0.55, 1.0, t))
+              * (0.9 + 0.2 * fract(rnd * 3.3)) * (1.0 + 0.18 * gust * t);
+          // toward the outer edge the clumps shrink and take the ground's colour, so they leave no ring
+          vCC = mix(canopy, col, outer);
+          vWPos = gp;
+          vFar = smoothstep(6.0, 38.0, dcam);
+          // under the cloud shadows, as on the far ground
+          vCloud = dcam > 40.0 ? mix(1.0, wCloud(gp), smoothstep(40.0, 120.0, dcam)) : 1.0;`
+        )
+        .replace('#include <begin_vertex>', 'vec3 transformed = gp;');
+      sh.fragmentShader = sh.fragmentShader
+        .replace(
+          '#include <common>',
+          `#include <common>
+          varying float vFar, vCloud;
+          varying vec3 vCC, vWPos;
+          ${HAZE_PARS}
+          ${GROUND_FN}`
+        )
+        .replace('#include <lights_lambert_pars_fragment>', CANOPY_LIGHT)
+        .replace('#include <fog_fragment>', HAZE_FRAGMENT)
+        .replace(
+          '#include <color_fragment>',
+          '#include <color_fragment>\ndiffuseColor.rgb = vCC;\ngCover = 1.0;\ngFar = vFar;\ngCloud = vCloud;'
+        );
+    };
+    this.farGrass = new THREE.Mesh(geo, mat);
+    this.farGrass.frustumCulled = false;
+    this.scene.add(this.farGrass);
   }
 
   // Hills around the plain, following the camera focus. They are lit and
