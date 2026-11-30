@@ -64,7 +64,7 @@ Continue
 
 ## Changes
 
-- `horse`, branch `far-grass` (from `exposure` 3323221; uncommitted parts go in the next push):
+- `horse`, branch `far-grass` (from `exposure` 3323221), PR #17:
   - `src/world/World.js` `buildHillFins()` (child of `this.hills`): about 5100 fins, one per convex hill edge off the plain, each a quad with both face normals and the edge midpoint as attributes. The vertex shader unfolds a fin only where one face turns toward the camera and the other away (±2°, all four corners decide alike, so no torn triangles), turns it across the view and sinks it 0.4 m. Fragment: ragged top 0.5–1.8 m (finest octave faded by `fwidth`) plus rounded brush crowns up to 2.8 m over the hills' brush, alpha to coverage; colour from the shared `HILL_COLOR` (`hillColor()`, factored out of `buildHills`), lit as the slope (`CANOPY_LIGHT`, unflipped vertex normal) with `gGlow` (new, default 1) raising the backlit glow up the fringe.
   - `src/world/World.js` `buildFarGrass()`: 15 % of the blade count as instanced fan-shaped combs (narrow base, 5 splayed spikes of uneven height, one in four with a seed stalk), mod-wrapped in a 58 m half-size tile around the focus. Drawn from the blades' ragged edge (`er`, same noise) to a ragged outer edge (`eo` about 45–56 m), thinned in sparse patches (`dens`). Toward the outer edge they shrink and take the ground's canopy colour, so they leave no ring. Lit with `CANOPY_LIGHT` and an up normal (`gFar` as the ground, `gCover` 1, cloud shadows past 40 m), so they match the ground and show only as texture; the blades' gust wind.
 - `horse`, branch `exposure` (from `main` 1235f78):
@@ -118,7 +118,7 @@ Continue
 
 ## Next
 
-Open the PR for `far-grass` (base `main`, stacked on #16 `exposure`; its diff shrinks once #16 merges), subscribe, wait for green, merge only when the owner says "merge it". PR #16 is green and also waits for "merge it"; merge #16 first.
+PR #17 (`far-grass`, base `main`, stacked on #16 `exposure`; its diff shrinks once #16 merges) is open: wait for green, merge only when the owner says "merge it". PR #16 is green and also waits for "merge it"; merge #16 first.
 
 Candidates after this task, from the roadmap:
 - Grass leftovers: back faces flip the width-rounding term (minor); denser near-camera grass on `low`.
