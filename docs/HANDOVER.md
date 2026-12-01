@@ -10,15 +10,15 @@ and "Known gaps" at the end of `docs/MOTION-NOTES.md`.
 
 implement the grass fade
 
-(The method from `docs/research/grass-popping.md` (#22, merged as 0ee4ea8), in the real shader. #21 `ci-hardening` is open and green on 5a6b37f, waiting for the owner's "merge it".)
+(Done: mselin/horse#23, merged as f53445b. This copy is on #21 `ci-hardening`, with `main` merged in after #23; #21 was picked earlier from suggested first PR 1 in `docs/IMPROVEMENTS.md` and waits for the owner's "merge it". Owner-only settings O1–O6 are reported, never changed from here.)
 
 ## Plan
 
-1. Branch `grass-fade` from `main` 0ee4ea8. Blades: a per-blade fade distance for each test, height × s; combs: the same, height × sqrt(s); `uFade` 3 m. Check: `npm run build` passes and the page renders. **Done** (449ce0c).
-2. `tools/grass-pop-check.mjs`: the default mode is the shipped fade, the old one stays as `hard`. Check: 0 pops at 60 and 30 fps, cover within 1 % of `hard`. **Done** (ca62c51): 0 pops, cover +0.06–0.45 %.
-3. Real renders: a gallop chase (wind frozen, horse hidden), frame differences, `main` vs branch; look in motion, including the hills' foot. Check: no single-frame blade appearances on the branch. Frame differences **done**: popped px/s −95 % (gallop) and −99.5 % (trot); what is left is tips rising from behind nearer blades. Look: **done** for still frames (the same density; no grass reaches the hills); the side-by-side gallop video was sent to the owner and judged here only by its frames.
-4. Cost: perf overlay at low and medium, `main` vs branch. Check: frame time within noise or the cost stated. **Done**: grass alone +2 % (medium) / +7 % (low) in software WebGL, whole frame within noise.
-5. `npm run test:motion`, `npm run build`, `npm run test:smoke`; docs (README grass, IMPROVEMENTS row done, research note, RESOURCES sources to §6, this file); PR. Check: All checks passed green; merge only when the owner says "merge it". Motion check, build and smoke test pass; docs done. PR mselin/horse#23 open.
+1. Grass popping: measure, research, write `docs/research/grass-popping.md` and `tools/grass-pop-check.mjs`. Check: green, merged on "merge it". **Done** (#22, merge 0ee4ea8).
+2. Grass fade: per-blade fade distance for each test, height × s (combs × sqrt(s)), `uFade` 3 m; the tool's default mode is the shipped fade, the old one `hard`; real renders, look and cost. Check: 0 pops in the model, fewer single-frame appearances in real renders, the same look, cost stated; green, merged on "merge it". **Done** (#23, merge f53445b).
+3. CI hardening, `ci.yml`: build job uploads the smoke-tested `dist/` (main only); `pages` becomes deploy-only (no checkout, no npm; one retry); cancel in progress only on PRs; `npm ci --ignore-scripts`; `npm audit signatures`; html-validate from the lockfile; `node-version-file: .nvmrc`. Check: actionlint/zizmor clean. **Done** (actionlint 1.7.12, zizmor 1.33.1 `--offline --persona auditor`: no findings).
+4. `.nvmrc` (24), `engines`, html-validate exact devDependency, `tools/size-check.mjs` + `test:size`; `dependabot.yml` npm with cooldown (three in its own PR); `SECURITY.md`. Check: clean-copy `npm ci --ignore-scripts`, motion, build, size, html-validate, smoke pass; size check fails with a low budget. **Done** (size js 226.7 of 240 kB after the fade, css 1.8 of 4 kB). `npm audit signatures` and Node 24 only run in CI.
+5. Docs (README CI table, IMPROVEMENTS status, this file), PR #21. Check: All checks passed after the merge of `main` f53445b; merge when the owner says "merge it"; then the first `main` run publishes through the deploy-only job. **Waiting for checks.**
 
 ## Established
 
@@ -67,20 +67,21 @@ implement the grass fade
   - #16 exposure follows the light (sky gain, incident-light meter, capped bloom); distant grass (ragged field edge, 1 px blades, canopy ground, cloud shadows, hills with draws and brush, one haze)
   - #17 far grass: comb clumps out to about 55 m, grass and bush fringe on the hill skylines (merge e9dde0c)
   - #18 grass back faces rounded outward; fuller near grass on `low` (merge ebd099e)
+  - #19 improvement research (`docs/IMPROVEMENTS.md`, `docs/research/`); #20 grass keyed to the camera (ccf667a); #22 grass-popping research (0ee4ea8); #23 grass grows in and sinks instead of popping (f53445b)
 
 ## Changes
 
-- `horse`, branch `grass-fade` (from `main` 0ee4ea8): `src/world/World.js` (`FADE_FN`, `uFade`, blade and comb fades; 449ce0c); `tools/grass-pop-check.mjs` (default mode = the shipped fade, `hard` = the old tests, `--band`; ca62c51); README World section (one bullet); `docs/RESOURCES.md` (popping sources moved from §8 to §6); `docs/IMPROVEMENTS.md` (row marked done); `docs/research/grass-popping.md` ("Implemented" note, "Implementation results"); this file.
-- Open: #21 `ci-hardening` (head 5a6b37f, green), waiting for "merge it". After it merges, watch the first `main` run's deploy-only `pages` job. Its HANDOVER.md differs from this one, so whichever merges second needs `main` merged in and this file resolved.
+- `horse`, branch `ci-hardening` (#21, from `main` ccf667a, `main` f53445b merged in): `.github/workflows/ci.yml` (tested `dist/` uploaded by the build job on main; deploy-only `pages` job with one retry; PR-only cancelling; `npm ci --ignore-scripts`; `npm audit signatures`; html-validate from the lockfile; `.nvmrc`), `.nvmrc` 24, `package.json` (`engines >=22.12`, `test:size`, html-validate 11.21.1 exact; the lockfile's stale root licence MIT → GPL-3.0-or-later), `tools/size-check.mjs`, `.github/dependabot.yml` (npm, cooldowns, three separate), `SECURITY.md`, README "Checks and publishing", IMPROVEMENTS row.
+- Merged: #22 `grass-popping` (0ee4ea8): `tools/grass-pop-check.mjs`, `docs/research/grass-popping.md`, IMPROVEMENTS rows. #23 `grass-fade` (f53445b): `src/world/World.js` (`FADE_FN`, `uFade`, blade and comb fades); `tools/grass-pop-check.mjs` (default mode = the shipped fade, `hard` = the old tests, `--band`); README World bullet; RESOURCES (popping sources in §6); IMPROVEMENTS row done; the research report's "Implementation results".
 - Shared GLSL in `src/world/World.js`: `FADE_FN`, `GROUND_FN`, `GRASS_LIGHT`, `CANOPY_LIGHT`, `HAZE_PARS`/`HAZE_FRAGMENT`, `CLOUD_FN`, `HILL_COLOR`; `applyExposure()` in `src/main.js` must follow `world.setTimeOfDay`.
 
 ## Verification
 
-- Model: `node tools/grass-pop-check.mjs` and `… hard`, each at `--fps 60` and `30`: 0 pops with the fade at both rates (before: 2,400–17,400 blade pops/s and 220–1,560 comb pops/s), cover +0.06 to +0.45 %, blades drawn +23–29 %. Table in the research report.
-- Real renders (scratch `fade/pop.cjs`: an ID buffer, each frame drawn with the grass culled for this and for the previous camera position, medium 1280×720, 30 fps, wind frozen, horse hidden): popped px/s 495,043 → 22,592 at a gallop chase, 140,748 → 711 at a trot chase; grass px a frame unchanged (−0.1 %). Popmaps: whole blades on `main`, specks (tips rising behind nearer blades) on the branch.
-- Cost (scratch `fade/gperf.cjs`: grass and ground only, 10 renders a run, 2 alternating runs; `grass-even.cjs perf`/`perf0` for the whole frame): grass +2 % on medium (orbit 1,009 → 1,027 ms; chase too noisy to separate), +7 % on low (orbit 517 → 553, chase 486 → 518); whole frame on medium 3,505/3,509 → 3,495/3,531 ms, on low too noisy (2,083–2,248 ms).
-- Look (scratch `fade/look/`, `fade/vid.cjs`): four still views on desktop medium look the same (mean difference 3.4–4.3 of 255, lower-half brightness equal within 0.1); a side-by-side 3 s gallop video (sent to the owner) shows the same density in its frames; it was not judged in motion here. Grass ends ≤ 58 m from the camera and the hills begin 180 m from the horse, so no slopes are involved.
-- Not verified: GPU and phone frame time; the gallop video watched in motion (the owner has it).
+- CI hardening: actionlint 1.7.12 and zizmor 1.33.1 (`--offline --persona auditor`) clean; a clean `git archive` copy on Node 22 passes `npm ci --ignore-scripts`, motion, build, size (js 226.1 of 240 kB, css 1.8 of 4 kB), html-validate and smoke; the size check fails with a low budget. #21's own run was green at 5a6b37f. Not verified: the deploy-only `pages` job, which runs only on `main`.
+- Grass fade, model: `node tools/grass-pop-check.mjs` and `… hard`, each at `--fps 60` and `30`: 0 pops with the fade at both rates (before: 2,400–17,400 blade pops/s and 220–1,560 comb pops/s), cover +0.06 to +0.45 %, blades drawn +23–29 %. Table in the research report.
+- Grass fade, real renders (scratch `fade/pop.cjs`: an ID buffer, each frame drawn with the grass culled for this and for the previous camera position, medium 1280×720, 30 fps, wind frozen, horse hidden): popped px/s 495,043 → 22,592 at a gallop chase, 140,748 → 711 at a trot chase; grass px a frame unchanged (−0.1 %). What is left: tips rising behind nearer blades.
+- Grass fade, cost (scratch `fade/gperf.cjs`, software WebGL): grass alone +2 % on medium, +7 % on low; whole frame on medium within noise. Look (scratch `fade/look/`, `fade/vid.cjs`): four still views the same (mean difference 3.4–4.3 of 255); grass ends ≤ 58 m from the camera, hills begin 180 m from the horse.
+- Not verified: GPU and phone frame time for the fade; the side-by-side gallop video watched in motion (the owner has it).
 
 ## Dead ends
 
@@ -109,7 +110,7 @@ implement the grass fade
 
 ## Next
 
-Wait for the checks on mselin/horse#23 (`grass-fade`, subscribed); merge only when the owner says "merge it". #21 `ci-hardening` likewise; whichever merges second merges `main` in and resolves this file. Candidate next tasks: GPU and phone frame time for the fade (perf overlay on real hardware); the remaining rows in `docs/IMPROVEMENTS.md`.
+Wait for #21's checks on the merge of `main` f53445b; merge (merge commit) only when the owner says "merge it", then watch the first `main` run's deploy-only `pages` job. Candidate next tasks: GPU and phone frame time for the grass fade (perf overlay on real hardware); the next suggested first PRs in `docs/IMPROVEMENTS.md`.
 
 ## Subagent files
 

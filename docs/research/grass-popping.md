@@ -6,7 +6,7 @@ references are as of that commit. The numbers come from
 repository and can be rerun. The ranked list across all areas is
 [`docs/IMPROVEMENTS.md`](../IMPROVEMENTS.md).
 
-**Implemented** in branch `grass-fade` (`FADE_FN` in `src/world/World.js`), as
+**Implemented** in #23 (`FADE_FN` in `src/world/World.js`), as
 recommended here with a 3 m band. The measured results, including real renders,
 are in [Implementation results](#implementation-results). "Today" in the rest of
 this report means the shader before that change.

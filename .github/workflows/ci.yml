@@ -11,8 +11,13 @@ permissions:
 
 concurrency:
   group: ci-${{ github.ref }}
-  cancel-in-progress: true
+  # A new push to a pull request cancels the run for the old commit. On main the
+  # runs queue instead, so a deploy is never cut off half way.
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
+# Installs never run package lifecycle scripts (--ignore-scripts): nothing in the tree
+# needs them, and they are how a compromised package would run code here. The Node
+# version comes from .nvmrc.
 jobs:
   site:
     name: Site checks
@@ -24,9 +29,17 @@ jobs:
           persist-credentials: false
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
-          node-version: 22
+          node-version-file: .nvmrc
+          cache: npm
+          cache-dependency-path: package-lock.json
+      - run: npm ci --ignore-scripts
+      # html-validate comes from the lockfile, with the rest of the dependencies.
       - name: Validate HTML
-        run: git ls-files -z '*.html' | xargs -0 npx --yes html-validate@11.21.1
+        run: git ls-files -z '*.html' | xargs -0 npx --no-install html-validate
+      # Every installed package must carry a valid npm registry signature (and its
+      # provenance attestation, where the package publishes one).
+      - name: Check npm registry signatures and provenance
+        run: npm audit signatures
 
   build:
     name: Build and browser smoke test
@@ -38,18 +51,26 @@ jobs:
           persist-credentials: false
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
-          node-version: 22
+          node-version-file: .nvmrc
           cache: npm
           cache-dependency-path: package-lock.json
-      - run: npm ci
+      - run: npm ci --ignore-scripts
       # Locomotion on the real skeleton, headless: reach error, planted-hoof
       # slip, trunk acceleration, NaNs, settling after a halt.
       - run: npm run test:motion
       - run: npm run build
+      # The JavaScript and CSS a browser downloads must stay within the budget in tools/size-check.mjs.
+      - run: npm run test:size
       - run: npx playwright install --with-deps chromium
       # Loads the built site in headless Chromium (software WebGL): the mesh bakes in its worker, the horse
       # canters for a moment and one frame renders. Any page or console error fails the job.
       - run: npm run test:smoke
+      # On main, the exact files the smoke test just loaded are the ones that get published.
+      - name: Hand the site to Pages
+        if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
+        uses: actions/upload-pages-artifact@fc324d3547104276b827a68afc52ff2a11cc49c9 # v5.0.0
+        with:
+          path: dist
 
   # The one check that branch protection requires, so jobs can be added or renamed
   # above without touching the repository settings.
@@ -64,8 +85,9 @@ jobs:
         if: contains(needs.*.result, 'failure') || contains(needs.*.result, 'cancelled') || contains(needs.*.result, 'skipped')
         run: exit 1
 
-  # After every check passes on main: publish the built site with GitHub Pages, at https://mselin.github.io/horse/.
-  # (The repository's Pages source has to be "GitHub Actions".)
+  # After every check passes on main: publish the tested site with GitHub Pages, at https://mselin.github.io/horse/.
+  # (The repository's Pages source has to be "GitHub Actions".) Publishing only: no checkout and no npm, so no
+  # dependency code ever runs in the job that can mint a Pages deploy token.
   pages:
     name: Publish the horse
     if: github.ref == 'refs/heads/main' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch')
@@ -73,42 +95,21 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:
-      contents: read
-      pages: write
-      id-token: write
+      pages: write # deploy-pages publishes the site
+      id-token: write # deploy-pages proves to Pages which run it is
     environment:
       name: github-pages
       # (whichever try deployed it)
-      url: ${{ steps.deploy.outputs.page_url || steps.deploy_again.outputs.page_url || steps.deploy_last.outputs.page_url }}
+      url: ${{ steps.deploy.outputs.page_url || steps.deploy_again.outputs.page_url }}
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
-        with:
-          node-version: 22
-          cache: npm
-          cache-dependency-path: package-lock.json
-      - run: npm ci
-      - run: npm run build
-      - uses: actions/upload-pages-artifact@fc324d3547104276b827a68afc52ff2a11cc49c9 # v5.0.0
-        with:
-          path: dist
-      # The deploy step sometimes cannot find the artifact it was handed a moment before (the run's artifact
-      # list lags), so it gets three tries with waits in between; the job fails only if the last one does.
+      # The artifact comes from the build job, so it is long since listed; the second try is only
+      # insurance against a passing Pages hiccup.
       - id: deploy
         continue-on-error: true
         uses: actions/deploy-pages@368f82528645a54fb793d4d04e342629a3f51346 # v5.0.1
       - name: Wait before the second try
         if: steps.deploy.outcome == 'failure'
-        run: sleep 30
+        run: sleep 60
       - id: deploy_again
         if: steps.deploy.outcome == 'failure'
-        continue-on-error: true
-        uses: actions/deploy-pages@368f82528645a54fb793d4d04e342629a3f51346 # v5.0.1
-      - name: Wait before the last try
-        if: steps.deploy_again.outcome == 'failure'
-        run: sleep 90
-      - id: deploy_last
-        if: steps.deploy_again.outcome == 'failure'
         uses: actions/deploy-pages@368f82528645a54fb793d4d04e342629a3f51346 # v5.0.1

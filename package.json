@@ -4,12 +4,16 @@
   "private": true,
   "description": "A procedurally sculpted, rigged and animated 3D horse that runs in the browser (three.js / WebGL2).",
   "type": "module",
+  "engines": {
+    "node": ">=22.12"
+  },
   "scripts": {
     "dev": "vite",
     "build": "vite build",
     "preview": "vite preview",
     "test:smoke": "node tests/smoke.mjs",
     "test:motion": "node tools/motion-check.mjs",
+    "test:size": "node tools/size-check.mjs",
     "gait-timing": "node tools/gait-timing.mjs"
   },
   "license": "GPL-3.0-or-later",
@@ -18,6 +22,7 @@
     "three": "^0.187.0"
   },
   "devDependencies": {
+    "html-validate": "11.21.1",
     "playwright": "^1.63.0",
     "vite": "^8.3.8"
   },
