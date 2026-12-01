@@ -18,7 +18,7 @@ implement the grass fade
 2. `tools/grass-pop-check.mjs`: the default mode is the shipped fade, the old one stays as `hard`. Check: 0 pops at 60 and 30 fps, cover within 1 % of `hard`. **Done** (ca62c51): 0 pops, cover +0.06–0.45 %.
 3. Real renders: a gallop chase (wind frozen, horse hidden), frame differences, `main` vs branch; look in motion, including the hills' foot. Check: no single-frame blade appearances on the branch. Frame differences **done**: popped px/s −95 % (gallop) and −99.5 % (trot); what is left is tips rising from behind nearer blades. Look: **done** for still frames (the same density; no grass reaches the hills); the side-by-side gallop video was sent to the owner and judged here only by its frames.
 4. Cost: perf overlay at low and medium, `main` vs branch. Check: frame time within noise or the cost stated. **Done**: grass alone +2 % (medium) / +7 % (low) in software WebGL, whole frame within noise.
-5. `npm run test:motion`, `npm run build`, `npm run test:smoke`; docs (README grass, IMPROVEMENTS row done, research note, RESOURCES sources to §6, this file); PR. Check: All checks passed green; merge only when the owner says "merge it". Motion check, build and smoke test pass; docs done. **In progress**: the PR.
+5. `npm run test:motion`, `npm run build`, `npm run test:smoke`; docs (README grass, IMPROVEMENTS row done, research note, RESOURCES sources to §6, this file); PR. Check: All checks passed green; merge only when the owner says "merge it". Motion check, build and smoke test pass; docs done. PR mselin/horse#23 open.
 
 ## Established
 
@@ -109,7 +109,7 @@ implement the grass fade
 
 ## Next
 
-Open the `grass-fade` PR (gh api, body ending with the session lines), subscribe to it, wait for its checks; merge only when the owner says "merge it". #21 `ci-hardening` likewise; whichever merges second merges `main` in and resolves this file. Candidate next tasks: GPU and phone frame time for the fade (perf overlay on real hardware); the remaining rows in `docs/IMPROVEMENTS.md`.
+Wait for the checks on mselin/horse#23 (`grass-fade`, subscribed); merge only when the owner says "merge it". #21 `ci-hardening` likewise; whichever merges second merges `main` in and resolves this file. Candidate next tasks: GPU and phone frame time for the fade (perf overlay on real hardware); the remaining rows in `docs/IMPROVEMENTS.md`.
 
 ## Subagent files
 
