@@ -10,15 +10,13 @@ and "Known gaps" at the end of `docs/MOTION-NOTES.md`.
 
 continue with improvements
 
-(Picked: suggested first PR 2 in `docs/IMPROVEMENTS.md`, the CSP `<meta>` and the hygiene items left after #21. Branch `csp-hygiene` from `main` bfc7bfa. Owner-only settings O1–O7 are reported, never changed from here; no branch deletion.)
+(Picked: suggested first PR 3 in `docs/IMPROVEMENTS.md`, keep the smoke test's screenshots as a CI artifact (docs/research/devops.md §11, step 1). Branch `smoke-screenshots` from `main` 0aea7ea. Owner-only settings O1–O7 are reported, never changed from here; no branch deletion.)
 
 ## Plan
 
-1. `vite.config.js`: `build.rollupOptions` → `rolldownOptions`. Check: `dist/` sha256 identical to `main`'s build. **Done** (identical).
-2. `cspMeta()` build plugin (devops.md §6): CSP with hashes of the inline scripts, `worker-src 'self' blob:`, referrer meta; strict `style-src 'self'` by loading lil-gui's stylesheet as a file (`injectStyles: false`), CSS budget 6,000 B. Check: hashes match the served scripts. **Done** (recomputed from `dist/index.html`; html-validate clean on it).
-3. `src/stats.js`: build the overlay with DOM and `textContent`, no `innerHTML`. Check: `?stats` overlay the same. **Done** (15 rows, same labels, nesting and values; captures alike).
-4. Smoke test: assert the CSP and referrer metas, fail on any `securitypolicyviolation`. Check: passes; fails without `blob:` and with an inline script changed after hashing. **Done** (both negative runs exit 1, violation named).
-5. Docs (README checks and policy, ci.yml comment, IMPROVEMENTS rows, devops.md §6/§14 status, this file), PR. Check: green; merge when the owner says "merge it". **In progress.**
+1. `tests/smoke.mjs`: a PNG per pass in `smoke-screenshots/` (gitignored), `<pass>-failed.png` from a pass that throws; a failed screenshot is logged, not a failure. Check: local run passes with 3 PNGs showing the horse; a forced failure exits 1 and leaves `3-phone-failed.png`. **Done.**
+2. `ci.yml`: "Keep the smoke test's screenshots", `if: always()`, `actions/upload-artifact` v7.0.2 by SHA, `retention-days: 14`, `overwrite: true`. Check: actionlint and zizmor clean. **Done.**
+3. Docs (README smoke row, IMPROVEMENTS row and suggested PR 3, devops.md §11 status, this file), PR. Check: green, and the `smoke-screenshots` artifact listed on the PR run with 3 PNGs; merge when the owner says "merge it". **In progress.**
 
 ## Established
 
@@ -27,9 +25,10 @@ continue with improvements
 - **Bake cache:** IndexedDB, keyed by the sculpt; bump `v` (src/horse/cache.js:16, now 6) whenever bake output changes.
 - **Gaits:** parameter tables in `src/horse/gaits.js` (canter :84, gallop :132, thresholds :171). Duty falls from `duty` to `dutyFast` across each gait's speed range. Canter/gallop are defined for the right lead; `rockPeak`, `nodPeak`, `rockPivot`, `hindLag`, `headOpen`, `leadReach` drive the asymmetric gaits.
 - **Locomotion** (`src/horse/Locomotion.js`): per-leg cycles with catch-up in swing; leads via `role()` :204 (left lead = mirror table), strike-off anchor :283, flying change in a suspension :327, rocking pivot :470, hind follow-through :558, leg IK `solveLeg` :587 (hind hock opens with the stifle in stance).
-- **Content-Security-Policy** (`vite.config.js` `CSP`, `cspMeta()`): written into `dist/index.html` after `<meta charset>` at build time, with the SHA-256 of each inline script (the error-handler and the `nomodule` script); the dev server has none. `worker-src` needs `blob:` for the module-worker probe (src/support.js:87). `style-src 'self'`: lil-gui is built with `injectStyles: false` (src/main.js:416) and its stylesheet is `@import`ed first in `src/style.css` (lil-gui's `exports` has no CSS entry, hence the `node_modules` path; it must come first because its `.autoPlace` rule has the same specificity as ours). Setting `el.style` from JS is not affected; `setAttribute('style')` and `<style>` would be.
+- **Content-Security-Policy** (#25; `vite.config.js` `CSP`, `cspMeta()`): written into `dist/index.html` after `<meta charset>` at build time, with the SHA-256 of each inline script (the error-handler and the `nomodule` script); the dev server has none. `worker-src` needs `blob:` for the module-worker probe (src/support.js:87). `style-src 'self'`: lil-gui is built with `injectStyles: false` (src/main.js:416) and its stylesheet is `@import`ed first in `src/style.css` (lil-gui's `exports` has no CSS entry, hence the `node_modules` path; it must come first because its `.autoPlace` rule has the same specificity as ours). Setting `el.style` from JS is not affected; `setAttribute('style')` and `<style>` would be.
 - **lil-gui theme:** `src/style.css` targeted `.lil-gui.root`, but lil-gui 0.21 sets `.lil-root`, so the brown theme had never applied (panel showed lil-gui's default #1f1f1f). Fixed to `.lil-gui.lil-root`.
 - **Checks** (README.md:205): CI jobs Site checks (html-validate), Build and browser smoke test (`npm run test:motion`, `npm run build`, `npm run test:smoke`), All checks passed, Publish the horse (Pages, `main` only). Ruleset 27807252 requires both "Build and browser smoke test" and "All checks passed"; admins can bypass it (`bypass_mode: always`), so "no direct push" holds only by practice (docs/research/devops.md "Current state").
+- **Smoke screenshots:** `tests/smoke.mjs` writes `smoke-screenshots/*.png` (cleared at start) with `animations: 'disabled'`; CI uploads the directory as the `smoke-screenshots` artifact on every run (`if: always()`, 14 days, `overwrite: true` for re-runs). The `github-pages` artifact is separate.
 - **Motion check limits** (tools/motion-check.mjs:14) and plan (:27); it also fails if a left-turn canter is not on the left lead.
 - **Gait dropdown** (src/main.js:249, :314): bound to `gaitShown`, which `setGaitIndex` keeps current, with lil-gui `listen()`; it used to be bound to a throwaway `{ gait: 'Standing' }`, so keys, the demo tour and `?gait=` never showed in it. Keys pressed while the panel has focus are ignored by design (src/main.js:258).
 - **Measuring tools in the repo:** `npm run gait-timing` (footfalls, duty, airborne share, pitch and head phase, tracking-up); `preview.html` with `?gait=…&speed=…`, `window.__step(dt)`, `?nohair`, `?gp=key:value,…` (README.md:220).
@@ -71,20 +70,20 @@ continue with improvements
   - #18 grass back faces rounded outward; fuller near grass on `low` (merge ebd099e)
   - #19 improvement research (`docs/IMPROVEMENTS.md`, `docs/research/`); #20 grass keyed to the camera (ccf667a); #22 grass-popping research (0ee4ea8); #23 grass grows in and sinks instead of popping (f53445b)
   - #21 CI hardening (bfc7bfa): tested `dist/` deployed by a deploy-only Pages job; its first `main` run 46623984753 deployed on the first try
+  - #25 CSP and referrer `<meta>`, lil-gui stylesheet as a file and its theme fixed, `stats.js` without `innerHTML`, `rolldownOptions` (0aea7ea)
 
 ## Changes
 
-- `horse`, branch `csp-hygiene` (from `main` bfc7bfa): `vite.config.js` (`rolldownOptions`, `CSP`, `cspMeta()`), `src/main.js` (`injectStyles: false`), `src/style.css` (lil-gui stylesheet `@import`, `.lil-root` theme fix), `src/stats.js` (`h()`/`row()` DOM builders, `replaceChildren`), `tests/smoke.mjs` (CSP violations via `exposeFunction` + `securitypolicyviolation`, policy and referrer asserted), `tools/size-check.mjs` (CSS 6,000 B), `.github/workflows/ci.yml` (comment), README "Checks and publishing", IMPROVEMENTS, devops.md §6/§14 status.
-- Merged: #21 `ci-hardening` (bfc7bfa); #22 (0ee4ea8); #23 (f53445b).
+- `horse`, branch `smoke-screenshots` (from `main` 0aea7ea): `tests/smoke.mjs` (`SHOTS`, `shoot()`, `open`), `.gitignore`, `.github/workflows/ci.yml` (upload step after `npm run test:smoke`), README CI table, IMPROVEMENTS, devops.md §11 status.
+- Merged: #21 `ci-hardening` (bfc7bfa); #22 (0ee4ea8); #23 (f53445b); #25 `csp-hygiene` (0aea7ea).
 - Shared GLSL in `src/world/World.js`: `FADE_FN`, `GROUND_FN`, `GRASS_LIGHT`, `CANOPY_LIGHT`, `HAZE_PARS`/`HAZE_FRAGMENT`, `CLOUD_FN`, `HILL_COLOR`; `applyExposure()` in `src/main.js` must follow `world.setTimeOfDay`.
 
 ## Verification
 
-- `csp-hygiene`, locally: `npm run test:motion` passed; `npm run build`; `npm run test:size` js 226.7 of 240 kB, css 4.5 of 6.0 kB; `npx html-validate dist/index.html` clean; `npm run test:smoke` passed (0 violations in all three passes). Negative: `worker-src 'self'` only → three `worker-src blocked blob` violations, fail; one space added to the inline script in `dist/index.html` → `script-src-elem blocked inline`, exit 1.
-- Look (scratch `csp/look.mjs`, `before/` = `main`, `after/` = branch, `?quality=low&stats&freeze`): stats overlay 15 rows, same structure and values (only the empty class's trailing space gone); GUI at the same place and width, now in the brown theme with `system-ui`; the injected `<style>` is gone, one stylesheet link; 0 errors.
-- #21 on `main`: run 46623984753 green, deploy-only job published on the first try; the live site serves the grass-fade bundle.
+- `smoke-screenshots`, locally: `npm run build`; `npm run test:smoke` passed in 24 s with `1-no-webgl2.png` (640×360, the loader's message), `2-computer.png` (640×360, the horse cantering, HUD "Canter · right lead"), `3-phone.png` (1082×2202, low quality, touch controls; HUD still says Walk because `?still` draws no frame after the tap). Without `animations: 'disabled'` the computer frame showed the loader fading over the horse. Forced failure (tap on a missing button): exit 1, `3-phone-failed.png` written. actionlint and zizmor (offline) clean on `ci.yml`.
+- #25 on `main`: run 46770272577 green and deployed; https://mselin.github.io/horse/ serves the CSP and referrer `<meta>` tags with `main-DXwmfUJj.js` and `main-Cv2N3lTQ.css`.
 - Grass fade (#23): 0 pops in the model at 30/60 fps; real renders 495,043 → 22,592 popped px/s at a gallop chase; grass cost +2 % (medium), +7 % (low) in software WebGL. Not verified: GPU and phone frame time; the side-by-side gallop video watched in motion (the owner has it).
-- Not verified for the CSP: Firefox and Safari (CI runs Chromium only); the live page after deploy.
+- Not verified for the CSP: Firefox and Safari (CI runs Chromium only).
 
 ## Dead ends
 
@@ -113,7 +112,7 @@ continue with improvements
 
 ## Next
 
-Open the `csp-hygiene` PR, wait for green; merge (merge commit) only when the owner says "merge it", then check the live page's `<meta http-equiv="Content-Security-Policy">`. Candidate next tasks: suggested first PR 3 in `docs/IMPROVEMENTS.md` (smoke-test screenshots as CI artifacts); GPU and phone frame time for the grass fade.
+Push `smoke-screenshots`, open the PR, wait for green and check the run's artifacts (`gh api repos/mselin/horse/actions/runs/<id>/artifacts`); merge (merge commit) only when the owner says "merge it". Candidate next tasks: GPU and phone frame time for the grass fade; the `low` near field seen from the phone's orbit (3-phone.png) still reads as tufts on bare ground; suggested PR 4 (motion quick wins).
 
 ## Subagent files
 
