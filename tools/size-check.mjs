@@ -8,8 +8,10 @@ import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { gzipSync } from 'node:zlib';
 
 // bytes, gzip; at the end of 2026 about 227.6 kB of JavaScript (main chunk
-// and bake worker) and 1.8 kB of CSS
-const BUDGET = { js: 240_000, css: 4_000 };
+// and bake worker) and 4.5 kB of CSS, 3 kB of it lil-gui's stylesheet (loaded
+// as a file rather than injected, so the Content-Security-Policy can keep
+// style-src to 'self')
+const BUDGET = { js: 240_000, css: 6_000 };
 const dir = 'dist/assets';
 
 if (!existsSync(dir)) {

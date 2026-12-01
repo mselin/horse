@@ -63,7 +63,8 @@ jobs:
       - run: npm run test:size
       - run: npx playwright install --with-deps chromium
       # Loads the built site in headless Chromium (software WebGL): the mesh bakes in its worker, the horse
-      # canters for a moment and one frame renders. Any page or console error fails the job.
+      # canters for a moment and one frame renders. Any page or console error, or any
+      # Content-Security-Policy violation, fails the job.
       - run: npm run test:smoke
       # On main, the exact files the smoke test just loaded are the ones that get published.
       - name: Hand the site to Pages

@@ -6,7 +6,8 @@
 //   2. a computer runs a short canter and renders one frame;
 //   3. a phone starts at low quality with the on-screen controls, and a tap on
 //      "faster" takes over from the demo tour.
-// Fails on any page error, console error, or if the horse never appears.
+// Fails on any page error, console error, Content-Security-Policy violation,
+// a missing policy, or if the horse never appears.
 import { chromium, devices } from 'playwright';
 import { spawn } from 'node:child_process';
 import { mkdtempSync, rmSync } from 'node:fs';
@@ -24,11 +25,19 @@ const server = spawn(process.execPath, ['node_modules/vite/bin/vite.js', 'previe
 const profile = mkdtempSync(join(tmpdir(), 'horse-smoke-'));
 const errors = [];
 let browser, ctx;
-function watch(page, pass) {
+async function watch(page, pass) {
   page.on('pageerror', (e) => errors.push(`${pass}: pageerror: ${e.message}`));
   page.on('console', (m) => {
     if (m.type() === 'error') errors.push(`${pass}: console.error: ${m.text()}`);
   });
+  // report every policy violation by name, not only through the browser's
+  // own console message
+  await page.exposeFunction('__cspViolation', (v) => errors.push(`${pass}: CSP violation: ${v}`));
+  await page.addInitScript(() =>
+    document.addEventListener('securitypolicyviolation', (e) =>
+      window.__cspViolation(`${e.effectiveDirective} blocked ${e.blockedURI || '(inline)'} at ${e.sourceFile}:${e.lineNumber}`),
+    ),
+  );
 }
 try {
   for (let i = 0; i < 60; i++) {
@@ -42,7 +51,7 @@ try {
   // 1. no WebGL 2: the loader says why instead of hanging
   browser = await chromium.launch({ args: ARGS });
   const bare = await browser.newPage({ viewport: { width: 640, height: 360 } });
-  watch(bare, 'no WebGL 2');
+  await watch(bare, 'no WebGL 2');
   await bare.addInitScript(() => delete window.WebGL2RenderingContext);
   await bare.goto(BASE);
   await bare.waitForSelector('#problem:not([hidden])', { timeout: 30000 });
@@ -55,7 +64,7 @@ try {
   // 2. computer: a short canter, one frame
   ctx = await chromium.launchPersistentContext(profile, { args: ARGS, viewport: { width: 640, height: 360 } });
   const page = await ctx.newPage();
-  watch(page, 'computer');
+  await watch(page, 'computer');
   await page.goto(`${BASE}?quality=low&sim=1.5&gait=3&cam=cinematic&shot=0&freeze&still&sweat=0.6&dirt=0.5`);
   await page.waitForFunction(() => window.__stillDone === true, null, { timeout: 240000 });
   const info = await page.evaluate(() => {
@@ -74,6 +83,13 @@ try {
   let shown = await gaitShown();
   for (let i = 0; i < 20 && shown !== 'Canter'; i++) shown = (await sleep(100), await gaitShown());
   const touchShown = await page.isVisible('#touch');
+  // the built page carries its policy (vite.config.js, cspMeta)
+  const policy = await page.evaluate(() => ({
+    csp: document.querySelector('meta[http-equiv="Content-Security-Policy"]')?.content ?? '',
+    referrer: document.querySelector('meta[name="referrer"]')?.content ?? '',
+  }));
+  if (!/^default-src 'none'; script-src 'self' 'sha256-/.test(policy.csp)) errors.push(`computer: no or unexpected Content-Security-Policy: "${policy.csp}"`);
+  if (policy.referrer !== 'strict-origin-when-cross-origin') errors.push(`computer: referrer policy "${policy.referrer}"`);
   console.log('smoke, computer:', JSON.stringify({ ...info, dropdown: shown, touchControls: touchShown }));
   if (info.verts < 20000) errors.push(`mesh too small: ${info.verts} vertices`);
   if (info.nan) errors.push(`${info.nan} non-finite bone matrix entries`);
@@ -89,7 +105,7 @@ try {
   const { defaultBrowserType, ...pixel } = devices['Pixel 7'];
   ctx = await chromium.launchPersistentContext(profile, { args: ARGS, ...pixel });
   const phone = await ctx.newPage();
-  watch(phone, 'phone');
+  await watch(phone, 'phone');
   await phone.goto(`${BASE}?still`);
   await phone.waitForFunction(() => window.__stillDone === true, null, { timeout: 240000 });
   const before = await phone.evaluate(() => ({ quality: window.__app.quality, demo: window.__app.state.demo, targetSpeed: window.__app.loco.targetSpeed }));

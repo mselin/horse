@@ -15,6 +15,21 @@ import * as THREE from 'three';
 const GRAPH_FRAMES = 150;
 const _size = new THREE.Vector2();
 
+// an element with a class and children; strings become text nodes, never
+// markup (the GPU and browser names come from the browser)
+function h(tag, cls, ...kids) {
+  const e = document.createElement(tag);
+  if (cls) e.className = cls;
+  e.append(...kids);
+  return e;
+}
+
+// one overlay row: a label and a value, with optional small print after it
+function row(label, value, small, cls) {
+  const b = small == null ? h('b', null, value) : h('b', null, ...(value === '' ? [] : [value + ' ']), h('small', null, small));
+  return h('div', cls ? `row ${cls}` : 'row', h('span', null, label), b);
+}
+
 export class PerfStats {
   constructor(renderer, { getScene = () => ({}) } = {}) {
     this.renderer = renderer;
@@ -38,14 +53,13 @@ export class PerfStats {
     this.gpuName = dbg ? gl.getParameter(dbg.UNMASKED_RENDERER_WEBGL) : gl.getParameter(gl.RENDERER);
     this.gpuName = String(this.gpuName || 'n/a').replace(/^ANGLE \((.*)\)$/, '$1');
 
-    const el = document.createElement('div');
+    const el = h('div', null, (this.rows = h('div', 'rows')), (this.canvas = h('canvas')));
     el.id = 'perf';
     el.hidden = true;
-    el.innerHTML = '<div class="rows"></div><canvas width="300" height="56"></canvas>';
+    this.canvas.width = 300;
+    this.canvas.height = 56;
     document.body.appendChild(el);
     this.el = el;
-    this.rows = el.querySelector('.rows');
-    this.canvas = el.querySelector('canvas');
     this.ctx2d = this.canvas.getContext('2d');
   }
 
@@ -119,24 +133,27 @@ export class PerfStats {
     const mem = performance.memory;
     const fmt = (x, d = 1) => (x == null || !isFinite(x) ? 'n/a' : x.toFixed(d));
     const big = (x) => (x >= 1e6 ? (x / 1e6).toFixed(2) + ' M' : x >= 1e3 ? (x / 1e3).toFixed(1) + ' k' : String(x));
-    const row = (label, value, cls = '') => `<div class="row ${cls}"><span>${label}</span><b>${value}</b></div>`;
-    this.rows.innerHTML = [
-      row('FPS', `${fmt(s.fps, s.fps < 10 ? 1 : 0)} <small>1% low ${fmt(s.low1, s.low1 < 10 ? 1 : 0)}</small>`, 'fps'),
-      row('Frame time', `${fmt(s.avg)} ms <small>${fmt(s.min)}–${fmt(s.max)}</small>`),
-      row('CPU (JS)', `${fmt(this.cpuMs)} ms`),
-      row('GPU', this.timer ? `${fmt(this.gpuMs)} ms` : 'n/a'),
-      row('GPU name', `<small>${this.gpuName}</small>`, 'gpu'),
-      sc.browser ? row('Browser', `<small>${sc.browser}</small>`, 'gpu') : '',
-      row('Resolution', `${size.x}×${size.y} <small>@${r.getPixelRatio().toFixed(2)}x · ${sc.quality ?? ''}</small>`),
-      row('Draw calls', `${info.render.calls}`),
-      row('Triangles', big(info.render.triangles)),
-      row('Programs', `${info.programs ? info.programs.length : 'n/a'} <small>geo ${info.memory.geometries} · tex ${info.memory.textures}</small>`),
-      row('JS heap', mem ? `${(mem.usedJSHeapSize / 1048576).toFixed(0)} MB <small>of ${(mem.jsHeapSizeLimit / 1048576).toFixed(0)}</small>` : 'n/a'),
-      sc.vertices != null ? row('Horse mesh', `${big(sc.vertices)} verts`) : '',
-      sc.strands != null ? row('Hair', `${big(sc.strands)} strands`) : '',
-      sc.grass != null ? row('Grass', `${big(sc.grass)} blades`) : '',
-      sc.sim ? row('Simulation', sc.sim) : '',
-    ].join('');
+    this.rows.replaceChildren(
+      ...[
+        row('FPS', fmt(s.fps, s.fps < 10 ? 1 : 0), `1% low ${fmt(s.low1, s.low1 < 10 ? 1 : 0)}`, 'fps'),
+        row('Frame time', `${fmt(s.avg)} ms`, `${fmt(s.min)}–${fmt(s.max)}`),
+        row('CPU (JS)', `${fmt(this.cpuMs)} ms`),
+        row('GPU', this.timer ? `${fmt(this.gpuMs)} ms` : 'n/a'),
+        row('GPU name', '', this.gpuName, 'gpu'),
+        sc.browser && row('Browser', '', sc.browser, 'gpu'),
+        row('Resolution', `${size.x}×${size.y}`, `@${r.getPixelRatio().toFixed(2)}x · ${sc.quality ?? ''}`),
+        row('Draw calls', `${info.render.calls}`),
+        row('Triangles', big(info.render.triangles)),
+        row('Programs', `${info.programs ? info.programs.length : 'n/a'}`, `geo ${info.memory.geometries} · tex ${info.memory.textures}`),
+        mem
+          ? row('JS heap', `${(mem.usedJSHeapSize / 1048576).toFixed(0)} MB`, `of ${(mem.jsHeapSizeLimit / 1048576).toFixed(0)}`)
+          : row('JS heap', 'n/a'),
+        sc.vertices != null && row('Horse mesh', `${big(sc.vertices)} verts`),
+        sc.strands != null && row('Hair', `${big(sc.strands)} strands`),
+        sc.grass != null && row('Grass', `${big(sc.grass)} blades`),
+        sc.sim && row('Simulation', sc.sim),
+      ].filter(Boolean),
+    );
   }
 
   drawGraph() {
