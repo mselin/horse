@@ -15,7 +15,7 @@ changes, the verification plan and the sources:
 | [`motion.md`](research/motion.md) | MOTION-NOTES gaps measured against published data; missing behaviours; learned and physics methods |
 | [`render-perf.md`](research/render-perf.md) | bundle, bake, startup, draw calls and triangles; shadows, AO, AA, tone mapping, sky; WebGPU |
 | [`devops.md`](research/devops.md) | the repository, Actions, dependencies, supply chain, Pages headers, CSP, CI quality |
-| [`grass-popping.md`](research/grass-popping.md) | grass blades and far combs popping in and out of view (added later, against `main` at ccf667a): measured, with a fix |
+| [`grass-popping.md`](research/grass-popping.md) | grass blades and far combs popping in and out of view (added later, against `main` at ccf667a): measured, with a fix (done in `grass-fade`) |
 
 **How to read the ratings.** Impact / Effort / Risk.
 - Effort: S is a day or less, M a few days, L a week or more.
@@ -79,7 +79,7 @@ Each is a small PR. The order inside the tier is the suggested build order
 
 | Item | Impact | Where | Verify |
 | --- | --- | --- | --- |
-| **Grass that grows and sinks instead of popping** ([grass-popping](research/grass-popping.md)): each blade's on/off test becomes the distance at which it would switch, and the blade's height fades over 3 m centred on it; the same for the far combs. Today about 100 blades a frame pop in view at a trot chase and 290 at a gallop, 76–85 % of them where the inner tile thins out at 6–13 m. In a CPU model: zero pops at 60 and 30 fps, cover within 0.5 %, 23–29 % more blades through the vertex shader | High (the owner's top complaint about the grass) | `src/world/World.js:503-513`, `:520`, `:690-702` (as of ccf667a) | `node tools/grass-pop-check.mjs` after updating its `now` mode (0 pops); a frame-difference capture of a gallop chase; perf overlay at `low` |
+| **Grass that grows and sinks instead of popping** (done in `grass-fade`; `FADE_FN` in `src/world/World.js`) ([grass-popping](research/grass-popping.md#implementation-results)): each blade's on/off test becomes the distance at which it would switch, and the blade's height fades over 3 m centred on it; the same for the far combs (height × √s). Model: 0 pops at 60 and 30 fps (2,400–17,400 blade pops/s before), cover within 0.5 %, 23–29 % more blades through the vertex shader. Real renders (ID buffer, medium, 30 fps): popped pixels per second −95 % at a gallop chase and −99.5 % at a trot; what is left is tips rising from behind nearer blades. Cost in software WebGL: the grass alone +2 % on medium and +7 % on `low`; the whole frame on medium unchanged within noise | High (the owner's top complaint about the grass) | `src/world/World.js` `FADE_FN`, `buildGrass`, `buildFarGrass` | `node tools/grass-pop-check.mjs` (0 pops; `hard` for the old tests); GPU and phone frame time still to measure |
 | **Overlap startup work** ([P3](research/render-perf.md#p3-overlap-startup-work-indexeddb-speculative-worker-async-shader-compile-worker-side-cache-write)): open IndexedDB first (its open took 2.0–2.7 s idle in headless Chromium), start the bake worker speculatively, compile shaders with `compileAsync`, write the cache from the worker, keep 2–3 entries (LRU) | Medium–High (warm and cold start) | `src/main.js:60-160`, `src/horse/cache.js:32-40` | The scratch `load.mjs` timing (cold 11.6/14.5/17.0 s, warm 3.6–4.3 s first frame for low/medium/high) |
 | **Hair LOD by screen size, and a thinner shadow-only hair** ([P2](research/render-perf.md#p2-hair-lod-by-screen-size-plus-a-thinner-shadow-only-hair)). Hair is 49 % of triangles at `low` (617,600 of 1,259,199). `setDrawRange` from a screen-size factor; shadow hair on its own layer at a fraction of the strands, about 200k of 486k shadow triangles saved | High on GPU-bound devices (S–M) | `src/horse/Hair.js:225-226`, `:431-438`, `:701` | Triangle count from `renderer.info`; perf overlay; captures of the mane close and far |
 | **Contact occlusion of the horse on the ground and grass** ([P6](research/render-perf.md#p6-analytic-contact-occlusion-of-the-horse-on-the-ground-and-grass)): analytic sphere/capsule AO from the hooves and belly (Quílez; McGuire). Grounds the "floating hooves" | Medium (S–M) | `src/world/World.js` ground and grass shaders (World.js:373, :604); sphere and capsule uniforms from the horse's bones | Captures of hooves on the ground standing and at the walk |
@@ -152,8 +152,8 @@ Each is a small PR. The order inside the tier is the suggested build order
 
 ## Suggested first PRs
 
-The grass-popping fix ([grass-popping](research/grass-popping.md)) is a
-small shader-only PR that can go in at any point in this list.
+The grass-popping fix ([grass-popping](research/grass-popping.md)) is done
+in `grass-fade`.
 
 1. CI hardening (deploy the tested `dist/`, `--ignore-scripts`, signatures,
    pinned html-validate, `.nvmrc`, size budget, Dependabot config,

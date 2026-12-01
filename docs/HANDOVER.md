@@ -8,16 +8,17 @@ and "Known gaps" at the end of `docs/MOTION-NOTES.md`.
 
 ## Task
 
-most annoying thing wit the blades of grass is their sudden appearance and dissappearance in viewport. Research a method to fix that.
+implement the grass fade
 
-(Research only: write up and offer the implementation. #20 `grass-evenness` merged as ccf667a. #21 `ci-hardening` is open and green, waiting for the owner's "merge it".)
+(The method from `docs/research/grass-popping.md` (#22, merged as 0ee4ea8), in the real shader. #21 `ci-hardening` is open and green on 5a6b37f, waiting for the owner's "merge it".)
 
 ## Plan
 
-1. Branch `grass-popping` from `main` ccf667a; read today's culls in `World.js`. Check: every on/off test listed with file:line. **Done** (research report, table "How the grass is culled today").
-2. Measure the pops: a CPU copy of the blade and comb visibility tests, five camera shots, pops weighted by screen size and attributed to a cause. Check: `tools/grass-pop-check.mjs` reproduces the counts. **Done.**
-3. Research how games fade grass; design a fix and measure it in the same tool. Check: 0 pops at 60 and 30 fps with cover within 1 %. **Done** (fade over 3 m: 0 pops, cover within 0.5 %).
-4. Write `docs/research/grass-popping.md`, add the IMPROVEMENTS row and the RESOURCES §8 mention; PR. Check: All checks passed green; merge only when the owner says "merge it". **PR to open.**
+1. Branch `grass-fade` from `main` 0ee4ea8. Blades: a per-blade fade distance for each test, height × s; combs: the same, height × sqrt(s); `uFade` 3 m. Check: `npm run build` passes and the page renders. **Done** (449ce0c).
+2. `tools/grass-pop-check.mjs`: the default mode is the shipped fade, the old one stays as `hard`. Check: 0 pops at 60 and 30 fps, cover within 1 % of `hard`. **Done** (ca62c51): 0 pops, cover +0.06–0.45 %.
+3. Real renders: a gallop chase (wind frozen, horse hidden), frame differences, `main` vs branch; look in motion, including the hills' foot. Check: no single-frame blade appearances on the branch. Frame differences **done**: popped px/s −95 % (gallop) and −99.5 % (trot); what is left is tips rising from behind nearer blades. Look: **done** for still frames (the same density; no grass reaches the hills); the side-by-side gallop video was sent to the owner and judged here only by its frames.
+4. Cost: perf overlay at low and medium, `main` vs branch. Check: frame time within noise or the cost stated. **Done**: grass alone +2 % (medium) / +7 % (low) in software WebGL, whole frame within noise.
+5. `npm run test:motion`, `npm run build`, `npm run test:smoke`; docs (README grass, IMPROVEMENTS row done, research note, RESOURCES sources to §6, this file); PR. Check: All checks passed green; merge only when the owner says "merge it". Motion check, build and smoke test pass; docs done. PR mselin/horse#23 open.
 
 ## Established
 
@@ -37,7 +38,7 @@ most annoying thing wit the blades of grass is their sudden appearance and dissa
 - **Research** (sources in `docs/RESOURCES.md` §6; only github.com was fetchable, the rest is from search summaries): Ghost of Tsushima (GDC 2021: curved blades, rounded normals, clumps, edge-on thickening, fewer/wider far blades), GodotGrass, Unity-Grass, al-ro three.js grass (ground coloured like the grass so gaps read as grass; forward scatter `pow(dot(-V,L),n)`), Beer-Lambert sun penetration and gap fraction, the hotspot (opposition) effect, tallgrass prairie palette (bluestem bronze, turkeyfoot heads, silver seed heads).
 - **Grass now** (`src/world/World.js` `buildGrass`): clumps (2 % flower clumps, 22 % seeding) of curved 9-vertex blades in two world-anchored wrap tiles, both centred 0.75 × their half-size ahead of the camera (horizontal view direction; on the camera when looking straight down; `update()`). Inner tile `nearTile` 9 m (low 7.5) holds `nearShare` of the blades (medium 0.45, high 0.43, low 0.6) in tight bunches of 4–12; outer tile `farTile` 22 m (low 17) in loose groups of 2–6. Counts: low 36k, medium 76k, high 115k (main.js:40). Every fade goes by distance from the camera (`dcam`): inner thinning past 0.7–1.5 × nearTile, a fade before each tile's wrap edge, 55 % thinning from 9–24 m, ragged end at `uEdge` = 1.45 × farTile (24–31 m on medium). Blades outside the view (1 m margin, view space) and hidden blades exit the vertex shader early. Blades built in the `beginnormal_vertex` replacement (it runs before `begin_vertex`). Normal = face normal tilted by the bend, rounded across the width, blended to up with distance. `GRASS_LIGHT` replaces `lights_lambert_pars_fragment`: wrapped diffuse, back and forward transmission, sheen, sun penetration `exp(-0.35·dens·(1-t)/sinSun)`, hotspot, sky AO at the base. Gusts are a travelling noise shared with the ground.
 - **Far combs** (`buildFarGrass`): own tile RC 36 m centred 27 m ahead; take over from `uEdge` to `uReach` 58 m (ragged both ends); dropped where the camera looks down steeply (`cameraPosition.y / dcam` 0.12–0.25), where they showed as flat stars.
-- **Grass popping** (`docs/research/grass-popping.md`): every blade and comb test is binary (`hash < smoothstep(…)`, World.js:503–511, combs :690–701), so each one switches in a single frame. `tools/grass-pop-check.mjs` (medium, 1920×1080, 3 s shots): today 6,212 blade pops/s at a trot chase, 17,445 at a gallop (3.45 M px/s), 76–85 % of the popped px from the inner thinning at 6.3–13.5 m; combs 22–37 % of all popped px. Fix: the cull distance per blade `a + (b−a)·isst(r)` (`isst` = inverse smoothstep), height × `clamp((d − dcam)/3 + 0.5)`, `d ≥ a + 1.5`; the wrap fade keeps its 0.06·R band; combs scale height by `sqrt(s)`. Result: 0 pops at 60 and 30 fps, cover within 0.5 %, +23–29 % blades through the vertex shader. A 2 m band is clean at 60 fps only.
+- **Grass fade** (`FADE_FN` World.js:45–55, blades :516–530, combs :710–726; `docs/research/grass-popping.md` "Implementation results"): each blade and comb test is now the distance `d` at which it used to switch (`isst` = inverse smoothstep), and its height is × `fadeAt(d, dcam)` (combs × sqrt), a linear fade over `uFade` = 3 m centred on `d`, never starting before the ramp does (`hf`). The wrap fade keeps its 0.06·R band; the comb steep-view test fades over 0.03 in height/distance; the comb patch-density and flower tests stay hard. Render-only uses of `dcam` (width, 1 px minimum, light blend) are unchanged. Before: every test was binary, 6,200 blade pops/s at a trot chase and 17,400 at a gallop in the model, 76–85 % of the popped px from the inner thinning at 6.3–13.5 m.
 - **Coverage rule of thumb:** visible cover ∝ density × blade width × height / sin(view elevation). Tight clumps on a sparse lattice read as tufts on sand from above; loose groups and a ground that takes the canopy colour (`gap = exp(-1.1·dens/viewY)`, clump texture from 3 m) read as even cover.
 - **Ground and hills now:** ground = thatch streaks along the wind, dirt only in the thinnest patches, close-up straw; it turns into a grass-canopy colour by the view-angle gap fraction and with distance (`gCover`), glows toward the sun like the blades (`CANOPY_LIGHT`). One haze (`HAZE_FRAGMENT`, toward-sun tint, `HAZE_K` 0.55, hills 0.3) on grass, ground and hills, so there is no step where the blades end. `wFbm3` (3 octaves) for the patch noise, which grass and ground must share.
 - **Why midday and into-sun wash out** (scratch `probe.cjs`: scene rendered without post into a float target, luminance by region; desktop medium, orbit view unless noted):
@@ -69,18 +70,22 @@ most annoying thing wit the blades of grass is their sudden appearance and dissa
 
 ## Changes
 
-- `horse`, branch `grass-popping` (from `main` ccf667a): new `tools/grass-pop-check.mjs` (`node tools/grass-pop-check.mjs [fade B] [--fps 30] [--only gallop]`); new `docs/research/grass-popping.md`; `docs/IMPROVEMENTS.md` (reports table, Tier 1 rendering row, note in Suggested first PRs); `docs/RESOURCES.md` §8; this file. No change to the shader.
-- Open: #21 `ci-hardening` (head 0e6eb88, green). After it merges, watch the first `main` run's deploy-only `pages` job. Its HANDOVER.md differs in Task, Plan, Changes and Next, so whichever merges second needs `main` merged in and this file resolved.
-- Shared GLSL in `src/world/World.js`: `GROUND_FN`, `GRASS_LIGHT`, `CANOPY_LIGHT`, `HAZE_PARS`/`HAZE_FRAGMENT`, `CLOUD_FN`, `HILL_COLOR`; `applyExposure()` in `src/main.js` must follow `world.setTimeOfDay`.
+- `horse`, branch `grass-fade` (from `main` 0ee4ea8): `src/world/World.js` (`FADE_FN`, `uFade`, blade and comb fades; 449ce0c); `tools/grass-pop-check.mjs` (default mode = the shipped fade, `hard` = the old tests, `--band`; ca62c51); README World section (one bullet); `docs/RESOURCES.md` (popping sources moved from §8 to §6); `docs/IMPROVEMENTS.md` (row marked done); `docs/research/grass-popping.md` ("Implemented" note, "Implementation results"); this file.
+- Open: #21 `ci-hardening` (head 5a6b37f, green), waiting for "merge it". After it merges, watch the first `main` run's deploy-only `pages` job. Its HANDOVER.md differs from this one, so whichever merges second needs `main` merged in and this file resolved.
+- Shared GLSL in `src/world/World.js`: `FADE_FN`, `GROUND_FN`, `GRASS_LIGHT`, `CANOPY_LIGHT`, `HAZE_PARS`/`HAZE_FRAGMENT`, `CLOUD_FN`, `HILL_COLOR`; `applyExposure()` in `src/main.js` must follow `world.setTimeOfDay`.
 
 ## Verification
 
-- `node tools/grass-pop-check.mjs` (today), `fade 3` and `fade 2`, each at `--fps 60` and `30`: tables in the research report. A full run reproduces the tables exactly and takes about 40 s.
-- Not verified: the real shader (unchanged), GPU and phone frame time, how blades growing out of the ground at 6–13 m look in motion, comb `sqrt(s)` scaling. The model leaves out the horse's occlusion, the wind lean and lighting.
+- Model: `node tools/grass-pop-check.mjs` and `… hard`, each at `--fps 60` and `30`: 0 pops with the fade at both rates (before: 2,400–17,400 blade pops/s and 220–1,560 comb pops/s), cover +0.06 to +0.45 %, blades drawn +23–29 %. Table in the research report.
+- Real renders (scratch `fade/pop.cjs`: an ID buffer, each frame drawn with the grass culled for this and for the previous camera position, medium 1280×720, 30 fps, wind frozen, horse hidden): popped px/s 495,043 → 22,592 at a gallop chase, 140,748 → 711 at a trot chase; grass px a frame unchanged (−0.1 %). Popmaps: whole blades on `main`, specks (tips rising behind nearer blades) on the branch.
+- Cost (scratch `fade/gperf.cjs`: grass and ground only, 10 renders a run, 2 alternating runs; `grass-even.cjs perf`/`perf0` for the whole frame): grass +2 % on medium (orbit 1,009 → 1,027 ms; chase too noisy to separate), +7 % on low (orbit 517 → 553, chase 486 → 518); whole frame on medium 3,505/3,509 → 3,495/3,531 ms, on low too noisy (2,083–2,248 ms).
+- Look (scratch `fade/look/`, `fade/vid.cjs`): four still views on desktop medium look the same (mean difference 3.4–4.3 of 255, lower-half brightness equal within 0.1); a side-by-side 3 s gallop video (sent to the owner) shows the same density in its frames; it was not judged in motion here. Grass ends ≤ 58 m from the camera and the hills begin 180 m from the horse, so no slopes are involved.
+- Not verified: GPU and phone frame time; the gallop video watched in motion (the owner has it).
 
 ## Dead ends
 
 - Grass popping: a fade in threshold space (`clamp((r − thin·(1+δ) + δ)/δ)`) is about 1.25 m long where the smoothstep is steepest, so at 30 fps the gallop still pops (42,900/s at δ 0.35); interpolating in `thin` space has the same problem. A wrap fade B metres wide shrank blades beside the camera (side cover −21 %). Applying one fade three times cubed it (a sim bug, not a method failure). A one-sided fade (ending at today's switch) thins the near field.
+- Real-render pop check: the total of changed pixels between consecutive frames does not separate `main` from the fade (parallax changes most pixels anyway); per-instance pixel counts from an ID buffer do. In that patch the render-only `dcam` uses (width, 1 px minimum, light blend) must follow the render camera, not the cull camera, or every blade changes width between the two renders.
 - Grass evenness: tight 4–12 clumps across the whole field read as tufts on sand from 10–20 m; a ground gap coefficient of 0.55 left too much bare ground showing; an outer tile of 17 m with the edge at 26 m left the high orbit's mid band bare; dropping the combs only at 0.25–0.5 (height/distance) still showed them as stars from the steep orbit.
 - `low` near tile 6.5 m with 65 % of the blades: dense at the camera but visibly thin just behind the horse (thinning starts at 0.55 × the half-width from the tile centre).
 
@@ -104,7 +109,7 @@ most annoying thing wit the blades of grass is their sudden appearance and dissa
 
 ## Next
 
-Wait for the `grass-popping` PR's checks; merge only when the owner says "merge it". Then offer the implementation: the GLSL sketches in the report's "The method", update the tool's `now` mode to the new shader and rerun, then the render, look and cost checks in its "Verification plan". #21 likewise waits for "merge it".
+Wait for the checks on mselin/horse#23 (`grass-fade`, subscribed); merge only when the owner says "merge it". #21 `ci-hardening` likewise; whichever merges second merges `main` in and resolves this file. Candidate next tasks: GPU and phone frame time for the fade (perf overlay on real hardware); the remaining rows in `docs/IMPROVEMENTS.md`.
 
 ## Subagent files
 

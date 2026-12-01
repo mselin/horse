@@ -93,6 +93,7 @@ Researched for the far field: how renderers carry grass beyond the last blades (
 | Height fog and the Koschmieder relation (textbook) | One height-dependent haze for blades, ground and hills (thinner with altitude), and the world's edge fading into the sky |
 | Fewer, wider blades far away (Ghost of Tsushima, above) taken one step further: clump cards | 22 to ~55 m: fan-shaped clumps of five spikes (narrow base, uneven tips, some seed stalks), lit as the canopy with an up normal so they show only as texture; toward their ragged outer edge they shrink and take the ground's colour, so no ring shows |
 | Fins from [Lengyel et al. 2001](https://hhoppe.com/proj/fur/) (fur: shells plus fins on the silhouette) | Hill skylines: a strip on each convex edge of the hill mesh, unfolded only where one of its two faces turns toward the camera and the other away, turned across the view; a ragged top of grass with rounded bushes over the brush, antialiased by `fwidth` and alpha to coverage; it glows when backlit |
+| Grass that grows in and sinks instead of popping ([`grass-popping.md`](research/grass-popping.md) has the full list): Unreal's per-instance grass fade ([`FGrassVariety`](https://dev.epicgames.com/documentation/unreal-engine/API/Runtime/Landscape/FGrassVariety), [fading foliage by moving it below the ground](https://forums.unrealengine.com/t/how-do-you-fade-foliage-out-when-culling-in-the-distance/14364), [dithered grass fades cost frame rate](https://forums.unrealengine.com/t/dithered-lod-transition-on-grass-drops-frame-rate/404938)); Ghost of Tsushima's blade LOD blend (GDC 2021, above); the [Decima engine's LOD fade state](https://www.slideshare.net/guerrillagames/decima-engine-visibility-in-horizon-zero-dawn) (search summaries) | Every blade and far comb gets its own distance for each thinning test and grows out of the ground or sinks into it over 3 m there, instead of switching in one frame; a fade by distance needs no per-blade state, and no dithering |
 | Not used: shells ([Lengyel et al. 2001](https://hhoppe.com/proj/fur/), [Bakay et al. 2002](https://diglib.eg.org/handle/10.2312/egs20021030)), [parallax occlusion mapping](https://en.wikipedia.org/wiki/Parallax_occlusion_mapping), impostors | Shells show as stacked lines at the 2–4° view past 26 m; POM needs too many steps at grazing angles and gives no silhouette |
 
 ## 7. Research datasets (not bundled; possible future validation)
@@ -109,9 +110,6 @@ reports in [`research/`](research/): skinning and coat shading in
 [`look.md`](research/look.md), equine biomechanics and the licences of
 learned-motion data in [`motion.md`](research/motion.md), rendering and
 WebGPU status in [`render-perf.md`](research/render-perf.md), and GitHub,
-npm and CSP documentation in [`devops.md`](research/devops.md). The grass
-popping research ([`grass-popping.md`](research/grass-popping.md)) cites
-Unreal's per-instance grass fade, Ghost of Tsushima's blade LOD blend and the
-Decima engine's LOD fade state. The ranked
+npm and CSP documentation in [`devops.md`](research/devops.md). The ranked
 list is [`IMPROVEMENTS.md`](IMPROVEMENTS.md). Move a source into the sections
 above once the code uses it.

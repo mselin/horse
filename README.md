@@ -233,6 +233,12 @@ browser and the quality in use.
      out and the rest get wider. Blades thinner than a pixel are drawn one
      pixel wide with matching coverage (alpha to coverage), so far grass
      does not flicker
+   - wherever the field thins out (past the dense patch, from 9 m, at the
+     ragged end, where the far clumps take over and where they end), each
+     blade and clump has its own distance and grows out of the ground or
+     sinks into it over 3 m there, so none appears or vanishes in a single
+     frame as the camera moves (`docs/research/grass-popping.md`,
+     `node tools/grass-pop-check.mjs`)
    - past the blades the ground carries on as grass: thatch close up, then
      the canopy colour with clump texture filtered to the pixel size,
      canopy lighting that changes with the view angle, wind waves and
