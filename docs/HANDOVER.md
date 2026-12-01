@@ -16,7 +16,7 @@ continue with improvements
 
 1. `tests/smoke.mjs`: a PNG per pass in `smoke-screenshots/` (gitignored), `<pass>-failed.png` from a pass that throws; a failed screenshot is logged, not a failure. Check: local run passes with 3 PNGs showing the horse; a forced failure exits 1 and leaves `3-phone-failed.png`. **Done.**
 2. `ci.yml`: "Keep the smoke test's screenshots", `if: always()`, `actions/upload-artifact` v7.0.2 by SHA, `retention-days: 14`, `overwrite: true`. Check: actionlint and zizmor clean. **Done.**
-3. Docs (README smoke row, IMPROVEMENTS row and suggested PR 3, devops.md §11 status, this file), PR. Check: green, and the `smoke-screenshots` artifact listed on the PR run with 3 PNGs; merge when the owner says "merge it". **In progress.**
+3. Docs (README smoke row, IMPROVEMENTS row and suggested PR 3, devops.md §11 status, this file), PR. Check: green, and the `smoke-screenshots` artifact listed on the PR run with 3 PNGs; merge when the owner says "merge it". PR #26: run 46771495120 green, artifact listed. **Waiting for "merge it".**
 
 ## Established
 
@@ -81,6 +81,7 @@ continue with improvements
 ## Verification
 
 - `smoke-screenshots`, locally: `npm run build`; `npm run test:smoke` passed in 24 s with `1-no-webgl2.png` (640×360, the loader's message), `2-computer.png` (640×360, the horse cantering, HUD "Canter · right lead"), `3-phone.png` (1082×2202, low quality, touch controls; HUD still says Walk because `?still` draws no frame after the tap). Without `animations: 'disabled'` the computer frame showed the loader fading over the horse. Forced failure (tap on a missing button): exit 1, `3-phone-failed.png` written. actionlint and zizmor (offline) clean on `ci.yml`.
+- PR #26, run 46771495120 (1a8f15a): every check green; the upload step logged "there will be 3 files uploaded", 2,607,762 B, artifact `smoke-screenshots` (ID 15552631435) expires 2026-12-15. Not downloaded here: the zip comes from `productionresultssa13.blob.core.windows.net`, which this environment's network does not allow; the owner can open it from the run's Summary page.
 - #25 on `main`: run 46770272577 green and deployed; https://mselin.github.io/horse/ serves the CSP and referrer `<meta>` tags with `main-DXwmfUJj.js` and `main-Cv2N3lTQ.css`.
 - Grass fade (#23): 0 pops in the model at 30/60 fps; real renders 495,043 → 22,592 popped px/s at a gallop chase; grass cost +2 % (medium), +7 % (low) in software WebGL. Not verified: GPU and phone frame time; the side-by-side gallop video watched in motion (the owner has it).
 - Not verified for the CSP: Firefox and Safari (CI runs Chromium only).
@@ -112,7 +113,7 @@ continue with improvements
 
 ## Next
 
-Push `smoke-screenshots`, open the PR, wait for green and check the run's artifacts (`gh api repos/mselin/horse/actions/runs/<id>/artifacts`); merge (merge commit) only when the owner says "merge it". Candidate next tasks: GPU and phone frame time for the grass fade; the `low` near field seen from the phone's orbit (3-phone.png) still reads as tufts on bare ground; suggested PR 4 (motion quick wins).
+Merge https://github.com/mselin/horse/pull/26 (merge commit, `gh api -X PUT repos/mselin/horse/pulls/26/merge -f merge_method=merge -f sha=<head>`) only when the owner says "merge it" and its checks are green; then confirm `main`'s run uploads the artifact too. Candidate next tasks: GPU and phone frame time for the grass fade; the `low` near field seen from the phone's orbit (3-phone.png) still reads as tufts on bare ground; suggested PR 4 (motion quick wins).
 
 ## Subagent files
 
