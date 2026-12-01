@@ -1,5 +1,9 @@
 /* SPDX-License-Identifier: GPL-3.0-or-later
    Copyright (C) 2026 Mika Selin */
+/* lil-gui's own stylesheet, loaded as a file rather than injected as a <style>
+   (src/main.js: injectStyles false), so the page's Content-Security-Policy
+   can keep style-src to 'self'. First, so the rules below override it. */
+@import '../node_modules/lil-gui/dist/lil-gui.css';
 html,
 body {
   margin: 0;
@@ -99,7 +103,7 @@ canvas {
   opacity: 0.65;
   font-family: system-ui, sans-serif;
 }
-.lil-gui.root {
+.lil-gui.lil-root {
   --background-color: rgba(18, 13, 10, 0.82);
   --title-background-color: rgba(40, 28, 20, 0.95);
   --widget-color: #3a2a1f;

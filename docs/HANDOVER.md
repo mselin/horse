@@ -8,17 +8,17 @@ and "Known gaps" at the end of `docs/MOTION-NOTES.md`.
 
 ## Task
 
-implement the grass fade
+continue with improvements
 
-(Done: mselin/horse#23, merged as f53445b. This copy is on #21 `ci-hardening`, with `main` merged in after #23; #21 was picked earlier from suggested first PR 1 in `docs/IMPROVEMENTS.md` and waits for the owner's "merge it". Owner-only settings O1–O6 are reported, never changed from here.)
+(Picked: suggested first PR 2 in `docs/IMPROVEMENTS.md`, the CSP `<meta>` and the hygiene items left after #21. Branch `csp-hygiene` from `main` bfc7bfa. Owner-only settings O1–O7 are reported, never changed from here; no branch deletion.)
 
 ## Plan
 
-1. Grass popping: measure, research, write `docs/research/grass-popping.md` and `tools/grass-pop-check.mjs`. Check: green, merged on "merge it". **Done** (#22, merge 0ee4ea8).
-2. Grass fade: per-blade fade distance for each test, height × s (combs × sqrt(s)), `uFade` 3 m; the tool's default mode is the shipped fade, the old one `hard`; real renders, look and cost. Check: 0 pops in the model, fewer single-frame appearances in real renders, the same look, cost stated; green, merged on "merge it". **Done** (#23, merge f53445b).
-3. CI hardening, `ci.yml`: build job uploads the smoke-tested `dist/` (main only); `pages` becomes deploy-only (no checkout, no npm; one retry); cancel in progress only on PRs; `npm ci --ignore-scripts`; `npm audit signatures`; html-validate from the lockfile; `node-version-file: .nvmrc`. Check: actionlint/zizmor clean. **Done** (actionlint 1.7.12, zizmor 1.33.1 `--offline --persona auditor`: no findings).
-4. `.nvmrc` (24), `engines`, html-validate exact devDependency, `tools/size-check.mjs` + `test:size`; `dependabot.yml` npm with cooldown (three in its own PR); `SECURITY.md`. Check: clean-copy `npm ci --ignore-scripts`, motion, build, size, html-validate, smoke pass; size check fails with a low budget. **Done** (size js 226.7 of 240 kB after the fade, css 1.8 of 4 kB). `npm audit signatures` and Node 24 only run in CI.
-5. Docs (README CI table, IMPROVEMENTS status, this file), PR #21. Check: All checks passed after the merge of `main` f53445b; merge when the owner says "merge it"; then the first `main` run publishes through the deploy-only job. **Waiting for checks.**
+1. `vite.config.js`: `build.rollupOptions` → `rolldownOptions`. Check: `dist/` sha256 identical to `main`'s build. **Done** (identical).
+2. `cspMeta()` build plugin (devops.md §6): CSP with hashes of the inline scripts, `worker-src 'self' blob:`, referrer meta; strict `style-src 'self'` by loading lil-gui's stylesheet as a file (`injectStyles: false`), CSS budget 6,000 B. Check: hashes match the served scripts. **Done** (recomputed from `dist/index.html`; html-validate clean on it).
+3. `src/stats.js`: build the overlay with DOM and `textContent`, no `innerHTML`. Check: `?stats` overlay the same. **Done** (15 rows, same labels, nesting and values; captures alike).
+4. Smoke test: assert the CSP and referrer metas, fail on any `securitypolicyviolation`. Check: passes; fails without `blob:` and with an inline script changed after hashing. **Done** (both negative runs exit 1, violation named).
+5. Docs (README checks and policy, ci.yml comment, IMPROVEMENTS rows, devops.md §6/§14 status, this file), PR. Check: green; merge when the owner says "merge it". **In progress.**
 
 ## Established
 
@@ -27,6 +27,8 @@ implement the grass fade
 - **Bake cache:** IndexedDB, keyed by the sculpt; bump `v` (src/horse/cache.js:16, now 6) whenever bake output changes.
 - **Gaits:** parameter tables in `src/horse/gaits.js` (canter :84, gallop :132, thresholds :171). Duty falls from `duty` to `dutyFast` across each gait's speed range. Canter/gallop are defined for the right lead; `rockPeak`, `nodPeak`, `rockPivot`, `hindLag`, `headOpen`, `leadReach` drive the asymmetric gaits.
 - **Locomotion** (`src/horse/Locomotion.js`): per-leg cycles with catch-up in swing; leads via `role()` :204 (left lead = mirror table), strike-off anchor :283, flying change in a suspension :327, rocking pivot :470, hind follow-through :558, leg IK `solveLeg` :587 (hind hock opens with the stifle in stance).
+- **Content-Security-Policy** (`vite.config.js` `CSP`, `cspMeta()`): written into `dist/index.html` after `<meta charset>` at build time, with the SHA-256 of each inline script (the error-handler and the `nomodule` script); the dev server has none. `worker-src` needs `blob:` for the module-worker probe (src/support.js:87). `style-src 'self'`: lil-gui is built with `injectStyles: false` (src/main.js:416) and its stylesheet is `@import`ed first in `src/style.css` (lil-gui's `exports` has no CSS entry, hence the `node_modules` path; it must come first because its `.autoPlace` rule has the same specificity as ours). Setting `el.style` from JS is not affected; `setAttribute('style')` and `<style>` would be.
+- **lil-gui theme:** `src/style.css` targeted `.lil-gui.root`, but lil-gui 0.21 sets `.lil-root`, so the brown theme had never applied (panel showed lil-gui's default #1f1f1f). Fixed to `.lil-gui.lil-root`.
 - **Checks** (README.md:205): CI jobs Site checks (html-validate), Build and browser smoke test (`npm run test:motion`, `npm run build`, `npm run test:smoke`), All checks passed, Publish the horse (Pages, `main` only). Ruleset 27807252 requires both "Build and browser smoke test" and "All checks passed"; admins can bypass it (`bypass_mode: always`), so "no direct push" holds only by practice (docs/research/devops.md "Current state").
 - **Motion check limits** (tools/motion-check.mjs:14) and plan (:27); it also fails if a left-turn canter is not on the left lead.
 - **Gait dropdown** (src/main.js:249, :314): bound to `gaitShown`, which `setGaitIndex` keeps current, with lil-gui `listen()`; it used to be bound to a throwaway `{ gait: 'Standing' }`, so keys, the demo tour and `?gait=` never showed in it. Keys pressed while the panel has focus are ignored by design (src/main.js:258).
@@ -68,20 +70,21 @@ implement the grass fade
   - #17 far grass: comb clumps out to about 55 m, grass and bush fringe on the hill skylines (merge e9dde0c)
   - #18 grass back faces rounded outward; fuller near grass on `low` (merge ebd099e)
   - #19 improvement research (`docs/IMPROVEMENTS.md`, `docs/research/`); #20 grass keyed to the camera (ccf667a); #22 grass-popping research (0ee4ea8); #23 grass grows in and sinks instead of popping (f53445b)
+  - #21 CI hardening (bfc7bfa): tested `dist/` deployed by a deploy-only Pages job; its first `main` run 46623984753 deployed on the first try
 
 ## Changes
 
-- `horse`, branch `ci-hardening` (#21, from `main` ccf667a, `main` f53445b merged in): `.github/workflows/ci.yml` (tested `dist/` uploaded by the build job on main; deploy-only `pages` job with one retry; PR-only cancelling; `npm ci --ignore-scripts`; `npm audit signatures`; html-validate from the lockfile; `.nvmrc`), `.nvmrc` 24, `package.json` (`engines >=22.12`, `test:size`, html-validate 11.21.1 exact; the lockfile's stale root licence MIT → GPL-3.0-or-later), `tools/size-check.mjs`, `.github/dependabot.yml` (npm, cooldowns, three separate), `SECURITY.md`, README "Checks and publishing", IMPROVEMENTS row.
-- Merged: #22 `grass-popping` (0ee4ea8): `tools/grass-pop-check.mjs`, `docs/research/grass-popping.md`, IMPROVEMENTS rows. #23 `grass-fade` (f53445b): `src/world/World.js` (`FADE_FN`, `uFade`, blade and comb fades); `tools/grass-pop-check.mjs` (default mode = the shipped fade, `hard` = the old tests, `--band`); README World bullet; RESOURCES (popping sources in §6); IMPROVEMENTS row done; the research report's "Implementation results".
+- `horse`, branch `csp-hygiene` (from `main` bfc7bfa): `vite.config.js` (`rolldownOptions`, `CSP`, `cspMeta()`), `src/main.js` (`injectStyles: false`), `src/style.css` (lil-gui stylesheet `@import`, `.lil-root` theme fix), `src/stats.js` (`h()`/`row()` DOM builders, `replaceChildren`), `tests/smoke.mjs` (CSP violations via `exposeFunction` + `securitypolicyviolation`, policy and referrer asserted), `tools/size-check.mjs` (CSS 6,000 B), `.github/workflows/ci.yml` (comment), README "Checks and publishing", IMPROVEMENTS, devops.md §6/§14 status.
+- Merged: #21 `ci-hardening` (bfc7bfa); #22 (0ee4ea8); #23 (f53445b).
 - Shared GLSL in `src/world/World.js`: `FADE_FN`, `GROUND_FN`, `GRASS_LIGHT`, `CANOPY_LIGHT`, `HAZE_PARS`/`HAZE_FRAGMENT`, `CLOUD_FN`, `HILL_COLOR`; `applyExposure()` in `src/main.js` must follow `world.setTimeOfDay`.
 
 ## Verification
 
-- CI hardening: actionlint 1.7.12 and zizmor 1.33.1 (`--offline --persona auditor`) clean; a clean `git archive` copy on Node 22 passes `npm ci --ignore-scripts`, motion, build, size (js 226.1 of 240 kB, css 1.8 of 4 kB), html-validate and smoke; the size check fails with a low budget. #21's own run was green at 5a6b37f. Not verified: the deploy-only `pages` job, which runs only on `main`.
-- Grass fade, model: `node tools/grass-pop-check.mjs` and `… hard`, each at `--fps 60` and `30`: 0 pops with the fade at both rates (before: 2,400–17,400 blade pops/s and 220–1,560 comb pops/s), cover +0.06 to +0.45 %, blades drawn +23–29 %. Table in the research report.
-- Grass fade, real renders (scratch `fade/pop.cjs`: an ID buffer, each frame drawn with the grass culled for this and for the previous camera position, medium 1280×720, 30 fps, wind frozen, horse hidden): popped px/s 495,043 → 22,592 at a gallop chase, 140,748 → 711 at a trot chase; grass px a frame unchanged (−0.1 %). What is left: tips rising behind nearer blades.
-- Grass fade, cost (scratch `fade/gperf.cjs`, software WebGL): grass alone +2 % on medium, +7 % on low; whole frame on medium within noise. Look (scratch `fade/look/`, `fade/vid.cjs`): four still views the same (mean difference 3.4–4.3 of 255); grass ends ≤ 58 m from the camera, hills begin 180 m from the horse.
-- Not verified: GPU and phone frame time for the fade; the side-by-side gallop video watched in motion (the owner has it).
+- `csp-hygiene`, locally: `npm run test:motion` passed; `npm run build`; `npm run test:size` js 226.7 of 240 kB, css 4.5 of 6.0 kB; `npx html-validate dist/index.html` clean; `npm run test:smoke` passed (0 violations in all three passes). Negative: `worker-src 'self'` only → three `worker-src blocked blob` violations, fail; one space added to the inline script in `dist/index.html` → `script-src-elem blocked inline`, exit 1.
+- Look (scratch `csp/look.mjs`, `before/` = `main`, `after/` = branch, `?quality=low&stats&freeze`): stats overlay 15 rows, same structure and values (only the empty class's trailing space gone); GUI at the same place and width, now in the brown theme with `system-ui`; the injected `<style>` is gone, one stylesheet link; 0 errors.
+- #21 on `main`: run 46623984753 green, deploy-only job published on the first try; the live site serves the grass-fade bundle.
+- Grass fade (#23): 0 pops in the model at 30/60 fps; real renders 495,043 → 22,592 popped px/s at a gallop chase; grass cost +2 % (medium), +7 % (low) in software WebGL. Not verified: GPU and phone frame time; the side-by-side gallop video watched in motion (the owner has it).
+- Not verified for the CSP: Firefox and Safari (CI runs Chromium only); the live page after deploy.
 
 ## Dead ends
 
@@ -110,7 +113,7 @@ implement the grass fade
 
 ## Next
 
-Wait for #21's checks on the merge of `main` f53445b; merge (merge commit) only when the owner says "merge it", then watch the first `main` run's deploy-only `pages` job. Candidate next tasks: GPU and phone frame time for the grass fade (perf overlay on real hardware); the next suggested first PRs in `docs/IMPROVEMENTS.md`.
+Open the `csp-hygiene` PR, wait for green; merge (merge commit) only when the owner says "merge it", then check the live page's `<meta http-equiv="Content-Security-Policy">`. Candidate next tasks: suggested first PR 3 in `docs/IMPROVEMENTS.md` (smoke-test screenshots as CI artifacts); GPU and phone frame time for the grass fade.
 
 ## Subagent files
 

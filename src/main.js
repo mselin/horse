@@ -412,7 +412,8 @@ function updateDemo(dt) {
 // ---------------------------------------------------------------------------
 // GUI
 // ---------------------------------------------------------------------------
-const gui = new GUI({ title: 'Horse' });
+// lil-gui's stylesheet comes from src/style.css (see the Content-Security-Policy)
+const gui = new GUI({ title: 'Horse', injectStyles: false });
 const fMove = gui.addFolder('Movement');
 fMove.add(state, 'demo').name('Demo tour');
 // listen(): keys, the demo tour and ?gait= change the gait too

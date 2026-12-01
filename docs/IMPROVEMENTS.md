@@ -53,8 +53,8 @@ Each is a small PR. The order inside the tier is the suggested build order
 | Item | Impact | Where | Verify |
 | --- | --- | --- | --- |
 | **CI hardening PR** (done in `ci-hardening`; the deploy job keeps one retry, and three.js gets its own Dependabot PR). Deploy the `dist/` that was tested, from a deploy-only Pages job that never runs `npm` (today the Pages job runs `npm ci` and the build with `pages: write` + `id-token: write`, ci.yml:69-114). Do not cancel `main` deploys (`cancel-in-progress` only for PRs, ci.yml:12-14). `npm ci --ignore-scripts`, `npm audit signatures`, html-validate pinned in devDependencies (it floats today, ci.yml:29). Node from `.nvmrc` (24) via `node-version-file`, `engines >=22.12`. A bundle-size budget `test:size` (JS 240,000 / CSS 4,000 B gzip; today 225.6 kB / 1.8 kB). `dependabot.yml` for npm (monthly, 7/14-day cooldown, grouped). `SECURITY.md` | High (supply chain) | `.github/workflows/ci.yml`; target file in [devops Appendix A](research/devops.md#appendix-a-target-githubworkflowsciyml-proposals-2-7-8-10-12), linted clean with actionlint and zizmor; new `tools/size-check.mjs`, `.nvmrc`, `.github/dependabot.yml`, `SECURITY.md` | The PR's own run, then the first `main` deploy; actionlint |
-| **Content-Security-Policy and referrer policy as `<meta>`**, generated at build time by a small Vite plugin: `default-src 'none'; script-src 'self' <hashes>; style-src 'self' 'unsafe-inline'; worker-src 'self' blob:; connect-src 'self'; img-src 'self' data: blob:; font-src 'self' data:; object-src 'none'; base-uri 'none'; form-action 'none'` | Medium (defence in depth) | `vite.config.js` (`cspMeta()` plugin); both HTML entry points | Already tried during research: the smoke test passes with 0 violations, and removing `blob:` makes it fail. See the CSP note under [interactions](#where-proposals-interact) |
-| **Hygiene PR**: lockfile licence says MIT (package-lock.json:10) against GPL-3.0-or-later; `build.rollupOptions` → `rolldownOptions` (deprecated in Vite 8); the stale comment at ci.yml:54-55; the README CI table (it says only "All checks passed" is required; both it and "Build and browser smoke test" are); `stats.js` `innerHTML` → `textContent` | Low | see [devops 14](research/devops.md#14-small-hygiene-items-one-pr) | `npm run build`, CI |
+| **Content-Security-Policy and referrer policy as `<meta>`** (done in `csp-hygiene`, with the strict `style-src 'self'`: lil-gui's stylesheet is loaded as a file, the CSS budget raised to 6,000 B; the smoke test also asserts the policy and fails on any `securitypolicyviolation`), generated at build time by a small Vite plugin: `default-src 'none'; script-src 'self' <hashes>; style-src 'self' 'unsafe-inline'; worker-src 'self' blob:; connect-src 'self'; img-src 'self' data: blob:; font-src 'self' data:; object-src 'none'; base-uri 'none'; form-action 'none'` | Medium (defence in depth) | `vite.config.js` (`cspMeta()` plugin); both HTML entry points | Already tried during research: the smoke test passes with 0 violations, and removing `blob:` makes it fail. See the CSP note under [interactions](#where-proposals-interact) |
+| **Hygiene PR** (done: the licence, ci.yml comment and README table in #21; `rolldownOptions` (same `dist/` byte for byte) and `stats.js` without `innerHTML` in `csp-hygiene`; deleting the stale branch is O7): lockfile licence says MIT (package-lock.json:10) against GPL-3.0-or-later; `build.rollupOptions` → `rolldownOptions` (deprecated in Vite 8); the stale comment at ci.yml:54-55; the README CI table (it says only "All checks passed" is required; both it and "Build and browser smoke test" are); `stats.js` `innerHTML` → `textContent` | Low | see [devops 14](research/devops.md#14-small-hygiene-items-one-pr) | `npm run build`, CI |
 | **Keep the smoke test's screenshots** as a CI artifact on every run (visual regression, step 1) | Medium: today a broken shader or lighting change passes CI if it logs no error | `tests/smoke.mjs`, an `upload-artifact` step | Download the artifact from the PR run |
 
 ### Motion
@@ -130,7 +130,10 @@ Each is a small PR. The order inside the tier is the suggested build order
   `'unsafe-inline'` for styles by loading lil-gui's stylesheet as a file
   (`injectStyles: false`). That file is 3,234 B gzip, which with today's
   1.8 kB would break the 4,000 B CSS budget; raise it to about 6,000 B if
-  that option lands.
+  that option lands. Done in `csp-hygiene`: CSS 4.5 of 6.0 kB. Loading the
+  file also showed that `src/style.css` had targeted `.lil-gui.root`, a class
+  lil-gui 0.21 no longer sets (it is `.lil-root`), so the panel's brown theme
+  had never applied; it does now.
 - **JS budget.** The meshopt decoder adds about 7.5 KiB; a lazy lil-gui saves
   about 7.7 KiB. The 240,000 B budget has room for both.
 - **Screenshots before look work.** Look changes are mostly shader changes,
@@ -158,7 +161,7 @@ The grass-popping fix ([grass-popping](research/grass-popping.md)) is done
 1. CI hardening (deploy the tested `dist/`, `--ignore-scripts`, signatures,
    pinned html-validate, `.nvmrc`, size budget, Dependabot config,
    `SECURITY.md`), with the owner actions O1–O6 alongside.
-2. CSP `<meta>` and the hygiene items.
+2. CSP `<meta>` and the hygiene items (done in `csp-hygiene`).
 3. Smoke-test screenshots as artifacts.
 4. Motion quick wins: lean (P2, and fix MOTION-NOTES), gallop pitch (P1),
    load-gated speed steps (P5), pastern (P9).

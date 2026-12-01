@@ -538,6 +538,11 @@ updates:
 
 #### 6. Add a Content-Security-Policy and referrer policy as `<meta>`, generated at build time
 
+**Status:** done in `csp-hygiene`, with option (a) below (strict `style-src 'self'`, lil-gui's stylesheet
+`@import`ed at the top of `src/style.css`) and the CSS budget at 6,000 B. The smoke test asserts the policy
+and reports every `securitypolicyviolation`; it fails without `blob:` and when an inline script changes after
+hashing (both checked).
+
 - **Impact:** Medium (defence in depth: today there is no injection sink fed by untrusted input). **Effort:** S.
 - **Risk:** low. A wrong policy breaks the page, but the smoke test catches it. I checked this: removing
   `blob:` makes `npm run test:smoke` fail with three `console.error: Creating a worker from 'blob:…' violates
@@ -975,6 +980,10 @@ jobs:
 ---
 
 #### 14. Small hygiene items (one PR)
+
+**Status:** the licence, the required-check comment and the README table were done in #21; `rolldownOptions`
+(identical `dist/` by sha256) and `stats.js` without `innerHTML` in `csp-hygiene`. Deleting the stale branch
+is owner action O7. Trusted Types still cannot be enforced: lil-gui itself sets `innerHTML`.
 
 - **Impact:** Low. **Effort:** S. **Risk:** none.
 - **Lockfile root licence.** Run `npm install --package-lock-only --ignore-scripts`.

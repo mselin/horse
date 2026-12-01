@@ -278,7 +278,7 @@ scripts run, on the Node version in `.nvmrc`:
 | Job | What it checks |
 | --- | --- |
 | Site checks | HTML against the standard, with html-validate (pinned in the lockfile); `npm audit signatures` checks every installed package's npm registry signature and, where published, its provenance |
-| Build and browser smoke test | `npm run test:motion`, then `npm run build`, `npm run test:size` and `npm run test:smoke`. **The size check** fails if the gzipped JavaScript or CSS outgrows the budget in `tools/size-check.mjs`; raise it on purpose in the pull request that needs it. **The motion check** drives the locomotion headless through every gait, turns and a halt, and fails on reach error, planted-hoof slip, trunk acceleration spikes, NaNs, a horse that doesn't settle, or a canter on a left turn that isn't on the left lead. **The smoke test** loads the built site in headless Chromium with software WebGL three times: without WebGL 2, where the loader must say why; on a computer, where it bakes the horse, canters, renders a frame and checks that the Gait dropdown shows the canter and no touch controls are shown; and as a phone (Pixel 7), which must start at low quality with the on-screen controls, and a tap on faster must take over from the demo tour. It fails on any page or console error |
+| Build and browser smoke test | `npm run test:motion`, then `npm run build`, `npm run test:size` and `npm run test:smoke`. **The size check** fails if the gzipped JavaScript or CSS outgrows the budget in `tools/size-check.mjs`; raise it on purpose in the pull request that needs it. **The motion check** drives the locomotion headless through every gait, turns and a halt, and fails on reach error, planted-hoof slip, trunk acceleration spikes, NaNs, a horse that doesn't settle, or a canter on a left turn that isn't on the left lead. **The smoke test** loads the built site in headless Chromium with software WebGL three times: without WebGL 2, where the loader must say why; on a computer, where it bakes the horse, canters, renders a frame and checks that the Gait dropdown shows the canter and no touch controls are shown; and as a phone (Pixel 7), which must start at low quality with the on-screen controls, and a tap on faster must take over from the demo tour. It fails on any page or console error, on any Content-Security-Policy violation, and if the built page carries no policy |
 | All checks passed | Succeeds only if every job above did. Merging requires it, and the ruleset also still requires Build and browser smoke test by name |
 | Publish the horse | On `main` only, after all checks pass: deploys with GitHub Pages, to https://mselin.github.io/horse/, the very `dist/` the smoke test loaded. The job only deploys (no checkout, no npm), so no dependency code runs where a Pages token can be minted |
 
@@ -288,6 +288,15 @@ straight to `main`, force-pushing and deleting the branch are blocked for
 everyone except repository admins: the ruleset lets admins bypass it, so for
 them these rules are a convention, not a guarantee. Closing that gap is owner
 action O3 in [docs/IMPROVEMENTS.md](docs/IMPROVEMENTS.md).
+
+The built page carries a Content-Security-Policy and a referrer policy in
+`<meta>` tags, because GitHub Pages cannot send headers. `vite.config.js`
+writes them at build time: nothing loads from another site, scripts and
+styles come only from the site's own files (the two small inline scripts in
+`index.html` are allowed by their SHA-256 hashes, worked out from the final
+HTML), and workers only from the site or a `blob:` URL. A new kind of
+resource needs its directive there; the smoke test fails on any violation.
+The development server runs without a policy.
 
 Dependabot proposes updates for the pinned actions and the npm packages once
 a month, each release at least a week old (three.js in its own pull
