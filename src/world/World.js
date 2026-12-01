@@ -42,6 +42,18 @@ float wFbm3(vec2 p){ float s=0.0, a=0.5; for(int i=0;i<3;i++){ s+=a*wNoise(p); p
 float wHot(vec3 v, vec3 l){ float cg = dot(v, l); return 1.0 + 0.3 / (1.0 + sqrt(max(1.0 - cg, 0.0) / max(1.0 + cg, 1e-4)) / 0.06); }
 `;
 
+// Grass and far combs grow out of the ground and sink into it instead of popping
+// (docs/research/grass-popping.md). Each one gets its own distance for every thinning
+// test: isst() inverts smoothstep(0, 1, x), so a random r gives the distance at which a
+// smoothstep ramp would reach it, and the field thins along the same curve as a hard cut.
+// fadeAt() is the share of the height left at camera distance dcam for a cut at d: it
+// falls linearly over uFade metres centred on d (3 m: 7 frames at 30 fps at a gallop).
+const FADE_FN = /* glsl */ `
+uniform float uFade;
+float isst(float y){ return 0.5 - sin(asin(1.0 - 2.0 * clamp(y, 0.0, 1.0)) / 3.0); }
+float fadeAt(float d, float dcam){ return clamp((d - dcam) / uFade + 0.5, 0.0, 1.0); }
+`;
+
 // Lighting for thin grass blades (replaces Lambert's direct term): diffuse on
 // the lit side, light through the blade from behind, a bright forward glow
 // when looking toward the sun, and a faint waxy sheen. directLight.color
@@ -458,6 +470,7 @@ export class World {
       uEdge: { value: EDGE },
       uHorse: { value: new THREE.Vector3() },
       uPx: { value: 1e-3 }, // width of a pixel per metre of distance, set each frame
+      uFade: { value: 3 }, // metres over which a blade or comb grows in or sinks (FADE_FN)
     };
     mat.onBeforeCompile = (sh) => {
       Object.assign(sh.uniforms, this.grassUniforms, this.hazeUniforms);
@@ -475,7 +488,8 @@ export class World {
           varying vec4 vGInfo;
           varying vec3 vGUp, vGFace, vGRound;
           varying vec3 vWPos;
-          ${GROUND_FN}`
+          ${GROUND_FN}
+          ${FADE_FN}`
         )
         // the whole blade is built here, before the normal is needed
         .replace(
@@ -496,28 +510,34 @@ export class World {
           float t = position.y;
           // all fades go by the distance from the camera, so the grass is densest in the
           // foreground wherever the camera is: the inner tile thins out over 0.7-1.5 of its
-          // half-size, the outer one by half from 9 to 24 m; fewer but wider blades far away.
+          // half-size, all blades by half from 9 to 24 m; fewer but wider blades far away.
           // Blades also thin out before their tile's wrap edge (behind the camera or far to the
-          // side), so none pops when the tiles move with the camera.
+          // side), so none pops when the tiles move with the camera. Each blade has its own
+          // distance for each test (FADE_FN) and sinks into the ground over uFade metres there;
+          // s is the share of its height that is left.
           float dcam = length(wpos - cameraPosition.xz);
-          float wrap = smoothstep(0.86, 0.98, max(abs(rel.x), abs(rel.y)) / tileR);
-          float thin = aOff.w < 0.0 ? smoothstep(uRI * 0.7, uRI * 1.5, dcam) : 0.0;
-          thin = max(max(thin, wrap), smoothstep(9.0, 24.0, dcam) * 0.55);
+          float hsh = wHash(aOff.xy * 1.37);
+          float hf = 0.5 * uFade; // no fade starts before its ramp does
+          // the wrap fade stays inside the old band, 0.86-0.98 of the half-size, so blades
+          // beside the camera keep their height
+          float s = clamp((0.92 + 0.06 * isst(hsh) - max(abs(rel.x), abs(rel.y)) / tileR) / 0.06, 0.0, 1.0);
+          if (aOff.w < 0.0) s = min(s, fadeAt(uRI * 0.7 + max(uRI * 0.8 * isst(hsh), hf), dcam));
+          if (hsh < 0.55) s = min(s, fadeAt(9.0 + max(15.0 * isst(hsh / 0.55), hf), dcam));
           // the outer tile ends raggedly: its edge wanders between 0.75 and 0.97 of uEdge (fixed
-          // to the ground, so it does not swim), and toward it whole clumps drop out rather than shrink
+          // to the ground, so it does not swim), and toward it whole clumps sink rather than shrink
           float er = uEdge * (0.97 - 0.22 * wNoise(wpos * 0.09));
           float edge = aOff.w > 0.0 ? 1.0 - smoothstep(er - 0.25 * uEdge, er, dcam) : 1.0;
-          // flowers only in a few patches
-          bool gone = wHash(aOff.xy * 1.37) < thin || fract(aMeta.w * 61.7) > edge || kind > 1.5 && wNoise(wpos * 0.15) < 0.55;
-          // a blade that is not drawn skips the rest (its triangles collapse off screen)
-          if (gone) { gl_Position = vec4(0.0, 0.0, -2.0, 1.0); return; }
+          if (aOff.w > 0.0) s = min(s, fadeAt(er - 0.25 * uEdge + max(0.25 * uEdge * isst(1.0 - fract(aMeta.w * 61.7)), hf), dcam));
+          // a blade that is not drawn skips the rest (its triangles collapse off screen);
+          // flowers only in a few patches (fixed to the ground, so that test stays hard)
+          if (s <= 0.0 || kind > 1.5 && wNoise(wpos * 0.15) < 0.55) { gl_Position = vec4(0.0, 0.0, -2.0, 1.0); return; }
           // patches: bare ground where the noise is low, taller grass where it is high
           float patchN = wFbm3(wpos * 0.08);
           float dens = smoothstep(0.15, 0.5, patchN);
           float h = 0.45 * abs(aOff.w) * (0.5 + 0.5 * dens) * (0.75 + 0.5 * wNoise(wpos * 0.35));
           if (kind > 1.5) h = 0.42 * abs(aOff.w) * (0.8 + 0.4 * dens);
           if (dens < 0.02 && kind < 1.5 && rb < 0.6) h = 0.0;
-          h *= mix(0.6, 1.0, edge);
+          h *= mix(0.6, 1.0, edge) * s;
           // width profile: blades taper to a point; seed stems are thin with a spindle head; flowers a round head
           float w = 0.024 * (0.75 + 0.5 * rb) * (1.0 - pow(t, 1.4) * 0.9);
           if (kind > 0.5) w = t > 0.8 ? (kind > 1.5 ? 0.034 : 0.022) : (t > 0.6 ? 0.007 : 0.005);
@@ -677,6 +697,7 @@ export class World {
           varying vec3 vCC, vWPos;
           ${HAZE_PARS}
           ${GROUND_FN}
+          ${FADE_FN}
           ${CLOUD_FN}`
         )
         .replace(
@@ -685,21 +706,31 @@ export class World {
           vec2 wpos = uCenterC.xz + rel;
           float dcam = length(wpos - cameraPosition.xz);
           float rnd = aC.z;
-          // the blades' ragged edge (as in their shader): the clumps take over as the blades drop out
+          // like the blades, each clump has its own distance for each test and grows out of the
+          // ground or sinks into it over uFade metres there (FADE_FN); s is the share left
+          float rr = fract(rnd * 61.7);
+          float hf = 0.5 * uFade;
+          // the blades' ragged edge (as in their shader): the clumps take over as the blades sink
           float er = uEdge * (0.97 - 0.22 * wNoise(wpos * 0.09));
-          float inner = smoothstep(er - 0.25 * uEdge, er, dcam);
+          float s = clamp((dcam - (er - 0.25 * uEdge + max(0.25 * uEdge * isst(rr), hf))) / uFade + 0.5, 0.0, 1.0);
           // and end raggedly themselves, where the ground's clump texture carries on, and before
-          // their tile's wrap edge
+          // their tile's wrap edge (that fade inside its old band, 0.88-0.98 of the half-size)
           float eo = uReach * (0.96 - 0.22 * wNoise(wpos * 0.05 + 3.7));
-          float outer = (1.0 - smoothstep(eo - 12.0, eo, dcam)) * (1.0 - smoothstep(0.88, 0.98, max(abs(rel.x), abs(rel.y)) / uRC));
+          float cheb = max(abs(rel.x), abs(rel.y));
+          s = min(s, fadeAt(eo - 12.0 + min(12.0 * isst(1.0 - rr), 12.0 - hf), dcam));
+          s = min(s, clamp(((0.93 + 0.05 * isst(rr)) * uRC - cheb) / (0.05 * uRC), 0.0, 1.0));
+          float outer = (1.0 - smoothstep(eo - 12.0, eo, dcam)) * (1.0 - smoothstep(0.88, 0.98, cheb / uRC));
           // they are upright cards made to be seen at a grazing angle: looked down on, they show as
-          // flat spiky cut-outs, so there they give way to the ground's canopy
-          float steep = 1.0 - smoothstep(0.12, 0.25, cameraPosition.y / max(dcam, 0.5));
+          // flat spiky cut-outs, so there they give way to the ground's canopy, each at its own
+          // slope of the view (height / distance 0.12-0.25), fading over 0.03 of it
+          s = min(s, clamp((0.12 + 0.13 * isst(1.0 - rr) - cameraPosition.y / max(dcam, 0.5)) / 0.03 + 0.5, 0.0, 1.0));
           float patchN = wFbm3(wpos * 0.08);
           float dens = smoothstep(0.15, 0.5, patchN);
-          // fewer clumps in the thin patches; one that is not drawn collapses off screen
-          if (fract(rnd * 61.7) > inner * outer * steep * (0.2 + 0.8 * dens)) { gl_Position = vec4(0.0, 0.0, -2.0, 1.0); return; }
-          float h = 0.45 * aC.w * (0.5 + 0.5 * dens) * (0.75 + 0.5 * wNoise(wpos * 0.35)) * mix(0.3, 1.0, outer);
+          // fewer clumps in the thin patches (fixed to the ground, so a hard test on a second
+          // random); one that is not drawn collapses off screen
+          if (s <= 0.0 || fract(rnd * 29.7) > 0.2 + 0.8 * dens) { gl_Position = vec4(0.0, 0.0, -2.0, 1.0); return; }
+          // its width follows its height, so with the square root its area follows s
+          float h = 0.45 * aC.w * (0.5 + 0.5 * dens) * (0.75 + 0.5 * wNoise(wpos * 0.35)) * mix(0.3, 1.0, outer) * sqrt(s);
           float W = h * (1.0 + 0.8 * fract(rnd * 13.3));
           float x = position.x, t = position.y;
           // notches between the spikes: uneven, so the clump has no flat body edge

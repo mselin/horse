@@ -6,6 +6,11 @@ references are as of that commit. The numbers come from
 repository and can be rerun. The ranked list across all areas is
 [`docs/IMPROVEMENTS.md`](../IMPROVEMENTS.md).
 
+**Implemented** in #23 (`FADE_FN` in `src/world/World.js`), as
+recommended here with a 3 m band. The measured results, including real renders,
+are in [Implementation results](#implementation-results). "Today" in the rest of
+this report means the shader before that change.
+
 ## Scope
 
 The owner's request, verbatim: "most annoying thing wit the blades of grass is their sudden appearance and dissappearance in viewport. Research a method to fix that."
@@ -38,12 +43,7 @@ The owner's request, verbatim: "most annoying thing wit the blades of grass is t
   - **Unreal:** grass has a per-instance fade value for this (`PerInstanceFadeAmount`). Developers have used it to sink grass below the ground instead of dithering it out, and they report that dithered fades cost frame rate.
   - **Ghost of Tsushima:** reportedly blends its blade LODs by moving vertices rather than switching them.
   - All of these are search summaries; see [Sources](#sources).
-- **Not verified yet:**
-  - nothing in the real shader has been changed;
-  - there are no GPU or phone frame times;
-  - nobody has yet looked at blades growing out of the ground in motion.
-
-  The implementation PR has to check all of these; see [Verification plan](#verification-plan).
+- **Verified since, in the implementation** (see [Implementation results](#implementation-results)): real renders of a gallop and a trot chase, cover, and frame time in software WebGL. Still not measured: GPU and phone frame times.
 
 ## How the grass is culled today
 
@@ -95,8 +95,9 @@ It runs five three-second camera paths, each with a straight-line camera:
 
 **Run it:**
 
-- `node tools/grass-pop-check.mjs` measures today's shader;
-- `node tools/grass-pop-check.mjs fade 3` measures the proposed fade;
+- `node tools/grass-pop-check.mjs hard` measures the shader as it was (the tables in this report);
+- `node tools/grass-pop-check.mjs` measures the fade as shipped (it was `fade 3` when this report was written);
+- `--band 2` sets another band width;
 - `--fps 30` changes the frame rate;
 - `--only gallop` picks the shots whose name contains the word.
 
@@ -240,7 +241,7 @@ float h = /* as today, :702 */ * sqrt(s);
 
 - The steep-view fade is a band in the ratio camera height ÷ distance (0.03 wide), not in metres, because it changes when the camera rises.
 - The grass casts no shadows (`castShadow = false`, World.js:627), so there is no depth shader to keep in step.
-- The tool's `fade` mode in `blade()` and `comb()` is the reference for these formulas. When the shader changes, update the tool's `now` mode to match it and rerun.
+- The tool's default mode in `blade()` and `comb()` mirrors these formulas as shipped; the old tests stay as its `hard` mode. When the shader changes, update the tool to match it and rerun.
 
 ### Cost
 
@@ -266,13 +267,56 @@ float h = /* as today, :702 */ * sqrt(s);
 
 For the implementation PR:
 
-1. **Model.** Switch the tool's `now` mode to the new shader. `node tools/grass-pop-check.mjs` and `--fps 30` must report 0 pops, with the cover within 1 % of today's table above.
+1. **Model.** Make the new shader the tool's default mode (done; the old tests are its `hard` mode). `node tools/grass-pop-check.mjs` and `--fps 30` must report 0 pops, with the cover within 1 % of today's table above.
 2. **Render.** Capture a gallop chase at 60 fps with the wind frozen (fixed `uTime`) and the horse hidden, on `main` and on the branch. Diff consecutive frames: isolated blade-sized changes should disappear, and the grass should look the same density in still frames.
 3. **Look.** Watch the fade in motion:
    - Does a 3 m band at 6–13 m read as grass thinning, or as blades visibly sinking?
    - An Unreal user reported that sinking reads oddly on steep slopes. The ground here is flat under the blades, so that should not apply, but check the hills' foot.
 4. **Cost.** Use the perf overlay on `low` and `medium`, compared with `main` on the same view, ideally on a phone. The SwiftShader timings in CI are relative only.
 5. **Checks.** `npm run test:motion`, `npm run build` and `npm run test:smoke`.
+
+## Implementation results
+
+Branch `grass-fade`, against `main` at 0ee4ea8. The shader follows [The method](#the-method) with B = 3 m (`uFade`, `FADE_FN` in `src/world/World.js`).
+
+**Model** (`node tools/grass-pop-check.mjs` against `… hard`, medium, 1920×1080):
+
+| Shot | Blade pops/s before (60 / 30 fps) | Comb pops/s before (60 / 30 fps) | Pops/s with the fade (60 / 30 fps) | Cover, fade against before | Blades drawn, fade against before |
+| --- | --- | --- | --- | --- | --- |
+| chase, trot 4 m/s | 6,212 / 6,197 | 420 / 419 | 0 / 0 | +0.27 % | +24 % |
+| side, canter 7 m/s | 2,467 / 2,425 | 223 / 221 | 0 / 0 | +0.06 % | +23 % |
+| chase, gallop 13 m/s | 17,445 / 17,328 | 1,560 / 1,554 | 0 / 0 | +0.18 % | +23 % |
+| orbit 30°/s | 2,747 / 2,735 | 248 / 244 | 0 / 0 | +0.45 % | +25 % |
+| camera rising 2→8 m | 0 / 0 | 381 / 381 | 0 / 0 | +0.33 % | +29 % |
+
+**Real renders.** The model leaves out the horse, the wind and the depth test, so the shipped shader was also measured in the browser (software WebGL, medium, 1280×720, 30 fps, wind frozen, horse hidden):
+
+- Each blade and comb is drawn in a colour that encodes its instance, into a target without multisampling; the ground and hills write depth only, so they hide what they would hide.
+- Each frame is drawn twice from the same camera: once with the grass culled for this frame's camera position and once for the previous frame's. A blade that has 0 pixels in one render and at least 4 in the other appeared or vanished in that frame step; its pixel count is how much of it popped.
+
+| 30 frames at 30 fps | `main`, gallop chase | `grass-fade`, gallop chase | `main`, trot chase | `grass-fade`, trot chase |
+| --- | --- | --- | --- | --- |
+| Appearances a second | 16,435 | 3,901 | 5,506 | 145 |
+| Their pixels a second | 495,043 | 22,592 (−95 %) | 140,748 | 711 (−99.5 %) |
+| Size: median / p90 / max | 23 / 61 / 403 px | 5 / 9 / 70 px | 20 / 49 / 305 px | 4 / 7 / 15 px |
+| Blades changing by ≥ 20 px, a second | 11,216 | 1,851 | 3,099 | 24 |
+| Blades visible a frame | 8,951 | 10,443 | 8,544 | 10,189 |
+| Grass pixels a frame | 345,651 | 345,194 (−0.1 %) | 262,228 | 262,203 (−0.0 %) |
+
+- On `main` the appearances are whole blades all across the mid-field and along the far edge. On the branch they are specks: the tips of growing blades that rise from behind nearer blades, which is what grass does when the camera moves.
+- The same grass area is drawn. 17–19 % more blades are visible; the extra ones are partly grown.
+
+**Look.** The fade must not change how the field looks, only how it moves:
+
+- Still frames from four views (orbit, wide, far and behind; desktop medium, 1280×720) look the same on both. The mean difference is 3.4–4.3 of 255 and the lower half's brightness is equal within 0.1. The 2.4–3.6 % of pixels that differ by more than 24 are single blades: the partly grown extras, and blades standing a little lower near their fade distance.
+- A 3-second gallop at 30 fps (the real app with the horse, wind and camera, 960×540) was rendered for `main` and the branch side by side, for watching. Frames taken from it show the same density and colour on both. The video was not judged in motion here; which blades pop is measured by the ID buffer above.
+- The grass never reaches the hills. Blades and combs end at most about 58 m from the camera, and the hills begin 180 m from the horse (`buildHills`, which follows the horse), so the fade has no slope to deal with.
+
+**Cost.** Measured in software WebGL (SwiftShader on 4 CPU cores, 1280×720), so the numbers are relative only:
+
+- The grass alone takes about 2 % longer on medium and 7 % longer on `low`. That is with everything but the grass and the ground hidden, 10 renders a run, two alternating runs, at the default orbit and a chase view; on `low`, orbit went from 517 to 553 ms and chase from 486 to 518 ms.
+- The whole frame on medium is unchanged within the run-to-run noise: 3,505 and 3,509 ms on `main`, 3,495 and 3,531 ms with the fade.
+- Software WebGL runs the vertex shader on the CPU, so the extra, partly grown blades weigh more here than they would on a GPU. GPU and phone frame times are still to measure.
 
 ## Sources
 
