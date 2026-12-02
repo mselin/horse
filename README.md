@@ -270,9 +270,9 @@ browser and the quality in use.
    - Level of detail: once a strand would be under 0.6 px wide, fewer,
      wider strands are drawn with the same coverage, down to a quarter of
      them; the last few fade out instead of popping. The shadow map draws
-     35 % of the strands, widened to match. At the default view on `low`
-     this draws about 8,000 of 10,100 strands and cuts the frame's
-     triangles by a fifth; close-ups draw them all.
+     35 % of the strands, widened to match. At the default view this draws
+     about 79 % of the strands and cuts the frame's triangles by 17–20 %
+     on every quality; close-ups draw them all.
 7. **World** (`src/world/World.js`):
    - physical sky with clouds and sky-based lighting
    - golden-hour sun with shadows following the horse

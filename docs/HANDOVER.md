@@ -18,7 +18,7 @@ continue with improvements
 1. P3 startup: one memoised `IDBDatabase` opened before the renderer; the bake worker starts at once unless the `localStorage` hint lists the key; the worker writes the cache itself and keeps the 3 most recently used meshes; `compileScene()` (`renderer.compileAsync` with `composer.readBuffer` bound) while the mesh loads. Check: first frame no later than `main` warm, earlier cold; switching quality and back does not re-bake. **Done** (Verification).
 2. P2a hair LOD (`lodRange`, `Hair.lod`): first k strands drawn, k = strand px / `LOD_PX` 0.6, at least `LOD_MIN` 0.25; the kept strands widen by 1/k and keep their coverage; the last `FADE` 4 % (at least 24) narrow to a pixel and fade. `?nohairlod` turns it off; stats show "N strands of M". Check: fewer triangles in wide shots, no visible change. **Done.**
 3. P2b shadow hair in the same mesh: `onBeforeShadow`/`onAfterShadow` draw `SHADOW_SHARE` 0.35 of the strands, widened by the depth material's `uLod`. Check: shadow hair triangles down, shadows look the same. **Done.**
-4. Docs (README loading, hair LOD, `?nohairlod`; IMPROVEMENTS P2/P3 rows; `docs/research/render-perf.md` status notes), PR. Check: green; merge when the owner says "merge it". **In progress.**
+4. Docs (README loading, hair LOD, `?nohairlod`; IMPROVEMENTS P2/P3 rows; `docs/research/render-perf.md` status notes), PR. Check: green; merge when the owner says "merge it". **Docs done; PR open, waiting for green and the owner's word.**
 
 ## Established
 
@@ -92,9 +92,9 @@ continue with improvements
 - Headless Chromium, software WebGL (SwiftShader, no parallel shader compile), 4 cores, 1280×720. Times are relative only.
 - P3 A/B, 2 rounds (`p5/load-ab.jsonl`, `render/load-sum.py`), first frame `main` → branch: cold low 9.3/10.2 → 9.5/9.1 s, medium 13.2/14.2 → 12.9/12.5 s, high 16.7/15.5 → 15.8/15.3 s; warm cache hits 2.7–3.0 s on both. Ready → first frame cold 1.0–1.15 s → 0.35–0.45 s. Worker start 1.3–1.6 s → 90 ms; IndexedDB open 210–340 → 75–95 ms. `main` missed its cache on 2 of 6 warm loads, the branch on none.
 - Quality switch (`render/load-seq.mjs`, one profile): low → medium → low → medium bakes only on the first visit to each; warm switch first frame 2.8 s (low), 3.2 s (medium). (`render/qswitch.mjs` showed 15 s: an artefact of no `&still` and rAF polling.)
-- Hair LOD at low (`render/hairlod.mjs`): full hair 617,600 triangles (colour 308,800, shadow 308,800); with the LOD the shadow is 112,468; default view (d 7.12 m) k 0.82/0.59/0.79, 8,005 of 10,100 strands, frame 1,309,299 → 1,048,561 triangles (−20 %), 2804 vs 3243 ms; 12 m 4,794 strands, 2324 vs 2639 ms; 20 m 2,919 strands, 2122 vs 2419 ms; close-up all strands, same time within noise. Medium and high: `p5/hairlod-mh.jsonl`.
-- Looks: close-up identical; default and 12 m match by eye (`tools/abcrop.py`, pixels off by > 10: 631 and 405 of 921,600); hair shadows from four sides in one page (`render/hairshadow.mjs`) differ by at most 77 pixels.
-- `npm run test:motion` passes (walk 0.45/7.2, trot 0.55/7.4, canter 1.19/9.2, gallop 1.72/13.9 cm; freeform unchanged); `npm run test:smoke` passes; build js 220.1 of 240 kB gzip, css 4.5 of 6.
+- Hair LOD at low (`render/hairlod.mjs`): full hair 617,600 triangles (colour 308,800, shadow 308,800); with the LOD the shadow is 112,468; default view (d 7.12 m) k 0.82/0.59/0.79, 8,005 of 10,100 strands, frame 1,309,299 → 1,048,561 triangles (−20 %), 2804 vs 3243 ms; 12 m 4,794 strands, 2324 vs 2639 ms; 20 m 2,919 strands, 2122 vs 2419 ms; close-up all strands, same time within noise. Medium (`p5/hairlod-mh.jsonl`): shadow hair 494,080 → 179,914, default view 12,709 of 16,160 strands, frame 2,293,167 → 1,872,303 triangles (−18 %); high: 617,600 → 224,810, 15,882 of 20,200, 3,077,561 → 2,551,239 (−17 %). Frame ms on medium and high: −13 to −26 % at 12 m, within noise at the default view (the no-hair frame varies by up to 14 % between pages).
+- Looks: the same by eye at every quality and distance (`tools/abcrop.py`, pixels off by > 10: 207–741 of 921,600); hair shadows from four sides in one page (`render/hairshadow.mjs`) differ by at most 77 pixels.
+- `npm run test:motion` passes (walk 0.45/7.2, trot 0.55/7.4, canter 1.19/9.2, gallop 1.72/13.9 cm; freeform unchanged); `npm run test:smoke` passes; `npm run test:size` js 234.6 of 240 kB gzip (`main` 232.8), css 4.5 of 6.
 - Not verified: GPU and phone frame time and shader compile time; real-browser IndexedDB timing.
 
 ## Dead ends
@@ -117,7 +117,7 @@ continue with improvements
 
 ## Next
 
-Commit by file name (`src/main.js`, `src/horse/Hair.js`, `src/stats.js`, README, `docs/IMPROVEMENTS.md`, `docs/research/render-perf.md`, this file), push, open the PR, wait for green; merge when the owner says "merge it". When #31 lands, merge `main` in (small `main.js` conflict). Candidate next tasks: P1 precomputed bake, P6 contact occlusion, P4 adaptive pixel ratio (`docs/IMPROVEMENTS.md`).
+Wait for the PR's checks; merge when the owner says "merge it". When #31 lands, merge `main` in (small `main.js` conflict). Candidate next tasks: P1 precomputed bake, P6 contact occlusion, P4 adaptive pixel ratio (`docs/IMPROVEMENTS.md`).
 
 ## Subagent files
 

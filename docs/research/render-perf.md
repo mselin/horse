@@ -315,7 +315,16 @@ Impact is the expected effect for users. Effort: S < 1 day, M a few days, L a we
 - **Status: done** in `startup-hair-lod` (`lodRange`, `Hair.lod`, `makeMesh` in `src/horse/Hair.js`). Two changes from the proposal:
   - The LOD widens the strands it keeps and leaves their coverage alone, instead of boosting `vHairCover`. Overlapping strands of one alpha share one alpha-to-coverage mask, so a higher alpha read as denser, more solid hair in the 12 m captures; widening keeps the expected cover. A strand fading out narrows to a pixel, then fades.
   - The shadow hair is not a second mesh on a layer: `onBeforeShadow`/`onAfterShadow` set the same geometry's draw range to 35 % of the strands and the depth material's `uLod` widens them. No layer changes on the horse or the shadow camera.
-  - Results at `low` (software WebGL): shadow-pass hair 308,800 → 112,468 triangles; the default view draws 8,005 of 10,100 strands and the frame's triangles fall from 1,309,299 to 1,048,561 (−20 %); relative frame time −12 to −14 % at the default view, 12 m and 20 m, unchanged at a close-up, which draws every strand. Captures show no difference by eye at the close-up, default and 12 m views; the hair shadows from four sides differ by at most 77 pixels.
+  - Results (software WebGL, 1280×720):
+
+    | Quality | Strands drawn: close-up / default / 12 m / 20 m | Shadow hair triangles | Frame triangles, default view |
+    | --- | --- | --- | --- |
+    | low | 10,100 / 8,005 / 4,794 / 2,919 of 10,100 | 308,800 → 112,468 | 1,309,299 → 1,048,561 (−20 %) |
+    | medium | 16,160 / 12,709 / 7,631 / 4,651 of 16,160 | 494,080 → 179,914 | 2,293,167 → 1,872,303 (−18 %) |
+    | high | 20,200 / 15,882 / 9,533 / 5,811 of 20,200 | 617,600 → 224,810 | 3,077,561 → 2,551,239 (−17 %) |
+
+  - Frame time in software WebGL is noisy between page loads (the frame without hair varied by up to 14 %): on `low` −12 to −14 % at the default view, 12 m and 20 m; on medium and high −13 to −26 % at 12 m and within noise at the default view. GPU timing is still to do.
+  - Captures with and without the LOD look the same at every quality and distance: 207–741 of 921,600 pixels differ by more than 10. The hair shadows from four sides differ by at most 77 pixels.
 - **Impact: High** on GPU-bound devices. **Effort: S–M.** **Risk: Low.**
 - **Now**
   - Every strand is drawn in the colour pass and again into the shadow map (`Hair.js:431-438`, `castShadow = true`, `frustumCulled = false`).
