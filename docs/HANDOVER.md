@@ -10,15 +10,16 @@ and "Known gaps" at the end of `docs/MOTION-NOTES.md`.
 
 continue with improvements
 
-(Picked: suggested first PR 2 in `docs/IMPROVEMENTS.md`, the CSP `<meta>` and the hygiene items left after #21. Branch `csp-hygiene` from `main` bfc7bfa. Owner-only settings O1–O7 are reported, never changed from here; no branch deletion.)
+(Picked: suggested first PR 4 in `docs/IMPROVEMENTS.md`, the motion quick wins: lean into turns at the physical angle about the ground (motion P2, and fix MOTION-NOTES), gallop trunk pitch larger and growing with speed (P1), speed changes locked to the stride by leg loads (P5), pastern near horizontal at the gallop (P9). Branch `motion-quick-wins` from `main` 0aea7ea. #26 (`smoke-screenshots`) stays open until the owner says "merge it". Owner-only settings O1–O7 are reported, never changed from here; no branch deletion.)
 
 ## Plan
 
-1. `vite.config.js`: `build.rollupOptions` → `rolldownOptions`. Check: `dist/` sha256 identical to `main`'s build. **Done** (identical).
-2. `cspMeta()` build plugin (devops.md §6): CSP with hashes of the inline scripts, `worker-src 'self' blob:`, referrer meta; strict `style-src 'self'` by loading lil-gui's stylesheet as a file (`injectStyles: false`), CSS budget 6,000 B. Check: hashes match the served scripts. **Done** (recomputed from `dist/index.html`; html-validate clean on it).
-3. `src/stats.js`: build the overlay with DOM and `textContent`, no `innerHTML`. Check: `?stats` overlay the same. **Done** (15 rows, same labels, nesting and values; captures alike).
-4. Smoke test: assert the CSP and referrer metas, fail on any `securitypolicyviolation`. Check: passes; fails without `blob:` and with an inline script changed after hashing. **Done** (both negative runs exit 1, violation named).
-5. Docs (README checks and policy, ci.yml comment, IMPROVEMENTS rows, devops.md §6/§14 status, this file), PR. Check: green; merge when the owner says "merge it". **In progress.**
+0. Baseline (`main` 0aea7ea): `npm run test:motion` gait IK max walk 6.8, trot 8.1, canter 9.4, gallop 12.8 cm, slip max 4.0 cm (gallop), trunk accel 31.5; `npm run gait-timing` gallop pitch ±3.5° at 10/13.5/16 m/s, peak 0.78, head low 0.88/0.88/0.83. **Done.**
+1. P2 lean: `leanT = -atan(v·ω/g)·0.95`; roll the trunk about the ground (shift it inward by H·sin θ, lower it by H(1 − cos θ)). Check: scratch turn probe shows the lean ≈ 0.95 × ideal on the trot and canter circles; turn IK error and lateral slip no worse than baseline; test:motion passes. **Done:** lean 95 % of ideal (trot 12.2° vs 12.8°, full steer 19.7° vs 20.7°, gallop 8.2° vs 8.6°); turn IK mean trot 4.72 → 1.32, canter 4.33 → 1.62, gallop 3.51 → 2.19 cm; outside hooves swing higher by w·sin θ so the outside fore clears (RF mid-swing IK 9.9/12.8 cm at steer 0.6/1); gallop lateral slip 0.7 → 1.2 cm; test:motion passes.
+2. P1 gallop pitch: `pitchFast` in the gallop and NUMERIC_KEYS, lerped by `sv` in `pitchT`; re-check `nod`. Check: gait-timing ±6–7° at 10 m/s, ±9–10° at 16 m/s, peak near 0.78, head low 0.8–0.9; test:motion within LIMITS. **Done:** gallop `pitch` 0.095 → `pitchFast` 0.165, `nod` 0.5 → `nodFast` 0.7 (FAST_KEYS in gaits.js, lerped by `sv`): pitch ±6.6/8.4/9.6° at 10/13.5/16 m/s, peak 0.78; head swing ±19.7/18.7/18.8 cm, low at 0.88 (was ±19.9/18.0/17.2 at 0.88/0.88/0.83); test:motion canter 9.5, gallop 12.7, slip 3.3, accel 31.5.
+3. P5 speed steps gated by the previous frame's hind (speeding up) or fore (slowing) loads. Check: speed rises in steps locked to the stride; time to reach a target speed about the same; trunk accel no worse. **Done:** `speedGate` (Locomotion.js, set after the loads, used by the next frame's speed step) = load/mean, × `clamp((v−1)/2)` × `gaitBlend`. Scratch `speed.mjs`: at the gallop dv/dt is 4.1/10.0/7.5/1.9 by phase tenth 0–0.3 speeding up (hind stance) and −6.1/−6.1/−6.6 at 0.4–0.6 slowing (fore stance), main flat 3.0; time to target 0.50/0.63/1.00/2.33/1.65/0.98 s vs main 0.50/0.72/0.98/2.20/1.57/1.22. Scratch `robust.mjs` (12 start offsets): trunk accel median 31.6 (main 31.1), max 46.6 (main 32.4, limit 60).
+4. P9 `fetlockExtFast` (gallop 0.5 → ~0.82, canter 0.38 → 0.5), lerped by `this.sv`. Check: fetlock about 100–105° (pastern ~13° from horizontal) at mid-stance at 13.5 m/s; IK within LIMITS.
+5. Docs (MOTION-NOTES turning and speed lines, IMPROVEMENTS rows 64–67 and suggested PR 4, motion.md status, this file), PR. Check: green; merge when the owner says "merge it".
 
 ## Established
 

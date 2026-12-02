@@ -151,6 +151,8 @@ export class Locomotion {
     this.steer = 0; // -1..1
     this.yaw = 0;
     this.yawRate = 0;
+    this.lean = 0; // trunk roll into the current turn (rad), positive to the right
+    this.speedGate = { F: 1, H: 1 }; // speed steps by fore and hind load (update)
     this.phase = 0;
     this.freq = 1;
     this.gaitName = 'walk';
@@ -250,7 +252,12 @@ export class Locomotion {
     const S = this.s;
 
     // ---- speed / heading ----
-    const accel = this.targetSpeed > this.speed ? 3.0 : 4.2;
+    // Speed changes come with the stride: the horse speeds up while its hinds
+    // push (in their stance) and slows while its fores brake (in theirs). The
+    // gate is that pair's load in the last frame over its mean across the
+    // stride, so the mean rate is unchanged.
+    const up = this.targetSpeed > this.speed;
+    const accel = (up ? 3.0 : 4.2) * this.speedGate[up ? 'H' : 'F'];
     this.speed += clamp(this.targetSpeed - this.speed, -accel * dt, accel * dt);
     if (this.speed < 0.02 && this.targetSpeed === 0) this.speed = 0;
     const v = this.speed;
@@ -296,7 +303,7 @@ export class Locomotion {
     // under load, which is also what gives them the reach for a long stance
     const drop = p.bodyDrop * clamp(v / 2, 0, 1);
     // duty factor falls across the gait's speed range
-    const sv = clamp((v - g.speed[0]) / (g.speed[1] - g.speed[0]), 0, 1);
+    const sv = (this.sv = clamp((v - g.speed[0]) / (g.speed[1] - g.speed[0]), 0, 1));
     for (const key of ['F', 'H']) {
       const leg = key === 'F' ? this.legs[0] : this.legs[2];
       const X = this.legReach(leg, drop);
@@ -422,6 +429,12 @@ export class Locomotion {
     }
     const meanF = duty.F, meanH = duty.H; // two legs x mean(sin^2)=0.5 x duty
     const meanAll = meanF + meanH;
+    // (speed steps by load, for the next frame: full from a slow trot up,
+    // none at a standstill or a walk start, and faded in over a gait change,
+    // while the legs re-time and their loads say little about the stride)
+    const gv = mv * clamp((v - 1) / 2, 0, 1) * this.gaitBlend;
+    this.speedGate.F = 1 + (Math.min(loads.F / meanF, 8) - 1) * gv;
+    this.speedGate.H = 1 + (Math.min(loads.H / meanH, 8) - 1) * gv;
 
     // ---- idle: cock a hind leg after a few seconds at rest ----
     if (this.standing) {
@@ -442,15 +455,19 @@ export class Locomotion {
     // keep the load-driven pitch.
     const locked = p.surgeHarm < 1.5 ? mv : 0;
     const rock = Math.cos(TAU * (this.phase - (g.rockPeak ?? 0.6)));
-    const pitchT = (1 - locked) * p.pitch * (loads.H - meanH - (loads.F - meanF)) * mv + locked * p.pitch * rock;
+    const pitchAmp = p.pitch + (p.pitchFast - p.pitch) * sv;
+    const pitchT = (1 - locked) * pitchAmp * (loads.H - meanH - (loads.F - meanF)) * mv + locked * pitchAmp * rock;
     const rollT = p.roll * (loads.R - loads.L) * mv;
     const swayT = 0.012 * (loads.R - loads.L) * mv * (p.surgeHarm > 1 ? 1 : 0.4);
-    const leanT = -clamp((v * this.yawRate) / 9.81, -0.5, 0.5) * 0.55;
+    // lean into a turn at nearly the angle that balances the centripetal
+    // force, tan θ = v·ω/g (horses lean about 1° less than that: Brocklehurst,
+    // Weller & Pfau 2014)
+    const leanT = -Math.atan((v * this.yawRate) / 9.81) * 0.95;
     const y = S.y.step(yT, dt, 3.2, 0.42);
     const pitch = S.pitch.step(pitchT, dt, 2.6, 0.5);
     const roll = S.roll.step(rollT, dt, 2.2, 0.5);
     const sway = S.sway.step(swayT, dt, 1.8, 0.6);
-    const lean = S.lean.step(leanT, dt, 1.2, 0.8);
+    const lean = (this.lean = S.lean.step(leanT, dt, 1.2, 0.8));
     this.dbg = { pitch, y };
     this.bodyAy = (S.y.v - this.prevBodyVy) / Math.max(dt, 1e-3);
     this.prevBodyVy = S.y.v;
@@ -468,7 +485,15 @@ export class Locomotion {
     // rock about a point behind the trunk's centre (p.rockPivot metres back),
     // so the croup moves much less than the withers
     const pivotLift = p.rockPivot * Math.sin(pitch) * mv;
-    body.position.set(body.userData.restLocal.x, body.userData.restLocal.y + y + breathe + pivotLift, body.userData.restLocal.z + sway);
+    // the whole horse leans over its hooves, so the trunk rolls about the
+    // ground under it: it moves toward the inside of the turn and sinks a
+    // little, and the legs tilt with it instead of splaying sideways
+    const H = body.userData.restLocal.y + y;
+    body.position.set(
+      body.userData.restLocal.x,
+      body.userData.restLocal.y + y + breathe + pivotLift - H * (1 - Math.cos(lean)),
+      body.userData.restLocal.z + sway + H * Math.sin(lean),
+    );
     _e.set(roll + lean, 0, pitch, 'XYZ');
     body.quaternion.setFromEuler(_e);
 
@@ -488,7 +513,8 @@ export class Locomotion {
     this.updateHeadLook(dt, v);
     // the neck swings down as the forehand rises (head lowest, relative to the
     // withers, late in the leading fore's stance), up as it falls
-    const nod = (1 - locked) * -p.nod * (loads.F - meanF) * mv - locked * p.nod * Math.cos(TAU * (this.phase - (g.nodPeak ?? 0.56)));
+    const nodAmp = p.nod + (p.nodFast - p.nod) * sv;
+    const nod = (1 - locked) * -nodAmp * (loads.F - meanF) * mv - locked * nodAmp * Math.cos(TAU * (this.phase - (g.nodPeak ?? 0.56)));
     const carriage = p.neckCarriage * clamp(v / 6, 0, 1) - 0.04 * mv;
     const inertia = -0.004 * this.bodyAy; // neck lags the trunk's vertical acceleration
     let target = carriage + nod + this.headLook.pitch + inertia;
@@ -571,7 +597,11 @@ export class Locomotion {
           }
           _v.x += (x - _v.x) * clamp(lag / 0.1, 0, 1);
         }
-        _v.y += p.swingH[leg.key] * sbump(w, leg.fore ? 0.36 : 0.46 + 0.2 * lag) * clamp(v / 1.2 + 0.4, 0.4, 1);
+        // leaning into a turn, the outside hooves sit further below the trunk
+        // (by the track half-width × sin θ): they swing that much higher, so
+        // the folded leg clears the ground as it does on a straight line
+        const outside = Math.max(0, -leg.restToe.z * Math.sin(this.lean));
+        _v.y += (p.swingH[leg.key] * clamp(v / 1.2 + 0.4, 0.4, 1) + outside) * sbump(w, leg.fore ? 0.36 : 0.46 + 0.2 * lag);
         leg.coffinTarget.copy(_v).applyMatrix4(this.root.matrixWorld);
         // hoof pitch: from its lift-off angle to flat at touchdown, with the
         // relative swing flexion blended in through mid-swing

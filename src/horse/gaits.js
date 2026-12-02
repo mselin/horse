@@ -144,9 +144,14 @@ export const GAITS = {
     breakover: 0.6,
     scap: 0.36,
     bob: 0.05,
-    pitch: 0.055,
+    // The trunk rocks more the faster the gallop: ±6-7 deg at 10 m/s to
+    // ±9-10 deg at 16 m/s (Wilson/Witte, from a search summary), so the pitch
+    // runs from `pitch` at the slow end of the speed range to `pitchFast`.
+    pitch: 0.095,
+    pitchFast: 0.165,
     roll: 0.015,
-    nod: 0.45,
+    nod: 0.5,
+    nodFast: 0.7,
     neckCarriage: -0.62,
     lumbar: 0.13,
     bodyDrop: 0.12,
@@ -158,7 +163,9 @@ export const GAITS = {
     // the forehand rises, about as far as at the canter: the head then swings
     // against the withers by 13% of body length, as in the footage. (At nod
     // 0.2 the trunk's pitch lifted the head as far as the neck lowered it,
-    // and the head swung only 4%.)
+    // and the head swung only 4%.) The pitch grows with speed, and so must
+    // the neck's swing (`nodFast`), or the head swings less the faster the
+    // gallop: ±19-20 cm against the base of the neck across the range.
     rockPeak: 0.58,
     nodPeak: 0.6,
     rockPivot: 0,
@@ -175,6 +182,10 @@ export const GAIT_ORDER = ['walk', 'trot', 'canter', 'gallop'];
 export const GAIT_UP = { walk: 2.3, trot: 4.8, canter: 9.0 };
 export const GAIT_DOWN = { trot: 1.9, canter: 4.3, gallop: 8.0 };
 
+// Parameters that change across a gait's speed range: from the key's value at
+// the slow end to this one at the fast end. A gait without one keeps its value.
+const FAST_KEYS = { pitchFast: 'pitch', nodFast: 'nod' };
+
 const NUMERIC_KEYS = [
   'carpusFlex', 'fetlockFlex', 'fetlockExt', 'hockFlex', 'coffinFlex', 'breakover', 'scap',
   'bob', 'pitch', 'roll', 'nod', 'neckCarriage', 'lumbar', 'bodyDrop', 'tailLift', 'surge', 'surgeHarm',
@@ -184,6 +195,7 @@ const NUMERIC_KEYS = [
 // Blend two gait parameter sets (phases blend along the shortest circular path).
 export function blendGait(a, b, t, out = {}) {
   for (const k of NUMERIC_KEYS) out[k] = a[k] + (b[k] - a[k]) * t;
+  for (const [k, slow] of Object.entries(FAST_KEYS)) out[k] = lerp(a[k] ?? a[slow], b[k] ?? b[slow], t);
   out.duty = { F: lerp(a.duty.F, b.duty.F, t), H: lerp(a.duty.H, b.duty.H, t) };
   out.dutyFast = { F: lerp(a.dutyFast.F, b.dutyFast.F, t), H: lerp(a.dutyFast.H, b.dutyFast.H, t) };
   out.swingH = { F: lerp(a.swingH.F, b.swingH.F, t), H: lerp(a.swingH.H, b.swingH.H, t) };
