@@ -183,6 +183,12 @@ export class Locomotion {
       lean: new Spring(),
       lumbar: new Spring(),
       bend: new Spring(),
+      // stride-locked girdle motion: yaw (lateral bending) and roll (axial
+      // rotation) of the shoulder and pelvic girdles
+      yawF: new Spring(),
+      yawH: new Spring(),
+      rollF: new Spring(),
+      rollH: new Spring(),
       neck: [0, 1, 2, 3, 4].map(() => new Spring()),
       neckYaw: [0, 1, 2, 3, 4].map(() => new Spring()),
       head: new Spring(),
@@ -529,16 +535,46 @@ export class Locomotion {
     _e.set(roll + lean, 0, pitchTot, 'XYZ');
     body.quaternion.setFromEuler(_e);
 
-    // spine: lumbosacral flexion (flexed as the hinds come under) and lateral
-    // bending into turns
-    const lumbT = p.lumbar * Math.cos(TAU * (this.phase - 0.02)) * mv;
-    const lumb = S.lumbar.step(lumbT, dt, 3.0, 0.6);
-    const bend = S.bend.step(clamp(this.yawRate * 0.12, -0.12, 0.12) + 0.6 * (rollT - roll) * (p.surgeHarm > 1 ? 1 : 0), dt, 1.6, 0.7);
-    _e.set(0, bend * 0.5, lumb * 0.4, 'XYZ');
+    // ---- spine: the back moves with every step ----
+    // Each girdle follows its own pair of legs (Faber et al. 2000, 2001: the
+    // thoracolumbar spine bends sideways and rotates about its long axis once
+    // a stride, flexes and extends twice a stride at walk and trot). wave() is
+    // +1 at a leg's mid-stance and -1 half a stride later, so hindW is +1 at
+    // the left hind's mid-stance and -1 at the right hind's (likewise foreW).
+    // At walk and trot they are sinusoids; at canter and gallop the pair lands
+    // close together and the lead flips them with the footfalls.
+    const wave = (l) => Math.cos(TAU * (l.psi - duty[l.key] / 2));
+    const [lf, rf, lh, rh] = this.legs; // LEGS order: LF, RF, LH, RH
+    const hindW = 0.5 * (wave(lh) - wave(rh)) * mv;
+    const foreW = 0.5 * (wave(lf) - wave(rf)) * mv;
+    // yaw: each girdle turns to carry its swinging leg's side forward, so at
+    // the trot the back bends concave toward the swinging diagonal's hind
+    // (+Y turns the front of a bone to the left); roll: the side over the
+    // swinging leg hangs free and drops (+X puts the right side down). Faber
+    // et al. walk: axial rotation 4 deg at T6 rising to 13 deg at the pelvis.
+    // Critically damped followers smooth gait changes at little lag.
+    const yawH = S.yawH.step(p.spineYawH * hindW, dt, 7, 1);
+    const yawF = S.yawF.step(p.spineYawF * foreW, dt, 7, 1);
+    const rollH = S.rollH.step(p.spineRollH * hindW, dt, 7, 1);
+    const rollF = S.rollF.step(p.spineRollF * foreW, dt, 7, 1);
+    // flexion-extension: at walk and trot twice a stride, extended at each
+    // hind's mid-stance and flexed between (Audigie et al. 1999: the back
+    // extends through the first half of each diagonal stance and flexes
+    // through the second); at canter and gallop once a stride, flexed as the
+    // hinds come under. canterMix cross-fades the two over a trot-canter change.
+    const canterMix = clamp(2 - p.surgeHarm, 0, 1);
+    const flexSym = -Math.cos(2 * TAU * (lh.psi - duty.H / 2));
+    const flexAsym = Math.cos(TAU * (this.phase - 0.02));
+    const lumbT = p.lumbar * (canterMix * flexAsym + (1 - canterMix) * flexSym) * mv;
+    const lumb = S.lumbar.step(lumbT, dt, 3.0 + 4 * (1 - canterMix), 0.6 + 0.3 * (1 - canterMix));
+    // turns bend the back concave toward the inside: the thorax turns in and
+    // the loins and croup turn the other way, so both ends come round
+    const bend = S.bend.step(clamp(this.yawRate * 0.12, -0.12, 0.12), dt, 1.6, 0.7);
+    _e.set(rollH * 0.4, yawH * 0.4 - bend * 0.5, lumb * 0.4, 'XYZ');
     B.lumbar.quaternion.setFromEuler(_e);
-    _e.set(cockSide * 0.06 * this.cock, bend * 0.3, lumb * 0.6, 'XYZ');
+    _e.set(rollH * 0.6 + cockSide * 0.06 * this.cock, yawH * 0.6 - bend * 0.3, lumb * 0.6, 'XYZ');
     B.pelvis.quaternion.setFromEuler(_e);
-    _e.set(0, bend * 0.4, -lumb * 0.25, 'XYZ');
+    _e.set(rollF, yawF + bend * 0.4, -lumb * 0.25, 'XYZ');
     B.thorax.quaternion.setFromEuler(_e);
 
     // ---- neck & head: spring cascade (a wave runs down the neck) ----
