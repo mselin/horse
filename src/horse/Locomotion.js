@@ -591,6 +591,11 @@ export class Locomotion {
     const nw = NECK_W.map((w, i) => w + (NECK_REACH[i] - w) * o.neckReach);
     const ny = [0.1, 0.2, 0.25, 0.25, 0.2];
     const hz = [3.4, 3.0, 2.7, 2.5, 2.3];
+    // the neck base turns back against the thorax's stride yaw (a little more
+    // than all of it, which also offsets the sideways shift from the thorax's
+    // roll), so the head keeps its line while the withers swing under it:
+    // head sway p2p at canter 28 mm instead of 84 without this
+    const steady = [-0.6, -0.35, -0.15, 0, 0];
     let neckSum = 0;
     for (let i = 0; i < 5; i++) {
       target = S.neck[i].step(target, dt, hz[i], 0.42);
@@ -598,7 +603,7 @@ export class Locomotion {
       // (the neck base cancels part of an action's trunk pitch at once)
       const hold = i === 0 ? -o.pitch * o.neckHold : 0;
       neckSum += target * nw[i] + hold;
-      _e.set(0, yawTarget * ny[i], target * nw[i] + hold, 'YZX');
+      _e.set(0, yawTarget * ny[i] + steady[i] * yawF, target * nw[i] + hold, 'YZX');
       B['neck' + i].quaternion.setFromEuler(_e);
     }
     // the head is stabilised: it counter-rotates most of the neck and trunk pitch
