@@ -161,10 +161,10 @@ The grass-popping fix ([grass-popping](research/grass-popping.md)) is done
 1. CI hardening (deploy the tested `dist/`, `--ignore-scripts`, signatures,
    pinned html-validate, `.nvmrc`, size budget, Dependabot config,
    `SECURITY.md`), with the owner actions O1–O6 alongside.
-2. CSP `<meta>` and the hygiene items (done in `csp-hygiene`).
-3. Smoke-test screenshots as artifacts (`smoke-screenshots`, #26).
+2. CSP `<meta>` and the hygiene items (done, #25).
+3. Smoke-test screenshots as artifacts (done, #26).
 4. Motion quick wins: lean (P2, and fix MOTION-NOTES), gallop pitch (P1),
-   load-gated speed steps (P5), pastern (P9) (done in `motion-quick-wins`).
+   load-gated speed steps (P5), pastern (P9) (done, #28).
 5. Startup overlap (render P3) and hair LOD with shadow hair (render P2).
 6. Look shader batch: coat strands, lay-aware specular, facial hairs,
    muzzle (look 3, 4, 5, 8).

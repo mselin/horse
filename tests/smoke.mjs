@@ -8,9 +8,12 @@
 //      "faster" takes over from the demo tour.
 // Fails on any page error, console error, Content-Security-Policy violation,
 // a missing policy, or if the horse never appears.
+// Each pass leaves a screenshot in smoke-screenshots/ (1-no-webgl2.png,
+// 2-computer.png, 3-phone.png; a pass that throws leaves <name>-failed.png).
+// CI keeps them as the run's "smoke-screenshots" artifact.
 import { chromium, devices } from 'playwright';
 import { spawn } from 'node:child_process';
-import { mkdtempSync, rmSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { setTimeout as sleep } from 'node:timers/promises';
@@ -23,8 +26,22 @@ const server = spawn(process.execPath, ['node_modules/vite/bin/vite.js', 'previe
 // passes 2 and 3 share a browser profile, so the phone loads the horse from
 // the bake cache (IndexedDB) instead of baking it again
 const profile = mkdtempSync(join(tmpdir(), 'horse-smoke-'));
+const SHOTS = 'smoke-screenshots';
+rmSync(SHOTS, { recursive: true, force: true });
+mkdirSync(SHOTS);
 const errors = [];
 let browser, ctx;
+let open = null; // the running pass's page and name, for a screenshot if it throws
+// a screenshot is for people to look at: one that fails is reported, not a
+// failed test. CSS transitions are run to their end, so the loader's fade-out
+// is over and the frame is the same every run.
+async function shoot(page, name) {
+  try {
+    await page.screenshot({ path: join(SHOTS, `${name}.png`), animations: 'disabled', timeout: 60000 });
+  } catch (e) {
+    console.log(`smoke: no screenshot ${name}: ${e.message.split('\n')[0]}`);
+  }
+}
 async function watch(page, pass) {
   page.on('pageerror', (e) => errors.push(`${pass}: pageerror: ${e.message}`));
   page.on('console', (m) => {
@@ -52,12 +69,15 @@ try {
   browser = await chromium.launch({ args: ARGS });
   const bare = await browser.newPage({ viewport: { width: 640, height: 360 } });
   await watch(bare, 'no WebGL 2');
+  open = { page: bare, name: '1-no-webgl2' };
   await bare.addInitScript(() => delete window.WebGL2RenderingContext);
   await bare.goto(BASE);
   await bare.waitForSelector('#problem:not([hidden])', { timeout: 30000 });
   const message = await bare.evaluate(() => document.getElementById('problem').innerText);
   console.log('smoke, no WebGL 2:', JSON.stringify(message.split('\n').filter(Boolean).slice(0, 2)));
   if (!/WebGL 2/.test(message)) errors.push(`no WebGL 2: the message does not say why: ${message}`);
+  await shoot(bare, open.name);
+  open = null;
   await browser.close();
   browser = null;
 
@@ -65,6 +85,7 @@ try {
   ctx = await chromium.launchPersistentContext(profile, { args: ARGS, viewport: { width: 640, height: 360 } });
   const page = await ctx.newPage();
   await watch(page, 'computer');
+  open = { page, name: '2-computer' };
   await page.goto(`${BASE}?quality=low&sim=1.5&gait=3&cam=cinematic&shot=0&freeze&still&sweat=0.6&dirt=0.5`);
   await page.waitForFunction(() => window.__stillDone === true, null, { timeout: 240000 });
   const info = await page.evaluate(() => {
@@ -96,6 +117,8 @@ try {
   if (info.gait !== 'canter') errors.push(`expected canter, got ${info.gait}`);
   if (shown !== 'Canter') errors.push(`Gait dropdown shows ${shown}, expected Canter`);
   if (touchShown) errors.push('computer: the on-screen touch controls are shown');
+  await shoot(page, open.name); // after the checks: the HUD names the canter
+  open = null;
   await ctx.close();
   ctx = null;
 
@@ -106,6 +129,7 @@ try {
   ctx = await chromium.launchPersistentContext(profile, { args: ARGS, ...pixel });
   const phone = await ctx.newPage();
   await watch(phone, 'phone');
+  open = { page: phone, name: '3-phone' };
   await phone.goto(`${BASE}?still`);
   await phone.waitForFunction(() => window.__stillDone === true, null, { timeout: 240000 });
   const before = await phone.evaluate(() => ({ quality: window.__app.quality, demo: window.__app.state.demo, targetSpeed: window.__app.loco.targetSpeed }));
@@ -117,6 +141,8 @@ try {
     return { demo: state.demo, targetSpeed: loco.targetSpeed, keysHint: shows('#hud .keys'), touchHint: shows('#hud .touchkeys') };
   });
   console.log('smoke, phone:', JSON.stringify({ ...before, controls, after }));
+  await shoot(phone, open.name); // after the tap: the HUD shows the touch hints
+  open = null;
   if (before.quality !== 'low') errors.push(`phone: expected quality low, got ${before.quality}`);
   if (!before.demo) errors.push('phone: the demo tour was not running');
   if (!controls) errors.push('phone: the on-screen controls are not shown');
@@ -125,6 +151,7 @@ try {
   if (after.keysHint || !after.touchHint) errors.push('phone: the HUD shows the keyboard hints, not the touch hints');
 } catch (e) {
   errors.push(String(e));
+  if (open) await shoot(open.page, `${open.name}-failed`);
 } finally {
   if (browser) await browser.close().catch(() => {});
   if (ctx) await ctx.close().catch(() => {});

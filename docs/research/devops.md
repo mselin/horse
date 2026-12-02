@@ -816,6 +816,12 @@ if (over) process.exit(1);
 
 #### 11. Visual regression: keep a screenshot of every run first, then compare
 
+**Status:** step 1 done in `smoke-screenshots`. The files go to a `smoke-screenshots/` directory, not the
+repository root: `1-no-webgl2.png`, `2-computer.png`, `3-phone.png`, and `<pass>-failed.png` from a pass
+that throws. They are taken with `animations: 'disabled'`, because otherwise the computer frame catches the
+loader's 0.8 s fade-out over the horse. A failed screenshot is logged, not a failed test. The upload step
+has `overwrite: true`, so re-running the job does not fail on the artifact name. Step 2 is still open.
+
 - **Impact:** Medium. A broken material or lighting change currently passes CI if no console error
   appears.
 - **Effort:** M.
