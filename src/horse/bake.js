@@ -8,6 +8,7 @@ import { polygonize } from './mesher.js';
 import { stitchAtX } from './stitch.js';
 import { HORSE_NODES, NUM_BONES, VEINS, WHORL } from './anatomy.js';
 import { NUM_MUSCLES, muscleOf } from './muscles.js';
+import { BONE_INDEX } from './rig.js';
 
 export const BOUNDS_MIN = [-1.14, -0.01, -0.37];
 export const BOUNDS_MAX = [1.62, 2.36, 0.37];
@@ -24,6 +25,7 @@ export const HEAD_CELL_SCALE = 0.36; // never finer than 3 mm
 const NODE_MUSCLE = HORSE_NODES.map((n) => muscleOf(n.name));
 const MUSCLE_LEAD = 0.15; // share lead over the next group that makes a vertex the group's
 const MUSCLE_RISE = 0.06; // metres from the rim to full swelling
+const TAIL_BONES = Object.keys(BONE_INDEX).filter((n) => n.startsWith('tail')).map((n) => BONE_INDEX[n]);
 
 export function bakeHorse({ cell = 0.0075, onProgress, headCell = Math.max(0.003, cell * HEAD_CELL_SCALE) } = {}) {
   const t0 = now();
@@ -92,6 +94,13 @@ export function bakeHorse({ cell = 0.0075, onProgress, headCell = Math.max(0.003
   smoothAttr(MATS, 4, adj, 2, 0.5);
   smoothAttr(HAIR, 3, adj, 6, 0.6);
   smoothAttr(MUS, NUM_MUSCLES, adj, 3, 0.5);
+  // the dock swings with the tail and carries the tail's hair roots, so no
+  // muscle of the croup swells on it
+  for (let v = 0; v < V; v++) {
+    let t = 0;
+    for (const b of TAIL_BONES) t += W[v * NUM_BONES + b];
+    if (t > 0.3) MUS.fill(0, v * NUM_MUSCLES, (v + 1) * NUM_MUSCLES);
+  }
   const muscle = muscleAttr(MUS, P, N, adj, V);
 
   // ---- forehead whorl: hair spirals around a point ----
