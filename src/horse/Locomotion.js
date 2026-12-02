@@ -23,6 +23,7 @@ import * as THREE from 'three';
 import { GAITS, GAIT_ORDER, GAIT_UP, GAIT_DOWN, LEGS, blendGait } from './gaits.js';
 import { FORE, HIND } from './rig.js';
 import { Actions, NECK_REACH } from './Actions.js';
+import { muscleTargets } from './muscles.js';
 
 const TAU = Math.PI * 2;
 // mirror image of each leg: a left-lead canter is the right-lead pattern with
@@ -198,6 +199,10 @@ export class Locomotion {
     this.prevBodyVy = 0;
     this.bodyAy = 0;
     this.jiggle = new Spring(); // soft tissue (belly, flanks) bouncing after footfalls
+    // muscle activation per group and side (muscles.js; coat.js uMuscle)
+    this.muscle = new Float32Array(16);
+    this.muscleTarget = new Float32Array(16);
+    this.back = { bend: 0, ext: 0 };
     this.headLook = { yaw: 0, pitch: 0, tYaw: 0, tPitch: 0, timer: 2 };
     this.ears = { l: 0, r: 0, tl: 0, tr: 0, timer: 1 };
     this.breath = 0;
@@ -576,6 +581,15 @@ export class Locomotion {
     B.pelvis.quaternion.setFromEuler(_e);
     _e.set(rollF, yawF + bend * 0.4, -lumb * 0.25, 'XYZ');
     B.thorax.quaternion.setFromEuler(_e);
+
+    // ---- muscles: each group swells while it works (coat.js) ----
+    // back.bend is + when the back is concave to the right (croup and
+    // withers both swung right), 1 at the gait's full stride-locked bend
+    this.back.bend = (yawH - yawF - bend) / (p.spineYawH + p.spineYawF + 1e-3);
+    this.back.ext = clamp(-lumb / (p.lumbar + 1e-3), 0, 1);
+    muscleTargets(this.legs, duty, p.muscleGain * mv, this.back, this.muscleTarget);
+    const ease = Math.min(1, dt * 25);
+    for (let i = 0; i < 16; i++) this.muscle[i] += (this.muscleTarget[i] - this.muscle[i]) * ease;
 
     // ---- neck & head: spring cascade (a wave runs down the neck) ----
     this.updateHeadLook(dt, v);

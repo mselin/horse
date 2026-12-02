@@ -7,6 +7,7 @@ import { Field, OP_ADD } from './sdf.js';
 import { polygonize } from './mesher.js';
 import { stitchAtX } from './stitch.js';
 import { HORSE_NODES, NUM_BONES, VEINS, WHORL } from './anatomy.js';
+import { NUM_MUSCLES, muscleOf } from './muscles.js';
 
 export const BOUNDS_MIN = [-1.14, -0.01, -0.37];
 export const BOUNDS_MAX = [1.62, 2.36, 0.37];
@@ -18,6 +19,11 @@ export const HEAD_CUT_X = 1.0;
 export const HEAD_BOX_MAX = [1.4, 2.25, 0.16];
 export const HEAD_BOX_MIN = [HEAD_CUT_X - 0.03, 1.4, -0.16];
 export const HEAD_CELL_SCALE = 0.36; // never finer than 3 mm
+
+// muscle group of each anatomy node (-1: none)
+const NODE_MUSCLE = HORSE_NODES.map((n) => muscleOf(n.name));
+const MUSCLE_LEAD = 0.15; // share lead over the next group that makes a vertex the group's
+const MUSCLE_RISE = 0.06; // metres from the rim to full swelling
 
 export function bakeHorse({ cell = 0.0075, onProgress, headCell = Math.max(0.003, cell * HEAD_CELL_SCALE) } = {}) {
   const t0 = now();
@@ -49,7 +55,7 @@ export function bakeHorse({ cell = 0.0075, onProgress, headCell = Math.max(0.003
   // smoothed there, so joint transitions span the same distance everywhere;
   // the finer head vertices take theirs from the nearest coarse vertices.
   // Material and hair flow are worked out on the final mesh itself.
-  let W, MATS, HAIR;
+  let W, MATS, HAIR, MUS;
   if (split) {
     const bodyInf = influence(field, body.positions, null, onProgress);
     smoothAttr(bodyInf.W, NUM_BONES, buildAdjacency(body.indices, body.positions.length / 3), 14, 0.55);
@@ -60,20 +66,24 @@ export function bakeHorse({ cell = 0.0075, onProgress, headCell = Math.max(0.003
     W = new Float32Array(V * NUM_BONES);
     MATS = new Float32Array(V * 4);
     HAIR = new Float32Array(V * 3);
+    MUS = new Float32Array(V * NUM_MUSCLES);
+    const M = NUM_MUSCLES;
     for (let v = 0; v < V; v++) {
       const o = origin[v];
       if (o < 0) continue;
       W.set(bodyInf.W.subarray(o * NUM_BONES, (o + 1) * NUM_BONES), v * NUM_BONES);
       MATS.set(bodyInf.MATS.subarray(o * 4, o * 4 + 4), v * 4);
       HAIR.set(bodyInf.HAIR.subarray(o * 3, o * 3 + 3), v * 3);
+      MUS.set(bodyInf.MUS.subarray(o * M, o * M + M), v * M);
     }
     fine.forEach((v, i) => {
       MATS.set(fineInf.MATS.subarray(i * 4, i * 4 + 4), v * 4);
       HAIR.set(fineInf.HAIR.subarray(i * 3, i * 3 + 3), v * 3);
+      MUS.set(fineInf.MUS.subarray(i * M, i * M + M), v * M);
     });
     transferWeights(body, bodyInf.W, P, N, fine, W, cell, fineInf.W);
   } else {
-    ({ W, MATS, HAIR } = influence(field, P, null, onProgress));
+    ({ W, MATS, HAIR, MUS } = influence(field, P, null, onProgress));
   }
 
   // ---- smooth across the surface ----
@@ -81,6 +91,8 @@ export function bakeHorse({ cell = 0.0075, onProgress, headCell = Math.max(0.003
   if (!split) smoothAttr(W, NUM_BONES, adj, 14, 0.55); // softer joint transitions in motion
   smoothAttr(MATS, 4, adj, 2, 0.5);
   smoothAttr(HAIR, 3, adj, 6, 0.6);
+  smoothAttr(MUS, NUM_MUSCLES, adj, 3, 0.5);
+  const muscle = muscleAttr(MUS, P, N, adj, V);
 
   // ---- forehead whorl: hair spirals around a point ----
   {
@@ -199,6 +211,7 @@ export function bakeHorse({ cell = 0.0075, onProgress, headCell = Math.max(0.003
     mats: MATS,
     aoCurv,
     vein,
+    muscle,
     stats: { ...mesh.stats, meshMs: Math.round(t1 - t0), attrMs: Math.round(t2 - t1) },
   };
 }
@@ -331,7 +344,9 @@ function influence(field, P, list, onProgress) {
   const W = new Float32Array(count * NUM_BONES);
   const MATS = new Float32Array(count * 4);
   const HAIR = new Float32Array(count * 3);
+  const MUS = new Float32Array(count * NUM_MUSCLES);
   const acc = new Float32Array(NUM_BONES);
+  const mus = new Float32Array(NUM_MUSCLES);
   const dvals = new Float64Array(nodes.length);
   for (let k = 0; k < count; k++) {
     const v = list ? list[k] : k;
@@ -347,6 +362,7 @@ function influence(field, P, list, onProgress) {
       if (d < dmin) dmin = d;
     }
     acc.fill(0);
+    mus.fill(0);
     let wsum = 0, m0 = 0, m1 = 0, m2 = 0, m3 = 0, hx = 0, hy = 0, hz = 0;
     for (let i = 0; i < n; i++) {
       const node = nodes[nl ? nl[i] : i];
@@ -363,6 +379,8 @@ function influence(field, P, list, onProgress) {
       hx += node.hair[0] * w;
       hy += node.hair[1] * w;
       hz += node.hair[2] * w;
+      const g = NODE_MUSCLE[nl ? nl[i] : i];
+      if (g >= 0) mus[g] += w;
     }
     const inv = wsum > 0 ? 1 / wsum : 0;
     let bs = 0;
@@ -376,9 +394,109 @@ function influence(field, P, list, onProgress) {
     HAIR[k * 3] = hx;
     HAIR[k * 3 + 1] = hy;
     HAIR[k * 3 + 2] = hz;
+    for (let g = 0; g < NUM_MUSCLES; g++) MUS[k * NUM_MUSCLES + g] = mus[g] * inv;
     if ((k & 8191) === 0 && onProgress) onProgress(0.75 + 0.1 * (k / count), 'Rigging');
   }
-  return { W, MATS, HAIR };
+  return { W, MATS, HAIR, MUS };
+}
+
+// Muscle bulge (coat.js): the group whose muscles shape each vertex, a mask
+// that rises from 0 at the group's rim to 1 a few centimetres in (a rounded
+// swelling, and no two activations ever step against each other), and the
+// mask's surface gradient, which tilts the normal so the bulge shades. MUS
+// holds each group's share of the vertex's influence; a vertex belongs to
+// its leading group where that leads the next one clearly. Packed as
+// (group + 0.999 * mask, gradient), in rest space.
+function muscleAttr(MUS, P, N, adj, V) {
+  const M = NUM_MUSCLES;
+  const id = new Uint8Array(V);
+  const mask = new Float32Array(V);
+  const { start, nb } = adj;
+  for (let v = 0; v < V; v++) {
+    let a = 0, sa = 0, sb = 0;
+    for (let g = 0; g < M; g++) {
+      const s = MUS[v * M + g];
+      if (s > sa) {
+        sb = sa;
+        sa = s;
+        a = g;
+      } else if (s > sb) sb = s;
+    }
+    id[v] = a;
+    mask[v] = sa - sb > MUSCLE_LEAD ? 1 : 0;
+  }
+  // distance along the surface to the rim (Dial's bucket queue, 1 mm steps)
+  const R = MUSCLE_RISE;
+  const dist = new Float32Array(V).fill(R);
+  const done = new Uint8Array(V);
+  const NB = Math.ceil(R / 0.001);
+  const buckets = Array.from({ length: NB }, () => []);
+  for (let v = 0; v < V; v++)
+    if (!mask[v]) {
+      dist[v] = 0;
+      buckets[0].push(v);
+    }
+  for (let b = 0; b < NB; b++) {
+    const list = buckets[b];
+    for (let i = 0; i < list.length; i++) {
+      const v = list[i];
+      if (done[v]) continue;
+      done[v] = 1;
+      for (let j = start[v]; j < start[v + 1]; j++) {
+        const u = nb[j];
+        if (done[u]) continue;
+        const d = dist[v] + Math.hypot(P[u * 3] - P[v * 3], P[u * 3 + 1] - P[v * 3 + 1], P[u * 3 + 2] - P[v * 3 + 2]);
+        if (d < dist[u]) {
+          dist[u] = d;
+          buckets[Math.min(NB - 1, Math.max(b, Math.floor(d / 0.001)))].push(u);
+        }
+      }
+    }
+  }
+  for (let v = 0; v < V; v++) {
+    const t = dist[v] / R;
+    mask[v] = t * t * (3 - 2 * t);
+  }
+  // round off the steps of the graph distance; a neighbour in another group
+  // counts as 0
+  const tmp = new Float32Array(V);
+  for (let it = 0; it < 2; it++) {
+    for (let v = 0; v < V; v++) {
+      const s0 = start[v], e = start[v + 1];
+      let sum = 0;
+      for (let j = s0; j < e; j++) if (id[nb[j]] === id[v]) sum += mask[nb[j]];
+      tmp[v] = e > s0 ? mask[v] + 0.5 * (sum / (e - s0) - mask[v]) : mask[v];
+    }
+    mask.set(tmp);
+  }
+  const out = new Float32Array(V * 4);
+  for (let v = 0; v < V; v++) {
+    const s0 = start[v], e = start[v + 1];
+    const m = mask[v];
+    let gx = 0, gy = 0, gz = 0;
+    // least-squares slope over the one-ring: sum(dm dp / |dp|^2) * 2 / n
+    for (let j = s0; j < e; j++) {
+      const u = nb[j];
+      const dm = (id[u] === id[v] ? mask[u] : 0) - m;
+      const dx = P[u * 3] - P[v * 3], dy = P[u * 3 + 1] - P[v * 3 + 1], dz = P[u * 3 + 2] - P[v * 3 + 2];
+      const d2 = dx * dx + dy * dy + dz * dz;
+      if (d2 < 1e-12) continue;
+      gx += (dm * dx) / d2;
+      gy += (dm * dy) / d2;
+      gz += (dm * dz) / d2;
+    }
+    const k = e > s0 ? 2 / (e - s0) : 0;
+    gx *= k;
+    gy *= k;
+    gz *= k;
+    const nx = N[v * 3], ny = N[v * 3 + 1], nz = N[v * 3 + 2];
+    const gn = gx * nx + gy * ny + gz * nz;
+    out[v * 4] = id[v] + 0.999 * m;
+    out[v * 4 + 1] = gx - gn * nx;
+    out[v * 4 + 2] = gy - gn * ny;
+    out[v * 4 + 3] = gz - gn * nz;
+  }
+  return out;
 }
 
 // Bone weights for the listed vertices from the nearest vertices of the

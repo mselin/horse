@@ -567,6 +567,7 @@ function updateCondition(dt) {
   u.uVeins.value = Math.min(1, state.veins + 0.6 * state.sweat);
   u.uDetail.value = state.hairDetail;
   u.uJiggle.value.set(0, loco.jiggle.x, 0);
+  u.uMuscle.value.set(loco.muscle);
   // nostrils flare on each breath in: a little at rest, fully at the gallop
   // and while blowing after work
   const effort = Math.min(1, 0.12 + 0.55 * state.sweat + 0.8 * Math.max(0, Math.min(1, (v - 4) / 9)));

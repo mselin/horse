@@ -48,6 +48,8 @@ export const GAITS = {
     spineYawH: 0.05,
     spineRollF: 0.06,
     spineRollH: 0.12,
+    // muscle bulge at full activation, relative to uBulge (muscles.js)
+    muscleGain: 0.4,
     bodyDrop: 0.035,
     tailLift: 0.0,
     surge: 0.03,
@@ -84,6 +86,7 @@ export const GAITS = {
     spineYawH: 0.03,
     spineRollF: 0.03,
     spineRollH: 0.045,
+    muscleGain: 0.7,
     bodyDrop: 0.06,
     tailLift: 0.25,
     surge: 0.025,
@@ -121,6 +124,7 @@ export const GAITS = {
     spineYawH: 0.11,
     spineRollF: 0.06,
     spineRollH: 0.18,
+    muscleGain: 1.0,
     bodyDrop: 0.07,
     tailLift: 0.58,
     surge: 0.05,
@@ -184,6 +188,7 @@ export const GAITS = {
     spineYawH: 0.08,
     spineRollF: 0.05,
     spineRollH: 0.12,
+    muscleGain: 1.2,
     bodyDrop: 0.12,
     tailLift: 0.6,
     surge: 0.045,
@@ -224,6 +229,7 @@ const NUMERIC_KEYS = [
   'carpusFlex', 'fetlockFlex', 'fetlockExt', 'hockFlex', 'coffinFlex', 'breakover', 'scap',
   'bob', 'pitch', 'roll', 'nod', 'neckCarriage', 'lumbar', 'bodyDrop', 'tailLift', 'surge', 'surgeHarm',
   'hindLag', 'rockPivot', 'headOpen', 'leadReach', 'spineYawF', 'spineYawH', 'spineRollF', 'spineRollH',
+  'muscleGain',
 ];
 
 // Blend two gait parameter sets (phases blend along the shortest circular path).
