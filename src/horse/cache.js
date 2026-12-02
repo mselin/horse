@@ -13,12 +13,12 @@ const STORE = 'meshes';
 const USED = 'used'; // key → when it was last loaded or stored
 const KEEP = 3;
 const HINT = 'horse-bake-keys'; // localStorage: the keys the page has seen stored
-export const FIELDS = ['positions', 'normals', 'indices', 'skinIndex', 'skinWeight', 'tangent', 'mats', 'aoCurv', 'vein'];
+export const FIELDS = ['positions', 'normals', 'indices', 'skinIndex', 'skinWeight', 'tangent', 'mats', 'aoCurv', 'vein', 'muscle'];
 
 export function sculptKey(cell) {
   const json = JSON.stringify({
     cell,
-    v: 6, // bump whenever bake.js output changes
+    v: 7, // bump whenever bake.js output changes
     bones: BONE_DEFS,
     nodes: HORSE_NODES.map((n) => [n.def, n.k, n.op, n.stage, n.mat, n.hair, n.wk, n.name]),
     veins: VEINS,

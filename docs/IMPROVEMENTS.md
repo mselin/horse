@@ -105,7 +105,7 @@ Each is a small PR. The order inside the tier is the suggested build order
 
 | Item | Area | Rating | Note |
 | --- | --- | --- | --- |
-| SDF-projected pose correctives and muscle bulge ([look 10](research/look.md#10-sdf-projected-pose-correctives-and-muscle-bulge-high--l--med) = [motion P13](research/motion.md#p13-muscle-bulge-under-load-and-skinning-volume-lowmedium-ml-risk-medium)) | look, motion | High / L / Med | After CoR skinning; one item, not two |
+| SDF-projected pose correctives ([look 10](research/look.md#10-sdf-projected-pose-correctives-and-muscle-bulge-high--l--med) = [motion P13](research/motion.md#p13-muscle-bulge-under-load-and-skinning-volume-lowmedium-ml-risk-medium)) | look, motion | High / L / Med | After CoR skinning; one item, not two. The muscle bulge part is done ([research/muscles.md](research/muscles.md)) |
 | Silhouette fuzz, a "fin-lite" shell pass ([look 9](research/look.md#9-silhouette-fuzz-a-fin-lite-shell-pass-medhigh--m--risk-med-on-phones)) | look | Med–High / M / Med on phones | `medium`/`high` only, after hair LOD and adaptive DPR give headroom |
 | Reach model: scapular pivot, pelvis, pitch at touchdown ([P10](research/motion.md#p10-reach-model-scapular-pivot-pelvis-and-pitch-at-touchdown-medium-m-risk-medium)) | motion | Medium / M / Med | Closes the duty-factor known gap; the hind half unblocks P3 |
 | Grazing posture and chewing ([P7](research/motion.md#p7-grazing-posture-and-chewing-medium-ml-risk-medium)) | motion | Medium / M–L / Med | Needs a jaw bone |
@@ -149,7 +149,9 @@ Each is a small PR. The order inside the tier is the suggested build order
   build on. Do render P2 first. Adaptive DPR (render P4) can use the hair LOD
   factor as a second knob.
 - **One muscle item.** Look 10 and motion P13 are the same work; CoR
-  skinning (look 1) also closes the skinning known gap in MOTION-NOTES.
+  skinning (look 1) also closes the skinning known gap in MOTION-NOTES. The
+  bulge itself is built (a baked muscle map driven per stride, see
+  [research/muscles.md](research/muscles.md)); the pose correctives remain.
 - **Gallop timing.** Motion P3 needs the hind half of P10. P1 (pitch) changes
   the reach the IK sees, so re-run `npm run test:motion` limits after it.
 

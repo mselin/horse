@@ -40,7 +40,16 @@ export const GAITS = {
     roll: 0.02,
     nod: 0.05,
     neckCarriage: 0.0,
-    lumbar: 0.015,
+    lumbar: 0.035,
+    // stride-locked girdle yaw and roll (rad, per unit of hindW/foreW in
+    // Locomotion): Faber et al. 2000 walk, lateral bending up to 5.6 deg,
+    // axial rotation 4 deg at T6 rising to 13 deg at the pelvis (ranges)
+    spineYawF: 0.05,
+    spineYawH: 0.05,
+    spineRollF: 0.06,
+    spineRollH: 0.12,
+    // muscle bulge at full activation, relative to uBulge (muscles.js)
+    muscleGain: 0.4,
     bodyDrop: 0.035,
     tailLift: 0.0,
     surge: 0.03,
@@ -70,7 +79,14 @@ export const GAITS = {
     roll: 0.012,
     nod: 0.02,
     neckCarriage: 0.05,
-    lumbar: 0.02,
+    lumbar: 0.024,
+    // Faber et al. 2001 trot: lateral bending 1.9-3.6 deg, axial rotation
+    // 4.6-5.8 deg, flexion-extension 2.8-4.9 deg (ranges)
+    spineYawF: 0.025,
+    spineYawH: 0.03,
+    spineRollF: 0.03,
+    spineRollH: 0.045,
+    muscleGain: 0.7,
     bodyDrop: 0.06,
     tailLift: 0.25,
     surge: 0.025,
@@ -101,6 +117,14 @@ export const GAITS = {
     nod: 0.4,
     neckCarriage: -0.5,
     lumbar: 0.09,
+    // the hinds land close together at canter and gallop, so their
+    // difference is small and these gains are larger: Faber et al. 2001
+    // canter, lateral bending 5.2 deg and axial rotation 7.8 deg (ranges)
+    spineYawF: 0.07,
+    spineYawH: 0.11,
+    spineRollF: 0.06,
+    spineRollH: 0.18,
+    muscleGain: 1.0,
     bodyDrop: 0.07,
     tailLift: 0.58,
     surge: 0.05,
@@ -160,6 +184,11 @@ export const GAITS = {
     nodFast: 0.7,
     neckCarriage: -0.62,
     lumbar: 0.13,
+    spineYawF: 0.06,
+    spineYawH: 0.08,
+    spineRollF: 0.05,
+    spineRollH: 0.12,
+    muscleGain: 1.2,
     bodyDrop: 0.12,
     tailLift: 0.6,
     surge: 0.045,
@@ -184,6 +213,10 @@ export const GAITS = {
 
 export const GAIT_ORDER = ['walk', 'trot', 'canter', 'gallop'];
 
+// The speeds the controls (and the demo tour and freeform) ask for: standing,
+// walk, trot, canter, gallop.
+export const GAIT_SPEEDS = [0, 1.8, 3.8, 5.0, 13.5];
+
 // Speed thresholds (m/s) for automatic gait selection, with hysteresis.
 export const GAIT_UP = { walk: 2.3, trot: 4.8, canter: 9.0 };
 export const GAIT_DOWN = { trot: 1.9, canter: 4.3, gallop: 8.0 };
@@ -195,7 +228,8 @@ const FAST_KEYS = { pitchFast: 'pitch', nodFast: 'nod', fetlockExtFast: 'fetlock
 const NUMERIC_KEYS = [
   'carpusFlex', 'fetlockFlex', 'fetlockExt', 'hockFlex', 'coffinFlex', 'breakover', 'scap',
   'bob', 'pitch', 'roll', 'nod', 'neckCarriage', 'lumbar', 'bodyDrop', 'tailLift', 'surge', 'surgeHarm',
-  'hindLag', 'rockPivot', 'headOpen', 'leadReach',
+  'hindLag', 'rockPivot', 'headOpen', 'leadReach', 'spineYawF', 'spineYawH', 'spineRollF', 'spineRollH',
+  'muscleGain',
 ];
 
 // Blend two gait parameter sets (phases blend along the shortest circular path).

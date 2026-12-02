@@ -11,6 +11,8 @@ import GUI from 'lil-gui';
 
 import { loadHorseMesh, Horse } from './horse/Horse.js';
 import { Locomotion } from './horse/Locomotion.js';
+import { GAIT_SPEEDS } from './horse/gaits.js';
+import { Freeform } from './horse/Freeform.js';
 import { Hair } from './horse/Hair.js';
 import { COATS, MANE_COLORS, setCoat } from './horse/coat.js';
 import { World } from './world/World.js';
@@ -168,7 +170,8 @@ const state = {
   timeOfDay: 0.045,
   ev: 0, // exposure compensation in stops, on top of the meter
   camera: params.get('cam') || 'orbit',
-  demo: !params.has('nodemo'),
+  demo: !params.has('nodemo') && !params.has('free'),
+  free: params.has('free'), // freeform: the horse does as it pleases (Freeform.js)
   sound: false,
   skeleton: false,
   hair: true,
@@ -188,6 +191,7 @@ const SLOWMO_STEPS = [1, 2, 4, 8, 16];
 const horse = new Horse(baked, { coat: state.coat });
 scene.add(horse.group);
 const loco = new Locomotion(horse);
+const free = new Freeform(loco);
 const hair = new Hair(horse, { color: state.mane, density: Q.hair });
 const facial = addFacialHairs(horse);
 scene.add(hair.group);
@@ -322,7 +326,6 @@ function updateCamera(dt) {
 // ---------------------------------------------------------------------------
 // Input
 // ---------------------------------------------------------------------------
-const GAIT_SPEEDS = [0, 1.8, 3.8, 5.0, 13.5];
 const GAIT_LABEL = ['Standing', 'Walk', 'Trot', 'Canter', 'Gallop'];
 let gaitIndex = 0;
 const gaitShown = { gait: GAIT_LABEL[0] }; // what the panel's Gait dropdown shows
@@ -334,18 +337,59 @@ function setGaitIndex(i) {
   loco.targetSpeed = GAIT_SPEEDS[gaitIndex];
 }
 // Everything the keys and the on-screen buttons can do. The ones that ride the
-// horse take over from the demo tour.
+// horse take over from the demo tour and from freeform.
 let uiHidden = false;
-function stopDemo() {
-  if (state.demo) {
-    state.demo = false;
+function takeReins() {
+  if (state.demo || state.free) {
+    state.demo = state.free = false;
     gui.controllersRecursive().forEach((c) => c.updateDisplay());
   }
 }
+function setFree(on) {
+  state.free = on;
+  if (on) {
+    state.demo = false;
+    free.reset();
+  }
+  gui.controllersRecursive().forEach((c) => c.updateDisplay());
+}
+// Asking for an action (Actions.js): a request the horse cannot take yet (a
+// one-off still running, a graze above a walk, a buck before the canter) is
+// kept for a few seconds and tried again; asking to graze also halts a ridden
+// horse, and asking again while it grazes lifts its head.
+const ACT_WAIT = 4;
+const asked = { name: null, t: 0 };
+function act(name) {
+  if (name === 'graze' && loco.action === 'graze') return loco.act.cancel();
+  if (name === 'graze' && !state.demo && !state.free) setGaitIndex(0);
+  if (!loco.perform(name)) Object.assign(asked, { name, t: ACT_WAIT });
+  else asked.name = null;
+}
+function retryAct(dt) {
+  if (!asked.name) return;
+  asked.t -= dt;
+  if (loco.perform(asked.name) || asked.t < 0) asked.name = null;
+}
+// the touch screen's one action button: whatever suits the moment
+function trick() {
+  const asym = loco.gaitName === 'canter' || loco.gaitName === 'gallop';
+  if (asym && loco.speed > 3) return act(Math.random() < 0.75 ? 'buck' : 'leap');
+  if (loco.speed > 1.5) return act(Math.random() < 0.6 ? 'toss' : 'shake');
+  const r = Math.random();
+  act(r < 0.35 ? 'graze' : r < 0.55 ? 'kick' : r < 0.7 ? 'rear' : r < 0.85 ? 'shake' : 'toss');
+}
 const ACTIONS = {
-  faster: () => (stopDemo(), setGaitIndex(gaitIndex + 1)),
-  slower: () => (stopDemo(), setGaitIndex(gaitIndex - 1)),
-  halt: () => (stopDemo(), setGaitIndex(0)),
+  faster: () => (takeReins(), setGaitIndex(gaitIndex + 1)),
+  slower: () => (takeReins(), setGaitIndex(gaitIndex - 1)),
+  halt: () => (takeReins(), setGaitIndex(0)),
+  free: () => setFree(!state.free),
+  graze: () => act('graze'),
+  buck: () => act('buck'),
+  kick: () => act('kick'),
+  rear: () => act('rear'),
+  leap: () => act('leap'),
+  toss: () => act('toss'),
+  trick,
   camera: () => {
     const modes = ['orbit', 'cinematic', 'side'];
     state.camera = modes[(modes.indexOf(state.camera) + 1) % modes.length];
@@ -374,13 +418,31 @@ const ACTIONS = {
     else document.documentElement.requestFullscreen?.().catch(() => {});
   },
 };
-const KEY_ACTIONS = { KeyW: 'faster', ArrowUp: 'faster', KeyS: 'slower', ArrowDown: 'slower', Space: 'halt', KeyC: 'camera', KeyM: 'slowmo', KeyF: 'stats', KeyH: 'hide' };
+const KEY_ACTIONS = {
+  KeyW: 'faster',
+  ArrowUp: 'faster',
+  KeyS: 'slower',
+  ArrowDown: 'slower',
+  Space: 'halt',
+  KeyC: 'camera',
+  KeyM: 'slowmo',
+  KeyF: 'stats',
+  KeyH: 'hide',
+  KeyE: 'free',
+  KeyG: 'graze',
+  KeyB: 'buck',
+  KeyK: 'kick',
+  KeyR: 'rear',
+  KeyL: 'leap',
+  KeyT: 'toss',
+};
 addEventListener('keydown', (e) => {
   if (e.target.closest && e.target.closest('.lil-gui')) return;
   // Space or Enter on a focused on-screen button presses that button
   if (e.target.closest && e.target.closest('#touch') && (e.code === 'Space' || e.code === 'Enter')) return;
   keys.add(e.code);
-  if (/^Digit[1-5]$/.test(e.code)) (stopDemo(), setGaitIndex(+e.code.slice(5) - 1));
+  if (e.repeat && KEY_ACTIONS[e.code] && !/^(faster|slower)$/.test(KEY_ACTIONS[e.code])) return;
+  if (/^Digit[1-5]$/.test(e.code)) (takeReins(), setGaitIndex(+e.code.slice(5) - 1));
   else if (KEY_ACTIONS[e.code]) ACTIONS[KEY_ACTIONS[e.code]]();
 });
 addEventListener('keyup', (e) => keys.delete(e.code));
@@ -415,20 +477,38 @@ function updateDemo(dt) {
 // lil-gui's stylesheet comes from src/style.css (see the Content-Security-Policy)
 const gui = new GUI({ title: 'Horse', injectStyles: false });
 const fMove = gui.addFolder('Movement');
-fMove.add(state, 'demo').name('Demo tour');
+fMove
+  .add(state, 'demo')
+  .name('Demo tour')
+  .onChange((v) => v && setFree(false));
+fMove
+  .add(state, 'free')
+  .name('Freeform (E)')
+  .onChange((v) => setFree(v));
 // listen(): keys, the demo tour and ?gait= change the gait too
 fMove
   .add(gaitShown, 'gait', GAIT_LABEL)
   .name('Gait')
   .listen()
   .onChange((v) => {
-    state.demo = false;
+    state.demo = state.free = false;
     setGaitIndex(GAIT_LABEL.indexOf(v));
     gui.controllersRecursive().forEach((c) => c.updateDisplay());
   });
 fMove.add(state, 'camera', ['orbit', 'cinematic', 'side']).name('Camera').onChange(() => (cine.cut = true));
 fMove.add(state, 'slowmo', 1, 16, 0.5).name('Slow motion ×');
 fMove.add(state, 'sound').name('Hoofbeats').onChange((v) => audio.enable(v));
+const fAct = fMove.addFolder('Actions');
+for (const [name, key, label] of [
+  ['graze', 'G', 'Graze'],
+  ['buck', 'B', 'Buck (canter)'],
+  ['leap', 'L', 'Leap (canter)'],
+  ['kick', 'K', 'Kick out'],
+  ['rear', 'R', 'Rear'],
+  ['toss', 'T', 'Toss the head'],
+])
+  fAct.add({ [name]: () => act(name) }, name).name(`${label} (${key})`);
+fAct.close();
 gui.add(state, 'stats').name('Performance stats (F)').onChange((v) => perf.setVisible(v));
 const fCoat = gui.addFolder('Coat & markings');
 fCoat
@@ -487,6 +567,7 @@ function updateCondition(dt) {
   u.uVeins.value = Math.min(1, state.veins + 0.6 * state.sweat);
   u.uDetail.value = state.hairDetail;
   u.uJiggle.value.set(0, loco.jiggle.x, 0);
+  u.uMuscle.value.set(loco.muscle);
   // nostrils flare on each breath in: a little at rest, fully at the gallop
   // and while blowing after work
   const effort = Math.min(1, 0.12 + 0.55 * state.sweat + 0.8 * Math.max(0, Math.min(1, (v - 4) / 9)));
@@ -509,7 +590,7 @@ for (let i = 0; i < 90; i++) hair.update(1 / 60, vel, world.sunDir.clone().negat
 
 // Deterministic pre-roll (used for automated screenshots): ?sim=<seconds>&gait=<0..4>
 if (params.has('sim')) {
-  state.demo = false;
+  state.demo = state.free = false;
   setGaitIndex(+(params.get('gait') ?? 4));
   loco.speed = loco.targetSpeed;
   const T = +params.get('sim');
@@ -527,7 +608,7 @@ if (params.has('sim')) {
 // Frame capture for review videos: ?capture&sim=..&gait=.. then call
 // window.__captureStep(dt) repeatedly; each call advances and renders one frame.
 if (params.has('capture')) {
-  state.demo = false;
+  state.demo = state.free = false;
   const fixed = { t: 0 };
   clock.getDelta = () => fixed.dt ?? 1 / 30;
   window.__captureStep = (dt = 1 / 30, gaitIndex) => {
@@ -541,9 +622,10 @@ if (params.has('capture')) {
 document.getElementById('loader').classList.add('done');
 hud.classList.remove('hidden');
 window.__ready = true;
-window.__app = { horse, loco, hair, world, camera, state, renderer, scene, composer, support, touch, quality, applyExposure, LOOK };
+window.__app = { horse, loco, free, act, hair, world, camera, state, renderer, scene, composer, support, touch, quality, applyExposure, LOOK };
 
 const hudSlow = document.getElementById('hudSlow');
+const hudAct = document.getElementById('hudAct');
 
 function frame() {
   clock.update();
@@ -553,13 +635,19 @@ function frame() {
   const dt = realDt / state.slowmo;
   simDt = dt;
   audio.slow = state.slowmo;
-  if (state.demo) updateDemo(dt);
   let steer = touch.steer();
   if (keys.has('KeyA') || keys.has('ArrowLeft')) steer += 1;
   if (keys.has('KeyD') || keys.has('ArrowRight')) steer -= 1;
   steer = Math.max(-1, Math.min(1, steer));
-  if (steer && state.demo) stopDemo(); // steering takes the reins from the tour
+  if (steer) takeReins(); // steering takes the reins from the tour and from freeform
+  if (state.demo) updateDemo(dt);
+  else if (state.free) {
+    const f = free.update(dt);
+    if (f.gait !== gaitIndex) setGaitIndex(f.gait);
+    steer = f.steer;
+  }
   if (!state.demo) loco.steer += (steer - loco.steer) * Math.min(1, dt * 5);
+  retryAct(dt);
 
   loco.update(dt);
   horse.eyes.update(dt, loco);
@@ -574,6 +662,10 @@ function frame() {
 
   const leadText = loco.gaitName === 'canter' || loco.gaitName === 'gallop' ? ` · ${loco.lead > 0 ? 'right' : 'left'} lead` : '';
   hudGait.textContent = loco.standing ? 'Standing' : loco.gaitName + leadText;
+  // freeform · laps · buck; a request still waiting has an ellipsis
+  const mood = state.free ? free.name : '';
+  const doing = loco.action ?? (asked.name ? `${asked.name}…` : '');
+  hudAct.textContent = [mood && `freeform · ${mood}`, doing !== mood && doing].filter(Boolean).join(' · ');
   hudSpeed.textContent = `${(loco.speed * 3.6).toFixed(0)} km/h`;
   hudSlow.textContent = state.slowmo > 1 ? `Slow motion ${+state.slowmo.toFixed(1)}×` : '';
   if (touch.shown) touch.update(state);

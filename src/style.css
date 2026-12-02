@@ -87,6 +87,12 @@ canvas {
   letter-spacing: 0.08em;
   color: #ffd79a;
 }
+/* freeform mood and the action running: freeform · laps · buck */
+#hud .act {
+  font-size: 14px;
+  letter-spacing: 0.08em;
+  color: #d8e8b8;
+}
 #hud .legal {
   margin-top: 6px;
   font-size: 11px;
@@ -98,6 +104,7 @@ canvas {
   color: inherit;
 }
 #hud .keys {
+  max-width: 34em;
   margin-top: 8px;
   font-size: 12px;
   opacity: 0.65;

@@ -40,7 +40,10 @@ const VERT_PARS = /* glsl */ `
 uniform vec3 uJiggle;
 uniform float uFlare;
 uniform vec3 uNosO, uNosN, uNosL, uNosW;
+uniform vec4 uMuscle[4];
+uniform float uBulge;
 attribute vec4 mats;
+attribute vec4 muscle;
 attribute vec2 aoCurv;
 attribute vec3 restPos;
 attribute vec4 vein;
@@ -52,7 +55,28 @@ varying vec3 vRestT;
 varying vec4 vVein;
 `;
 
+// Muscle bulge (rest space, before skinning): the vertex's muscle group
+// (muscles.js) swells along the normal by its activation on this side (left
+// 0-7, right 8-15, blended across the midline), and the baked gradient of the
+// group's mask tilts the normal so the swelling shades. Runs before the
+// normal is skinned; the position follows in VERT_MAIN.
+const NORMAL_BULGE = /* glsl */ `
+float muscleLift = 0.0;
+{
+  float m = fract(muscle.x) * 1.001;
+  if (m > 0.001) {
+    int g = int(muscle.x);
+    int r = g + 8;
+    float a = mix(uMuscle[g >> 2][g & 3], uMuscle[r >> 2][r & 3], smoothstep(-0.03, 0.03, position.z));
+    float h = a * uBulge;
+    objectNormal = normalize(objectNormal - h * muscle.yzw);
+    muscleLift = h * m;
+  }
+}
+`;
+
 const VERT_MAIN = /* glsl */ `
+transformed += normal * muscleLift;
 // nostril flare: the rim of each nostril moves out radially round the
 // opening (rest space, before skinning; mirrored for the left side)
 if (uFlare > 0.001) {
@@ -405,6 +429,8 @@ export function createCoatMaterial(coatName = 'chestnut') {
     uVeins: { value: 0.5 },
     uJiggle: { value: new THREE.Vector3() },
     uFlare: { value: 0 },
+    uMuscle: { value: new Float32Array(16) }, // activation per muscle group and side (muscles.js)
+    uBulge: { value: 0.015 }, // metres of swelling at full activation
     uNosO: { value: new THREE.Vector3(...NOSTRIL.O) },
     uNosN: { value: new THREE.Vector3(...NOSTRIL.n) },
     uNosL: { value: new THREE.Vector3(...NOSTRIL.L) },
@@ -417,6 +443,7 @@ export function createCoatMaterial(coatName = 'chestnut') {
     Object.assign(shader.uniforms, u);
     shader.vertexShader = shader.vertexShader
       .replace('#include <common>', '#include <common>\n' + VERT_PARS)
+      .replace('#include <beginnormal_vertex>', '#include <beginnormal_vertex>\n' + NORMAL_BULGE)
       .replace('#include <begin_vertex>', '#include <begin_vertex>\n' + VERT_MAIN)
       .replace(
         '#include <skinning_vertex>',
@@ -438,7 +465,7 @@ export function createCoatMaterial(coatName = 'chestnut') {
       .replace('#include <lights_physical_fragment>', '#include <lights_physical_fragment>\n' + LIGHTS_MAIN)
       .replace('#include <aomap_fragment>', AO_MAIN);
   };
-  mat.customProgramCacheKey = () => 'horse-coat-v3';
+  mat.customProgramCacheKey = () => 'horse-coat-v4';
   return mat;
 }
 
