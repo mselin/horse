@@ -90,7 +90,7 @@ export const GAITS = {
     swingH: { F: 0.26, H: 0.22 },
     carpusFlex: 1.55,
     fetlockFlex: 1.15,
-    fetlockExt: 0.38,
+    fetlockExt: 0.5,
     hockFlex: 0.95,
     coffinFlex: 0.55,
     breakover: 0.55,
@@ -138,7 +138,12 @@ export const GAITS = {
     swingH: { F: 0.32, H: 0.18 },
     carpusFlex: 1.75,
     fetlockFlex: 1.4,
-    fetlockExt: 0.5,
+    // In stance the fetlock sinks until the pastern is nearly flat: a dorsal
+    // fetlock angle of about 97-106 deg at the gallop (Butcher & Ashley-Ross
+    // 2002), deeper the faster. From the rest pastern, 59 deg from horizontal,
+    // 0.8 rad leaves it about 13 deg from horizontal.
+    fetlockExt: 0.65,
+    fetlockExtFast: 0.9,
     hockFlex: 1.0,
     coffinFlex: 0.6,
     breakover: 0.6,
@@ -184,7 +189,7 @@ export const GAIT_DOWN = { trot: 1.9, canter: 4.3, gallop: 8.0 };
 
 // Parameters that change across a gait's speed range: from the key's value at
 // the slow end to this one at the fast end. A gait without one keeps its value.
-const FAST_KEYS = { pitchFast: 'pitch', nodFast: 'nod' };
+const FAST_KEYS = { pitchFast: 'pitch', nodFast: 'nod', fetlockExtFast: 'fetlockExt' };
 
 const NUMERIC_KEYS = [
   'carpusFlex', 'fetlockFlex', 'fetlockExt', 'hockFlex', 'coffinFlex', 'breakover', 'scap',

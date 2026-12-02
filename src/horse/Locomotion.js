@@ -153,6 +153,7 @@ export class Locomotion {
     this.yawRate = 0;
     this.lean = 0; // trunk roll into the current turn (rad), positive to the right
     this.speedGate = { F: 1, H: 1 }; // speed steps by fore and hind load (update)
+    this.sv = 0; // where the speed sits in the gait's range, 0-1 (update)
     this.phase = 0;
     this.freq = 1;
     this.gaitName = 'walk';
@@ -632,7 +633,7 @@ export class Locomotion {
     const fetlock = st
       ? hold
         ? -0.55 * cocked
-        : p.fetlockExt * Math.sin(Math.PI * s) ** 2
+        : (p.fetlockExt + (p.fetlockExtFast - p.fetlockExt) * this.sv) * Math.sin(Math.PI * s) ** 2
       : -p.fetlockFlex * sbump(w, 0.36);
     const roll = clamp(-Math.atan2(T.z - leg.restCoffinLocal.z, Math.max(0.3, P[0][1] - T.y)), -0.25, 0.25);
     const relCoffin = -p.coffinFlex * sbump(w, 0.32);
