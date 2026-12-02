@@ -12,7 +12,7 @@
     "build": "vite build",
     "preview": "vite preview",
     "test:smoke": "node tests/smoke.mjs",
-    "test:motion": "node tools/motion-check.mjs",
+    "test:motion": "node tools/motion-check.mjs && node tools/freeform-check.mjs",
     "test:size": "node tools/size-check.mjs",
     "gait-timing": "node tools/gait-timing.mjs"
   },

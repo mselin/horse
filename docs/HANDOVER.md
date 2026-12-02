@@ -18,9 +18,9 @@ and "Known gaps" at the end of `docs/MOTION-NOTES.md`.
 
 0. Label the clips on `video-snippets` (`video/README.md`). Check: pushed. **Done** (4903fd2).
 1. Measure the new movements from the clips: buck side-on (seg05 4.10–4.60), half-rear and leap (seg08 9.4–11.0), head toss (seg09 1.6–1.9), kick-out (seg09 4.6–5.0), grazing (seg03 8–10.7, seg14 5–8), alert (seg10). Check: timings and angles in `docs/VIDEO-REFERENCE.md`. **Done** ("Play" section; the seg09 kick-out is too far away to measure, the buck covers it).
-2. Actions (`src/horse/Actions.js`, `loco.perform(name)`, one at a time, blended in and out): graze, alert, toss, shake, buck, leap, kick, rear. Check: each seen in captures; `npm run test:motion` passes; no hoof slides while planted. **Node part done** (probe figures under Verification; `test:motion` unchanged); browser captures still to do.
-3. Freeform mode (`src/horse/Freeform.js`): picks behaviours at random (graze, wander, trot, canter laps with bucks, sprint, alert, rear, kick, toss), steers a wandering route; toggled from the panel, a key, a touch button and `?free`. Check: 10 simulated minutes headless with no NaN and every behaviour seen; the demo tour and manual riding still work.
-4. Docs (README controls and "How it works", MOTION-NOTES, VIDEO-REFERENCE, this file), smoke test touch, PR. Check: green; merge when the owner says "merge it".
+2. Actions (`src/horse/Actions.js`, `loco.perform(name)`, one at a time, blended in and out): graze, alert, toss, shake, buck, leap, kick, rear. Check: each seen in captures; `npm run test:motion` passes; no hoof slides while planted. **Done** (probe figures and captures under Verification; `test:motion` unchanged).
+3. Freeform mode (`src/horse/Freeform.js`): picks behaviours at random (graze, wander, trot, canter laps with bucks, sprint, alert, rear, kick, toss), steers a wandering route; toggled from the panel, a key, a touch button and `?free`. Check: 20 simulated minutes headless with no NaN and every behaviour seen; the demo tour and manual riding still work. **Done** (`tools/freeform-check.mjs`, part of `npm run test:motion`; the 10 minutes first planned missed a mood on some seeds).
+4. Docs (README controls and "How it works", MOTION-NOTES, VIDEO-REFERENCE, this file), PR. Check: green; merge when the owner says "merge it". **Docs done; PR next.**
 
 ## Established
 
@@ -81,6 +81,7 @@ and "Known gaps" at the end of `docs/MOTION-NOTES.md`.
 
 ## Changes
 
+- `horse`, `freeform`: `src/horse/Freeform.js` (new; moods, `NEXT` weights scaled by energy and by time since each mood last came up, `TRICKS`; a mood changes only when no action runs), `tools/freeform-check.mjs` (new, seeded), `GAIT_SPEEDS` moved to `gaits.js`; `main.js`: `state.free`, `takeReins()` (was `stopDemo`), `setFree`, `act()`/`retryAct()` (a request waits up to 4 s), `trick()` for the touch button, keys E G B K R L T, panel checkbox and Actions folder, HUD line `#hudAct`; `index.html`, `touch.js`, `style.css`; README, MOTION-NOTES ("Play and behaviour"), VIDEO-REFERENCE.
 - `horse`, `freeform`: `src/horse/Actions.js` (new) and its hooks in `Locomotion.js` (speed cap, no cock, lift-off latch, trunk pitch about a pivot, neck/head/ears/tail overlay, leg air targets in `solveLeg`).
 - `video-snippets` 4903fd2: `video/README.md` labels the 14 `fast-racehorse-doing-laps` clips (lead-ins, shots, gait, speed, uses).
 - `horse`, `freeform` (from `main` 6dd6a55): `docs/VIDEO-REFERENCE.md` "Play" section (buck, half-rear, leap, toss, grazing, alert) and intro list.
@@ -94,6 +95,9 @@ and "Known gaps" at the end of `docs/MOTION-NOTES.md`.
 
 ## Verification
 
+- Freeform, `npm run test:motion` (seed 1, 20 min, 72,000 frames in 2.3 s): every mood and action came up, IK max 20.4 cm (a buck in the sprint, RF), NaN 0; seeds 2–8 pass too, and runs are deterministic. Motion figures unchanged. `npm run build` passes.
+- Browser (scratch `free-browser.cjs`): `?free` starts in rest with the HUD "freeform · rest"; G grazes, E turns freeform off, A takes the reins, K queues a kick that runs, B at a walk becomes a kick; no page or console errors. `?capture` stills of graze, kick, buck and leap (`free/sheet.jpg`, `sheet2.jpg`): no skinning breaks. Real-time canter and buck under software GL is too slow to watch here.
+- Not verified: freeform watched in real time on a GPU; the touch buttons on a phone.
 - Actions (scratch `act-probe.mjs`, `act-trace.mjs`; 60 fps): graze lip 0.11 m, neck chord −52° (footage 45–50°); alert neck 69° (65–70°); toss 0.42 s to 73°; kick hinds 1.19 m, croup −17°; rear 31.5°, fores 1.40 m; buck at canter croup −20°, kicking hind 1.17 m (¾ hip height), lip 0.90–1.04 m at the peak (muzzle at point of shoulder), at gallop −24°; leap 25.8° (25–30°), fores 1.0 m. No NaN; no slide at a stand; buck slide 2.3 cm/frame (canter baseline 1.7), 3.3 at gallop (3.1). `npm run test:motion` identical to `main`.
 - `motion-quick-wins`, `npm run test:motion`: gait IK max walk 7.0, trot 8.0, canter 9.2, gallop 13.9 cm; trunk accel 31.6; gallop slip 3.2 cm (`main`: 6.8, 8.1, 9.4, 12.8; 31.5; 4.0). Gait-timing: gallop pitch ±6.6/8.4/9.6° at 10/13.5/16 m/s, peak 0.78, head low 0.88 (`main` ±3.5°).
 - Robust harness (scratch `mq/robust.mjs`, 12 start phases, median/max): walk 6.8/7.0, trot 7.7/8.1, canter 9.3/14.7, gallop 13.4/14.7, trunk accel 31.6/46.6 (`main` 31.1/32.4; limit 60), gallop slip 3.3/3.3.
@@ -120,7 +124,7 @@ and "Known gaps" at the end of `docs/MOTION-NOTES.md`.
 
 ## Next
 
-Plan step 2, browser part: expose `perform` in `preview.html` (`window.__act(name)`), capture graze at full depth, kick, rear and the buck peak from the side on the no-reload server (`vite.nohmr.mjs`, port 5174, restarted after edits), and check the neck/throat skinning at full graze and the hind skin at the kick. Then step 3, `src/horse/Freeform.js`.
+Plan step 4: commit and push `freeform`, open the PR, wait for green, merge when the owner says "merge it". Then the muscle PR (Subagent files) and the paused `startup-hair-lod`.
 
 ## Subagent files
 

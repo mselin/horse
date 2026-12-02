@@ -21,6 +21,8 @@ reference material to compare it against.
 | Nostrils | `coat.js` (vertex shader), `main.js` | Each breath in flares the nostrils: the rim moves out round the opening. A little at rest; fully at the gallop and while the horse is blowing after work |
 | Eyes | `Eyes.js` | Upper-lid blinks: full and half blinks a few seconds apart (relaxed horses make about 8–9 full blinks a minute), an extra blink on large gaze shifts, lids drooping a little at a long rest. Fast close (~85 ms), slower opening (~200 ms). The eyes make small saccades and lead the head into turns |
 | Mane and tail hair | `Hair.js` | Verlet guide strands with shape matching, air drag from the horse's own speed, gusts and flutter, and collision spheres. Thousands of GPU-expanded strands follow the guides |
+| Actions | `Actions.js` | One pose at a time laid over the gait and blended in and out: graze and alert (postures held until ended), head toss, shake, buck and leap (timed to the canter's footfalls), kick-out and rear (from a square stand). Angles and timings measured from paddock footage (`VIDEO-REFERENCE.md`, "Play") |
+| Freeform | `Freeform.js` | Moods (graze, rest, wander, trot, laps, sprint, kick, rear) chosen at random, weighted by the last mood, an energy level and how long each mood has not come up. Each sets a gait and a route and asks for actions now and then |
 
 ## Measurements (`npm run test:motion`)
 
@@ -184,6 +186,15 @@ could not be fetched from the build environment.
 - ✗ No pivot about the forefeet when turning on the spot.
 - ✓ Canter and gallop on the inside lead in turns, with flying changes in one suspension.
 - ~ The leading fore reaches further forward than the trailing one; the hinds are at their reach limit at the canter, so the same shift has no room there.
+
+**Play and behaviour**
+- ✓ The buck starts at the first hind's lift-off in the canter: the fores prop, the croup rises 20–25° above the withers about the planted fore, one hind kicks out with its cannon near horizontal and the other hangs flexed, and the neck holds the poll near withers height (footage: seg05 4.10–4.60).
+- ✓ The head toss takes about 0.42 s (up 0.1 s, hold 0.17 s, down 0.13 s, as measured) and leaves the stride unchanged.
+- ✓ Grazing carries the neck 45–50° below horizontal with the face near vertical and takes slow steps between bites.
+- ✓ A rear comes from a square stand and, in freeform, is often followed by laps that open with a leap, as in the footage.
+- ✓ Freeform leaves the horse to itself: `tools/freeform-check.mjs` runs 20 simulated minutes (seeded) and every mood and action comes up, with no NaN and no hoof over 30 cm from its target.
+- ~ The half-rear is timed from footage seen from behind only. The kick-out from a stand is not in the footage: its hinds take the buck's kicking pose and its timing is by eye.
+- ✗ No lying down, rolling or sparring.
 
 **Known gaps**
 - Leg reach still caps the duty factor at the fast end of the canter and gallop a little below the published values. The rig's proportions are not the cause. Its hip joint height (1.27 m) and segment lengths agree with published hindlimb measurements: hindlimb length / hip-socket height = 108%, against 105% in a worked reference. What remains is the simplified forelimb (a straight column in stance) and the absence of a moving pelvis in the reach model.

@@ -295,6 +295,10 @@ repeats the end of the previous one; see `video/README.md`).
 | Grazing | seg14 ≈ 6.0, seg03 ≈ 9 | Neck ≈ 45–50° below horizontal from the withers, face near vertical, muzzle on the ground; fores staggered, one ahead. Slow steps between bites. | `graze` |
 | Alert | seg10 ≈ 1.5 | Neck ≈ 65–70° above horizontal, face ≈ 45° below horizontal, ears forward, square stance. | `alert` |
 
+Freeform (`Freeform.js`) strings these together the way the footage does:
+laps in canter with bucks, leaps and tosses in them, a rear with a leap out
+of it, grazing and slow steps in between.
+
 ## The green-screen clips
 
 The four green-screen clips were looked at frame by frame and **left out**.
