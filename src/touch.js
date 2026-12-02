@@ -64,6 +64,7 @@ export class TouchControls {
   update(state) {
     this.label('tcCamera', state.camera);
     this.label('tcSlow', `${+state.slowmo.toFixed(1)}×`);
+    this.label('tcFree', state.free ? 'on' : 'off');
   }
 
   label(id, text) {

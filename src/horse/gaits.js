@@ -184,6 +184,10 @@ export const GAITS = {
 
 export const GAIT_ORDER = ['walk', 'trot', 'canter', 'gallop'];
 
+// The speeds the controls (and the demo tour and freeform) ask for: standing,
+// walk, trot, canter, gallop.
+export const GAIT_SPEEDS = [0, 1.8, 3.8, 5.0, 13.5];
+
 // Speed thresholds (m/s) for automatic gait selection, with hysteresis.
 export const GAIT_UP = { walk: 2.3, trot: 4.8, canter: 9.0 };
 export const GAIT_DOWN = { trot: 1.9, canter: 4.3, gallop: 8.0 };
