@@ -88,7 +88,7 @@ continue with improvements
 
 ## Changes
 
-- `horse`, `look-shaders` (from `main` e9d2ccd): coat.js (strands, `RE_Direct_Coat`, muzzle), bake.js (flow coherence in `tangent.w`), cache.js v8, FacialHairs.js (`strandMaterial`, coverage alpha), preview.js (`window.__preview.shot`, `?blaze=`); README coat and preview sections; `docs/IMPROVEMENTS.md` look rows and suggested PRs; `docs/research/look.md` status notes under §3, §4, §5, §8. PR: PRLINK.
+- `horse`, `look-shaders` (from `main` e9d2ccd): coat.js (strands, `RE_Direct_Coat`, muzzle), bake.js (flow coherence in `tangent.w`), cache.js v8, FacialHairs.js (`strandMaterial`, coverage alpha), preview.js (`window.__preview.shot`, `?blaze=`); README coat and preview sections; `docs/IMPROVEMENTS.md` look rows and suggested PRs; `docs/research/look.md` status notes under §3, §4, §5, §8. PR: [mselin/horse#33](https://github.com/mselin/horse/pull/33).
 - Merged: #32 startup overlap and hair LOD (e9d2ccd), #31 random freeform gaits (8d7c602), #30 back and muscles (ca74e08), #29 freeform (30cc18f), #28 motion quick wins (7fac9de), #26 smoke screenshots, #25 CSP (0aea7ea), #21 CI hardening (bfc7bfa), #22 (0ee4ea8), #23 (f53445b).
 - `video-snippets` 4903fd2: `video/README.md` labels the 14 `fast-racehorse-doing-laps` clips.
 - Shared GLSL in `src/world/World.js`: `FADE_FN`, `GROUND_FN`, `GRASS_LIGHT`, `CANOPY_LIGHT`, `HAZE_PARS`/`HAZE_FRAGMENT`, `CLOUD_FN`, `HILL_COLOR`; `applyExposure()` in `src/main.js` must follow `world.setTimeOfDay`.
@@ -123,7 +123,7 @@ continue with improvements
 
 ## Next
 
-Owner: review PRLINK and say "merge it". Candidate next tasks: suggested PR 7 in `docs/IMPROVEMENTS.md` (precomputed bake, render P1, with `'wasm-unsafe-eval'` in the CSP), or the muzzle mottling left from look 8 (d), or the pale grazing-angle strand chips below 0.2 m (pre-existing, coat.js `strandsTri`).
+Owner: review [mselin/horse#33](https://github.com/mselin/horse/pull/33) and say "merge it". Candidate next tasks: suggested PR 7 in `docs/IMPROVEMENTS.md` (precomputed bake, render P1, with `'wasm-unsafe-eval'` in the CSP), or the muzzle mottling left from look 8 (d), or the pale grazing-angle strand chips below 0.2 m (pre-existing, coat.js `strandsTri`).
 
 ## Subagent files
 
