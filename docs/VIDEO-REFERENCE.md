@@ -194,6 +194,12 @@ way back from the nose; "head" is the mean height of the front 8%.
   lies on the upper neck as much as on the withers, and the croup trace of
   this clip is too noisy to tell how much of the rise is trunk pitch, so
   the pitch was left as it is.
+- **Later (`motion-quick-wins`):** the pitch was raised to the published
+  range (Wilson/Witte, ±6.3° at 9 m/s to ±9.9° at 17 m/s): ±6.6° at
+  10 m/s, ±8.4° at 13.5 m/s and ±9.6° at 16 m/s, peak still at 0.78.
+  The neck's swing grows with speed (`nod` 0.5 → `nodFast` 0.7), so the
+  head still swings ±19–20 cm against the base of the neck across the
+  range, lowest at 0.88. The withers silhouette was not re-measured.
 
 ## Trot: brumbies along a skyline, side-on (`wha-50m48s…`), real time
 
