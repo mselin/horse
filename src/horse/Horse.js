@@ -6,43 +6,57 @@ import * as THREE from 'three';
 import { BONE_DEFS } from './rig.js';
 import { createCoatMaterial, COATS } from './coat.js';
 import { Eyes } from './Eyes.js';
-import { sculptKey, cacheGet, cachePut } from './cache.js';
+import { sculptKey, cacheGet, cacheWarm, cacheLikely, cacheHint } from './cache.js';
 
-// Bake (or fetch from the IndexedDB cache) the horse mesh.
+// The horse mesh: from the IndexedDB cache, or baked in a worker that also
+// stores it. When this browser has probably stored it (a localStorage hint),
+// look it up first; otherwise start the bake at once and look it up alongside,
+// dropping the bake if the lookup finds it after all.
 export async function loadHorseMesh(cell, onProgress, { useCache = true } = {}) {
-  const key = sculptKey(cell);
-  if (useCache) {
+  const key = useCache ? sculptKey(cell) : null;
+  if (!key) return bakeInWorker(cell, onProgress);
+  cacheWarm();
+  const found = (hit) => {
+    cacheHint(key, true);
+    onProgress && onProgress(1, 'Loaded from cache');
+    return hit;
+  };
+  if (cacheLikely(key)) {
     const hit = await cacheGet(key);
-    if (hit) {
-      onProgress && onProgress(1, 'Loaded from cache');
-      return hit;
-    }
+    if (hit) return found(hit);
+    cacheHint(key, false);
+    return bakeInWorker(cell, onProgress, key);
   }
-  const baked = await bakeInWorker(cell, onProgress);
-  if (useCache) {
-    // store copies: the originals are handed to WebGL
-    const copy = {};
-    for (const k of Object.keys(baked)) copy[k] = baked[k] && baked[k].slice ? baked[k].slice() : baked[k];
-    cachePut(key, copy);
-  }
-  return baked;
+  const ctl = new AbortController();
+  const bake = bakeInWorker(cell, onProgress, key, ctl.signal);
+  const hit = await cacheGet(key);
+  if (!hit) return bake;
+  ctl.abort();
+  bake.catch(() => {}); // the aborted bake rejects; nobody waits for it
+  return found(hit);
 }
 
-export function bakeInWorker(cell, onProgress) {
+// Bakes in a worker. With a key the worker also stores the mesh in the cache,
+// before it hands the arrays over, and closes once the write is done; the hint
+// then records whether it was.
+export function bakeInWorker(cell, onProgress, key = null, signal = null) {
   return new Promise((resolve, reject) => {
     const worker = new Worker(new URL('./horse.worker.js', import.meta.url), { type: 'module' });
+    signal?.addEventListener('abort', () => {
+      worker.terminate();
+      reject(new Error('bake cancelled'));
+    });
     worker.onmessage = (e) => {
-      if (e.data.type === 'progress') onProgress && onProgress(e.data.p, e.data.label);
-      else if (e.data.type === 'done') {
-        worker.terminate();
-        resolve(e.data.result);
-      }
+      const d = e.data;
+      if (d.type === 'progress') onProgress && onProgress(d.p, d.label);
+      else if (d.type === 'done') resolve(d.result);
+      else if (d.type === 'stored' && key) cacheHint(key, d.ok);
     };
     worker.onerror = (err) => {
       worker.terminate();
       reject(err);
     };
-    worker.postMessage({ cell });
+    worker.postMessage({ cell, key });
   });
 }
 

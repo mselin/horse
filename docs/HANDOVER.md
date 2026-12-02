@@ -15,7 +15,7 @@ continue with improvements
 ## Plan
 
 0. Baseline on `main` 6dd6a55 (scratch `render/load.mjs`, `render/breakdown.mjs`; results `p5/load-base.jsonl`, `p5/bd-base.txt`). **Done** (Verification). Re-run on `main` ca74e08 before comparing, since the muscle bake adds an attribute.
-1. P3 startup: one memoised `IDBDatabase` opened before the renderer is built; the bake worker starts at once when the key is not in the `localStorage` hint, else only after a cache miss; the worker writes the cache itself (no page-thread copies) and keeps the 3 most recently used meshes; `renderer.compileAsync` for the world while the mesh loads and for horse and hair before the first frame. Check: warm and cold first frame earlier than baseline at every quality; switching quality and back does not re-bake; smoke test passes. **In progress**: `cache.js` and `horse.worker.js` done (untested), `Horse.js` `loadHorseMesh` and `main.js` next.
+1. P3 startup: one memoised `IDBDatabase` opened before the renderer is built; the bake worker starts at once when the key is not in the `localStorage` hint, else only after a cache miss; the worker writes the cache itself (no page-thread copies) and keeps the 3 most recently used meshes; `renderer.compileAsync` for the world while the mesh loads and for horse and hair before the first frame. Check: warm and cold first frame earlier than baseline at every quality; switching quality and back does not re-bake; smoke test passes. **In progress**: `cache.js`, `horse.worker.js` and `Horse.js` `loadHorseMesh`/`bakeInWorker` (hint first; otherwise bake and lookup race, an `AbortController` terminates the bake on a hit) done, untested; `main.js` next. Paused for the owner's freeform-gait request (branch `freeform-gaits`).
 2. P2a hair LOD: draw only the first k strands (`setDrawRange`), k from the horse's height on screen, coverage boost scaled by 1/k; full count above a screen height. Check: triangles fall in wide shots; no visible change in close-ups; k changes smoothly (no popping).
 3. P2b shadow hair: a second mesh per group sharing the attributes, about 1/3 of the strands, wider, `castShadow` only, on layer 1; the sun's shadow camera renders layer 1. Check: shadow-pass triangles down by about 200k at `low`; mane and tail shadows look the same in captures.
 4. Docs (IMPROVEMENTS, `docs/research/render-perf.md` status, README "How it works" if loading changes, this file), PR. Check: green; merge when the owner says "merge it".
@@ -111,7 +111,7 @@ continue with improvements
 
 ## Next
 
-Wire Plan step 1: `loadHorseMesh` in `src/horse/Horse.js` calls `cacheWarm()` and `cacheLikely(key)`; on a likely hit it awaits `cacheGet` then falls back to the worker; otherwise it starts the worker at once (posting `{ cell, key }`) and races nothing; it calls `cacheHint(key, ok)` on the worker's `stored` message and on a hit. In `src/main.js`, call `cacheWarm()` before the renderer is built and `renderer.compileAsync(scene, camera)` while the mesh loads. Then re-run `render/load.mjs` against a built `dist/` of `main` ca74e08 and of this branch.
+Wire `src/main.js`: start `loadHorseMesh(cell, cb)` right after `Q`/`cell` are known (main.js:49, before the renderer at :55) with a `.catch(() => {})` guard, and await it at the loading section (:146); `renderer.compileAsync(scene, camera)` for the world while the mesh loads and again after horse and hair are added, before the hair settles (:587). three.js 0.187. Then re-run `render/load.mjs` against built `dist/` of `main` and of this branch.
 
 ## Subagent files
 
