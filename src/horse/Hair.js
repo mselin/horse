@@ -278,6 +278,7 @@ uniform vec3 uExpandDir;
 uniform float uUseDir;
 uniform float uPixelK;   // pixels per metre at 1 m distance (0 = off)
 uniform float uSpread;
+uniform vec3 uLod;
 attribute vec4 aStrand;
 attribute vec4 aOffset;
 attribute vec4 aParam;
@@ -323,6 +324,11 @@ const HAIR_VERT_MAIN = /* glsl */ `
   vec3 toEye = uUseDir > 0.5 ? -uExpandDir : normalize(cameraPosition - hP);
   vec3 across = normalize(cross(hT3, toEye) + 1e-6);
   float width = aParam.w * mix(1.0, 0.18, pow(hT, 1.4));
+  // Level of detail (Hair.lod): only the first strands are drawn, those near
+  // the end of the range fading out, and each one drawn is widened to stand
+  // for the ones left out. uLod = (end of the fade, its length in strands,
+  // width factor).
+  float lod = clamp((uLod.x - float(gl_VertexID / (2 * int(uN + 0.5)))) / uLod.y, 0.0, 1.0) * uLod.z;
   // Pixel coverage: a strand thinner than a pixel is drawn one pixel wide and
   // made proportionally transparent (alpha-to-coverage turns that into
   // sub-pixel coverage) instead of flickering in and out.
@@ -335,6 +341,14 @@ const HAIR_VERT_MAIN = /* glsl */ `
       vHairCover = clamp(2.4 * width / minW + 0.12, 0.0, 1.0);
       width = minW;
     }
+    // The LOD widens a strand and keeps its coverage: overlapping strands of
+    // one alpha share one alpha-to-coverage mask, so raising the alpha would
+    // read as denser hair. A strand fading out narrows to a pixel, then fades.
+    float w = width * lod;
+    vHairCover *= min(1.0, w / minW);
+    width = max(w, minW);
+  } else {
+    width *= lod;
   }
   hP += across * aParam.y * width * 0.5;
   vHairT = hT;
@@ -342,6 +356,27 @@ const HAIR_VERT_MAIN = /* glsl */ `
   vHairAcross = aParam.y;
   vHairOuter = clamp(length(aOffset.xy) / max(uSpread, 1e-4), 0.0, 1.0);
 `;
+
+// Level of detail: the strands are in random order, so the first k of them
+// are an even sample of the whole. The last FADE of those drawn fade out, so a
+// changing k never pops a strand in or out.
+const LOD_PX = 0.6; // all strands while one is at least this many pixels wide
+const LOD_MIN = 0.25;
+const SHADOW_SHARE = 0.35;
+const FADE = 0.04; // of the strands, at least FADE_MIN
+const FADE_MIN = 24;
+const NO_LOD = new THREE.Vector3(1e9, 1, 1);
+// For n strands and a share k: how many to draw and the shader's uLod (end of
+// the fade, its length, and the width factor that keeps the total coverage: n
+// over the sum of the fades).
+function lodRange(n, k) {
+  const F = Math.max(FADE_MIN, FADE * n);
+  const D = k * (n + F);
+  const full = Math.max(0, Math.min(n, D - F));
+  const a = Math.max(0, D - F), hi = Math.min(n, D);
+  const sum = full + (hi > a ? ((D - a) ** 2 - (D - hi) ** 2) / (2 * F) : 0);
+  return { strands: Math.min(n, Math.ceil(D)), uniform: new THREE.Vector3(D, F, n / Math.max(sum, 1)) };
+}
 
 export class Hair {
   constructor(horse, { color = '#120d0b', density = 1 } = {}) {
@@ -408,6 +443,8 @@ export class Hair {
     this.material = this.createMaterial(color);
     this.meshes = [];
     this.strandCount = 0;
+    this.strandsDrawn = 0; // in the colour pass, after the last update with a camera
+    this.lodOn = true;
     const makeMesh = (g, opts) => {
       this.strandCount += opts.count;
       const geo = buildStrands(g, opts);
@@ -422,6 +459,7 @@ export class Hair {
         uUseDir: { value: 0 },
         uPixelK: this.pixelK,
         uSpread: { value: opts.spread },
+        uLod: { value: NO_LOD.clone() },
         uTipLight: this.tipLight,
         uHairR: { value: 0.085 },
         uHairTRT: { value: 0.12 },
@@ -429,7 +467,7 @@ export class Hair {
       };
       this.patch(mat, false);
       const depth = new THREE.MeshDepthMaterial({ depthPacking: THREE.RGBADepthPacking });
-      depth.userData.uniforms = { ...mat.userData.uniforms, uUseDir: { value: 1 } };
+      depth.userData.uniforms = { ...mat.userData.uniforms, uUseDir: { value: 1 }, uLod: { value: NO_LOD.clone() } };
       this.patch(depth, true);
       const mesh = new THREE.Mesh(geo, mat);
       mesh.customDepthMaterial = depth;
@@ -438,6 +476,21 @@ export class Hair {
       mesh.frustumCulled = false;
       mesh.userData.group = g;
       mesh.userData.tex = tex;
+      mesh.userData.count = opts.count;
+      mesh.userData.width = opts.width;
+      // The shadow pass draws a fixed share of the strands, wider: the shadow
+      // map's texels are the same size wherever the camera is.
+      const perStrand = (g.N - 1) * 6;
+      const shadowLod = lodRange(opts.count, SHADOW_SHARE);
+      let drawn = 0;
+      mesh.onBeforeShadow = () => {
+        drawn = geo.drawRange.count;
+        depth.userData.uniforms.uLod.value.copy(this.lodOn ? shadowLod.uniform : NO_LOD);
+        geo.drawRange.count = this.lodOn ? shadowLod.strands * perStrand : Infinity;
+      };
+      mesh.onAfterShadow = () => {
+        geo.drawRange.count = drawn;
+      };
       this.group.add(mesh);
       this.meshes.push(mesh);
     };
@@ -697,8 +750,28 @@ export class Hair {
     mat.customProgramCacheKey = () => (isDepth ? 'hair-depth' : 'hair-main');
   }
 
+  // Draws fewer strands where they are thinner than a pixel: the share kept is
+  // a strand's width on screen over LOD_PX pixels, at least LOD_MIN.
+  lod(camera) {
+    this.strandsDrawn = 0;
+    for (const mesh of this.meshes) {
+      const g = mesh.userData.group;
+      const o = ((g.G >> 1) * g.N + (g.N >> 1)) * 3; // the middle of the middle guide
+      const d = Math.hypot(g.pos[o] - camera.position.x, g.pos[o + 1] - camera.position.y, g.pos[o + 2] - camera.position.z);
+      const px = (mesh.userData.width * this.pixelK.value) / Math.max(d, 0.1);
+      const k = this.lodOn ? Math.min(1, Math.max(LOD_MIN, px / LOD_PX)) : 1;
+      const r = lodRange(mesh.userData.count, k);
+      mesh.material.userData.uniforms.uLod.value.copy(r.uniform);
+      mesh.geometry.setDrawRange(0, r.strands * (g.N - 1) * 6);
+      this.strandsDrawn += r.strands;
+    }
+  }
+
   update(dt, horseVelocity, sunDir, camera = null, viewportHeight = 0) {
-    if (camera && viewportHeight) this.pixelK.value = (camera.projectionMatrix.elements[5] * viewportHeight) / 2;
+    if (camera && viewportHeight) {
+      this.pixelK.value = (camera.projectionMatrix.elements[5] * viewportHeight) / 2;
+      this.lod(camera);
+    }
     this.time += dt;
     const gust = 1 + 0.6 * Math.sin(this.time * 0.7) * Math.sin(this.time * 1.9 + 1.3);
     const w = this.wind.clone().multiplyScalar(gust).sub(horseVelocity);

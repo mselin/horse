@@ -8,18 +8,17 @@ and "Known gaps" at the end of `docs/MOTION-NOTES.md`.
 
 ## Task
 
-"one of the problems with this horse is that it's muscles do not move in unison, there should be more muscle movement, and it should flow naturally. now only e.g. leg muscles move, but back muscles do not move in unison."
+continue with improvements
 
-(Branch `muscle-motion`, on `freeform` 21a5b5a, which main merged as #29 (30cc18f, same tree). Merge only when the owner says "merge it". Paused: `startup-hair-lod` at 0645636, see its own HANDOVER; it will conflict with the bake and cache changes here (cache v7, `horse.worker.js`).)
+(Picked: suggested PR 5 in `docs/IMPROVEMENTS.md`: overlap the startup work (render P3) and hair level of detail with a thinner shadow-only hair (render P2). Branch `startup-hair-lod`, WIP 0645636 from `main` 6dd6a55, `main` ca74e08 (freeform #29, muscles #30) merged in. Merge only when the owner says "merge it". Owner-only settings O1–O7 are reported, never changed from here; no branch deletion.)
 
 ## Plan
 
-1. Find why only the legs seem to move: what deforms the trunk, the skin weights, trunk angles against published ranges. Check: findings with evidence. **Done** (`docs/research/muscles.md` "Before").
-2. A, stride-locked spine: girdle yaw, roll and flexion from the legs' phases; turn-bend sign fixed; head steadied. Check: angles within the published ranges; `npm run test:motion` passes. **Done**.
-3. C, muscle bulge: a baked group, mask and slope per vertex; activations per stride in the coat shader. Check: mask off the hair roots; captures show the groups working in phase. **Done**.
-4. Actions work whole groups (a kick or a rear at a stand). Check: headless peaks non-zero for kick and rear, 0 at rest. **Done** (5374e09).
-5. Docs: research note, README, MOTION-NOTES, IMPROVEMENTS, this file; the scratch handover folded in and deleted. **Done**.
-6. Push, PR, green, merge on the owner's "merge it". **In progress** (#29 merged, muscle PR opened).
+0. Baseline on `main` (scratch `render/load.mjs`, `render/breakdown.mjs`). **Done.**
+1. P3 startup: one memoised `IDBDatabase` opened before the renderer; the bake worker starts at once unless the `localStorage` hint lists the key; the worker writes the cache itself and keeps the 3 most recently used meshes; `compileScene()` (`renderer.compileAsync` with `composer.readBuffer` bound) while the mesh loads. Check: first frame no later than `main` warm, earlier cold; switching quality and back does not re-bake. **Done** (Verification).
+2. P2a hair LOD (`lodRange`, `Hair.lod`): first k strands drawn, k = strand px / `LOD_PX` 0.6, at least `LOD_MIN` 0.25; the kept strands widen by 1/k and keep their coverage; the last `FADE` 4 % (at least 24) narrow to a pixel and fade. `?nohairlod` turns it off; stats show "N strands of M". Check: fewer triangles in wide shots, no visible change. **Done.**
+3. P2b shadow hair in the same mesh: `onBeforeShadow`/`onAfterShadow` draw `SHADOW_SHARE` 0.35 of the strands, widened by the depth material's `uLod`. Check: shadow hair triangles down, shadows look the same. **Done.**
+4. Docs (README loading, hair LOD, `?nohairlod`; IMPROVEMENTS P2/P3 rows; `docs/research/render-perf.md` status notes), PR. Check: green; merge when the owner says "merge it". **Done: PR #32; the owner said "merge both" (#31 and #32). #31 merged as `main` 8d7c602 and merged in here; merge #32 once this head is green.**
 
 ## Established
 
@@ -82,23 +81,26 @@ and "Known gaps" at the end of `docs/MOTION-NOTES.md`.
 
 ## Changes
 
-- `horse`, `muscle-motion` (on `freeform` 21a5b5a; pushed, PR opened): 63ebcb1 spine bend, twist and flex with every step; 4d2c5ce head keeps its line; 468058d, d5b4e87 scratch handover; d7a8ec1 muscle bulge (bake attribute, shader, `muscles.js`, cache v7, worker transfer, `main.js` and `preview.js` drive); 424b6ec croup muscles off the dock; 5374e09 action effort; then "Document the back and muscle motion": `docs/research/muscles.md` (new), README ("How it works", `?bulge=`), MOTION-NOTES (Back and Muscles rows, checklist, known gaps), IMPROVEMENTS (Tier 3 muscle row), this file; `docs/handover/muscles.md` deleted.
-- `horse`, `freeform`: merged as #29 (30cc18f): `Freeform.js`, `Actions.js`, `tools/freeform-check.mjs`, keys, touch, HUD and docs.
+- `horse`, `startup-hair-lod`: 0645636 WIP `cache.js` (memoised connection, `used` store, KEEP 3, `cacheWarm`, `cacheReady`, `cachePut`, `cacheLikely`/`cacheHint`, `FIELDS` exported) and `horse.worker.js`; merge of `main` ca74e08; 70a467c loader bakes and looks up the cache side by side; next commit: `src/main.js` (`meshP` early, `compileScene`, `hair.lodOn`, stats), `src/horse/Hair.js` (LOD and shadow LOD), `src/stats.js` (Hair row "N strands of M"), README, IMPROVEMENTS, render-perf.
+- `horse`, `freeform-gaits` (side task, owner's request "Freeform mode should also have option to randomly change gait at selected intervals, say from 5s to 1m."): 172441b, PR #31 merged (`main` 8d7c602) and merged into this branch with no conflicts.
+- Merged: #30 back and muscles (ca74e08), #29 freeform (30cc18f), #28 motion quick wins (7fac9de), #26 smoke screenshots, #25 CSP (0aea7ea), #21 CI hardening (bfc7bfa), #22 (0ee4ea8), #23 (f53445b).
 - `video-snippets` 4903fd2: `video/README.md` labels the 14 `fast-racehorse-doing-laps` clips.
-- Merged earlier: #28 motion quick wins (7fac9de), #26 smoke screenshots, #25 CSP (0aea7ea), #21 CI hardening (bfc7bfa), #22 (0ee4ea8), #23 (f53445b).
 - Shared GLSL in `src/world/World.js`: `FADE_FN`, `GROUND_FN`, `GRASS_LIGHT`, `CANOPY_LIGHT`, `HAZE_PARS`/`HAZE_FRAGMENT`, `CLOUD_FN`, `HILL_COLOR`; `applyExposure()` in `src/main.js` must follow `world.setTimeOfDay`.
 
 ## Verification
 
-- `muscle-motion` on `freeform`, `npm run test:motion`: walk 0.45/7.2, trot 0.55/7.4, canter 1.19/9.2, gallop 1.72/13.9 cm (IK mean/max); trunk 31.6 m/s²; freeform seed 1 every mood and action, IK max 20.4 cm, NaN 0. `node tools/gait-timing.mjs` unchanged. `vite build` and `tools/size-check.mjs`: js 232.8 of 240 kB, css 4.5 of 6.0.
-- Girdle angles (scratch `mmwork/girdles.mjs`) and turn bend (`bend-avg.mjs`) re-run after the rebase: identical to before it (tables in `docs/research/muscles.md`).
-- Action effort (scratch `mmwork/effort.mjs`): kick from a stand gluteal/hamstring 1.0, triceps/shoulder 0.8, longissimus 0.6; rear hinds and longissimus 1.0, neck 0.6; 0 at rest.
-- Smoke test: passed before the rebase (piped copy on port 5301); CI runs it on the PR.
-- Not verified: the bulge on a GPU in real time, on a phone, and in sun and shade; bulge size is taste (15 mm); the published papers were only seen as search summaries.
-- Freeform (#29): browser checks of keys and `?free`; not verified in real time on a GPU or the touch buttons on a phone.
+- Headless Chromium, software WebGL (SwiftShader, no parallel shader compile), 4 cores, 1280×720. Times are relative only.
+- P3 A/B, 2 rounds (`p5/load-ab.jsonl`, `render/load-sum.py`), first frame `main` → branch: cold low 9.3/10.2 → 9.5/9.1 s, medium 13.2/14.2 → 12.9/12.5 s, high 16.7/15.5 → 15.8/15.3 s; warm cache hits 2.7–3.0 s on both. Ready → first frame cold 1.0–1.15 s → 0.35–0.45 s. Worker start 1.3–1.6 s → 90 ms; IndexedDB open 210–340 → 75–95 ms. `main` missed its cache on 2 of 6 warm loads, the branch on none.
+- Quality switch (`render/load-seq.mjs`, one profile): low → medium → low → medium bakes only on the first visit to each; warm switch first frame 2.8 s (low), 3.2 s (medium). (`render/qswitch.mjs` showed 15 s: an artefact of no `&still` and rAF polling.)
+- Hair LOD at low (`render/hairlod.mjs`): full hair 617,600 triangles (colour 308,800, shadow 308,800); with the LOD the shadow is 112,468; default view (d 7.12 m) k 0.82/0.59/0.79, 8,005 of 10,100 strands, frame 1,309,299 → 1,048,561 triangles (−20 %), 2804 vs 3243 ms; 12 m 4,794 strands, 2324 vs 2639 ms; 20 m 2,919 strands, 2122 vs 2419 ms; close-up all strands, same time within noise. Medium (`p5/hairlod-mh.jsonl`): shadow hair 494,080 → 179,914, default view 12,709 of 16,160 strands, frame 2,293,167 → 1,872,303 triangles (−18 %); high: 617,600 → 224,810, 15,882 of 20,200, 3,077,561 → 2,551,239 (−17 %). Frame ms on medium and high: −13 to −26 % at 12 m, within noise at the default view (the no-hair frame varies by up to 14 % between pages).
+- Looks: the same by eye at every quality and distance (`tools/abcrop.py`, pixels off by > 10: 207–741 of 921,600); hair shadows from four sides in one page (`render/hairshadow.mjs`) differ by at most 77 pixels.
+- `npm run test:motion` passes (walk 0.45/7.2, trot 0.55/7.4, canter 1.19/9.2, gallop 1.72/13.9 cm; freeform unchanged); `npm run test:smoke` passes; `npm run test:size` js 234.6 of 240 kB gzip (`main` 232.8), css 4.5 of 6. After merging `main` 8d7c602: build ok, js 235.1 of 240, test:motion passes both freeform runs (plain unchanged; random gaits 39 changes, 6.2–58.6 s).
+- Not verified: GPU and phone frame time and shader compile time; real-browser IndexedDB timing.
 
 ## Dead ends
 
+- Hair LOD that boosts `vHairCover` by count/k instead of widening: overlapping strands of one alpha share one alpha-to-coverage mask, so the tail and mane at 12 m read denser and more solid than without the LOD.
+- Comparing whole frames across page loads: film grain (`grade uTime`) differs; compare within one page.
 - Speed gate without the fade-in from 1–3 m/s: a walk start from a standstill lurches (the loads are near zero before the first stance). A plain strength multiplier (k = 0.6) in place of the fade keeps the lurch and weakens the steps.
 - Gallop `bodyDrop` 0.135 with the deeper fetlock: halves the mid-stance reach error but raises the robust gallop median 13.4 → 13.8 cm and the 13.5 m/s max; kept 0.12.
 - Tuning from a single `test:motion` run: maxima move by several cm with the start phase; use the robust harness.
@@ -115,8 +117,8 @@ and "Known gaps" at the end of `docs/MOTION-NOTES.md`.
 
 ## Next
 
-Wait for the muscle PR's checks; if one fails, fix it on `muscle-motion` and push. Merge (a merge commit) only on the owner's "merge it". Then resume `startup-hair-lod` (rebase onto the cache v7 bake).
+Wait for green on the merge commit, then merge PR #32 (the owner said "merge both"). Candidate next tasks: P1 precomputed bake, P6 contact occlusion, P4 adaptive pixel ratio (`docs/IMPROVEMENTS.md`).
 
 ## Subagent files
 
-- None open. The muscle research file was folded into `docs/research/muscles.md`, MOTION-NOTES and README, and deleted.
+- None open.

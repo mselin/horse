@@ -149,7 +149,7 @@ export class PerfStats {
           ? row('JS heap', `${(mem.usedJSHeapSize / 1048576).toFixed(0)} MB`, `of ${(mem.jsHeapSizeLimit / 1048576).toFixed(0)}`)
           : row('JS heap', 'n/a'),
         sc.vertices != null && row('Horse mesh', `${big(sc.vertices)} verts`),
-        sc.strands != null && row('Hair', `${big(sc.strands)} strands`),
+        sc.strands != null && row('Hair', `${big(sc.strands)} strands`, sc.strandsAll > sc.strands ? `of ${big(sc.strandsAll)}` : undefined),
         sc.grass != null && row('Grass', `${big(sc.grass)} blades`),
         sc.sim && row('Simulation', sc.sim),
       ].filter(Boolean),
