@@ -10,7 +10,7 @@ and "Known gaps" at the end of `docs/MOTION-NOTES.md`.
 
 "one of the problems with this horse is that it's muscles do not move in unison, there should be more muscle movement, and it should flow naturally. now only e.g. leg muscles move, but back muscles do not move in unison."
 
-(Branch `muscle-motion`, rebased onto `freeform` (PR #29, waiting for the owner's "merge it"); it becomes its own PR once #29 is merged. Merge only when the owner says "merge it". Paused: `startup-hair-lod` at 0645636, see its own HANDOVER; it will conflict with the bake and cache changes here (cache v7, `horse.worker.js`).)
+(Branch `muscle-motion`, on `freeform` 21a5b5a, which main merged as #29 (30cc18f, same tree). Merge only when the owner says "merge it". Paused: `startup-hair-lod` at 0645636, see its own HANDOVER; it will conflict with the bake and cache changes here (cache v7, `horse.worker.js`).)
 
 ## Plan
 
@@ -19,7 +19,7 @@ and "Known gaps" at the end of `docs/MOTION-NOTES.md`.
 3. C, muscle bulge: a baked group, mask and slope per vertex; activations per stride in the coat shader. Check: mask off the hair roots; captures show the groups working in phase. **Done**.
 4. Actions work whole groups (a kick or a rear at a stand). Check: headless peaks non-zero for kick and rear, 0 at rest. **Done** (5374e09).
 5. Docs: research note, README, MOTION-NOTES, IMPROVEMENTS, this file; the scratch handover folded in and deleted. **Done**.
-6. After #29 merges: push, PR, green, merge on the owner's "merge it". **Waiting**.
+6. Push, PR, green, merge on the owner's "merge it". **In progress** (#29 merged, muscle PR opened).
 
 ## Established
 
@@ -82,8 +82,8 @@ and "Known gaps" at the end of `docs/MOTION-NOTES.md`.
 
 ## Changes
 
-- `horse`, `muscle-motion` (on `freeform` 21a5b5a; pushed, no PR until #29 is merged): 63ebcb1 spine bend, twist and flex with every step; 4d2c5ce head keeps its line; 468058d, d5b4e87 scratch handover; d7a8ec1 muscle bulge (bake attribute, shader, `muscles.js`, cache v7, worker transfer, `main.js` and `preview.js` drive); 424b6ec croup muscles off the dock; 5374e09 action effort; then "Document the back and muscle motion": `docs/research/muscles.md` (new), README ("How it works", `?bulge=`), MOTION-NOTES (Back and Muscles rows, checklist, known gaps), IMPROVEMENTS (Tier 3 muscle row), this file; `docs/handover/muscles.md` deleted.
-- `horse`, `freeform` (PR #29, head 21a5b5a, green): `Freeform.js`, `Actions.js`, `tools/freeform-check.mjs`, keys, touch, HUD and docs.
+- `horse`, `muscle-motion` (on `freeform` 21a5b5a; pushed, PR opened): 63ebcb1 spine bend, twist and flex with every step; 4d2c5ce head keeps its line; 468058d, d5b4e87 scratch handover; d7a8ec1 muscle bulge (bake attribute, shader, `muscles.js`, cache v7, worker transfer, `main.js` and `preview.js` drive); 424b6ec croup muscles off the dock; 5374e09 action effort; then "Document the back and muscle motion": `docs/research/muscles.md` (new), README ("How it works", `?bulge=`), MOTION-NOTES (Back and Muscles rows, checklist, known gaps), IMPROVEMENTS (Tier 3 muscle row), this file; `docs/handover/muscles.md` deleted.
+- `horse`, `freeform`: merged as #29 (30cc18f): `Freeform.js`, `Actions.js`, `tools/freeform-check.mjs`, keys, touch, HUD and docs.
 - `video-snippets` 4903fd2: `video/README.md` labels the 14 `fast-racehorse-doing-laps` clips.
 - Merged earlier: #28 motion quick wins (7fac9de), #26 smoke screenshots, #25 CSP (0aea7ea), #21 CI hardening (bfc7bfa), #22 (0ee4ea8), #23 (f53445b).
 - Shared GLSL in `src/world/World.js`: `FADE_FN`, `GROUND_FN`, `GRASS_LIGHT`, `CANOPY_LIGHT`, `HAZE_PARS`/`HAZE_FRAGMENT`, `CLOUD_FN`, `HILL_COLOR`; `applyExposure()` in `src/main.js` must follow `world.setTimeOfDay`.
@@ -115,7 +115,7 @@ and "Known gaps" at the end of `docs/MOTION-NOTES.md`.
 
 ## Next
 
-When the owner says "merge it" for #29: merge it, then `git fetch origin +refs/heads/main:refs/remotes/origin/main` in the `muscle-motion` worktree, rebase onto `origin/main` if needed, push `muscle-motion`, open its PR (mention the open questions in `docs/research/muscles.md`), wait for green, merge on "merge it". Then resume `startup-hair-lod` (rebase onto the cache v7 bake).
+Wait for the muscle PR's checks; if one fails, fix it on `muscle-motion` and push. Merge (a merge commit) only on the owner's "merge it". Then resume `startup-hair-lod` (rebase onto the cache v7 bake).
 
 ## Subagent files
 
