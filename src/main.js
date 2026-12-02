@@ -158,6 +158,11 @@ try {
 loadStage.textContent = 'Grooming mane and tail…';
 await new Promise((r) => setTimeout(r, 30));
 
+// ?gaitevery=10-30 (s), ?gaitevery=20, or bare for the whole 5–60 s range
+const GAIT_EVERY = (() => {
+  const n = (params.get('gaitevery') || '5-60').split('-').map((x) => Math.min(60, Math.max(5, Math.round(+x) || 5)));
+  return [Math.min(n[0], n[1] ?? n[0]), Math.max(n[0], n[1] ?? n[0])];
+})();
 const state = {
   coat: params.get('coat') || 'chestnut',
   mane: MANE_COLORS[params.get('coat') || 'chestnut'],
@@ -170,8 +175,12 @@ const state = {
   timeOfDay: 0.045,
   ev: 0, // exposure compensation in stops, on top of the meter
   camera: params.get('cam') || 'orbit',
-  demo: !params.has('nodemo') && !params.has('free'),
-  free: params.has('free'), // freeform: the horse does as it pleases (Freeform.js)
+  demo: !params.has('nodemo') && !params.has('free') && !params.has('gaitevery'),
+  free: params.has('free') || params.has('gaitevery'), // freeform: the horse does as it pleases (Freeform.js)
+  // freeform's gaits at random every gaitMin–gaitMax s (?gaitevery=lo-hi, or one number)
+  gaitRandom: params.has('gaitevery'),
+  gaitMin: GAIT_EVERY[0],
+  gaitMax: GAIT_EVERY[1],
   sound: false,
   skeleton: false,
   hair: true,
@@ -192,6 +201,8 @@ const horse = new Horse(baked, { coat: state.coat });
 scene.add(horse.group);
 const loco = new Locomotion(horse);
 const free = new Freeform(loco);
+const setGaitEvery = () => free.setGaitEvery(state.gaitRandom ? [state.gaitMin, state.gaitMax] : null);
+setGaitEvery();
 const hair = new Hair(horse, { color: state.mane, density: Q.hair });
 const facial = addFacialHairs(horse);
 scene.add(hair.group);
@@ -485,6 +496,33 @@ fMove
   .add(state, 'free')
   .name('Freeform (E)')
   .onChange((v) => setFree(v));
+// freeform's gaits at random; ticking it turns freeform on
+fMove
+  .add(state, 'gaitRandom')
+  .name('Random gaits')
+  .onChange((v) => {
+    if (v && !state.free) setFree(true);
+    setGaitEvery();
+    gaitMin.show(v);
+    gaitMax.show(v);
+  });
+// the shortest and longest time in a gait; each keeps the other on its side
+const gaitMin = fMove
+  .add(state, 'gaitMin', 5, 60, 1)
+  .name('Every, at least (s)')
+  .onChange(() => {
+    if (state.gaitMax < state.gaitMin) (state.gaitMax = state.gaitMin), gaitMax.updateDisplay();
+    setGaitEvery();
+  })
+  .show(state.gaitRandom);
+const gaitMax = fMove
+  .add(state, 'gaitMax', 5, 60, 1)
+  .name('Every, at most (s)')
+  .onChange(() => {
+    if (state.gaitMin > state.gaitMax) (state.gaitMin = state.gaitMax), gaitMin.updateDisplay();
+    setGaitEvery();
+  })
+  .show(state.gaitRandom);
 // listen(): keys, the demo tour and ?gait= change the gait too
 fMove
   .add(gaitShown, 'gait', GAIT_LABEL)

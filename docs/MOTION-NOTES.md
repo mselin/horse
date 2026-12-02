@@ -24,7 +24,7 @@ reference material to compare it against.
 | Eyes | `Eyes.js` | Upper-lid blinks: full and half blinks a few seconds apart (relaxed horses make about 8–9 full blinks a minute), an extra blink on large gaze shifts, lids drooping a little at a long rest. Fast close (~85 ms), slower opening (~200 ms). The eyes make small saccades and lead the head into turns |
 | Mane and tail hair | `Hair.js` | Verlet guide strands with shape matching, air drag from the horse's own speed, gusts and flutter, and collision spheres. Thousands of GPU-expanded strands follow the guides |
 | Actions | `Actions.js` | One pose at a time laid over the gait and blended in and out: graze and alert (postures held until ended), head toss, shake, buck and leap (timed to the canter's footfalls), kick-out and rear (from a square stand). Angles and timings measured from paddock footage (`VIDEO-REFERENCE.md`, "Play") |
-| Freeform | `Freeform.js` | Moods (graze, rest, wander, trot, laps, sprint, kick, rear) chosen at random, weighted by the last mood, an energy level and how long each mood has not come up. Each sets a gait and a route and asks for actions now and then |
+| Freeform | `Freeform.js` | Moods (graze, rest, wander, trot, laps, sprint, kick, rear) chosen at random, weighted by the last mood, an energy level and how long each mood has not come up. Each sets a gait and a route and asks for actions now and then. Random gaits (an option): each gait lasts a random lo–hi s (5–60 on the panel) and the next is one of the other four |
 
 ## Measurements (`npm run test:motion`)
 
@@ -199,7 +199,7 @@ could not be fetched from the build environment.
 - ✓ The head toss takes about 0.42 s (up 0.1 s, hold 0.17 s, down 0.13 s, as measured) and leaves the stride unchanged.
 - ✓ Grazing carries the neck 45–50° below horizontal with the face near vertical and takes slow steps between bites.
 - ✓ A rear comes from a square stand and, in freeform, is often followed by laps that open with a leap, as in the footage.
-- ✓ Freeform leaves the horse to itself: `tools/freeform-check.mjs` runs 20 simulated minutes (seeded) and every mood and action comes up, with no NaN and no hoof over 30 cm from its target.
+- ✓ Freeform leaves the horse to itself: `tools/freeform-check.mjs` runs 20 simulated minutes (seeded) and every mood and action comes up, with no NaN and no hoof over 30 cm from its target; with random gaits every 5–60 s, every gait comes up and each change lands in the interval (up to about 3 s late while a buck or kick finishes).
 - ~ The half-rear is timed from footage seen from behind only. The kick-out from a stand is not in the footage: its hinds take the buck's kicking pose and its timing is by eye.
 - ✗ No lying down, rolling or sparring.
 
