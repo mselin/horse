@@ -8,25 +8,24 @@ and "Known gaps" at the end of `docs/MOTION-NOTES.md`.
 
 ## Task
 
-"Added new horse clips. fast-racehorse-doing-laps-…-seg01..14.webm (14 files) to video-snippets branch. Label and use. They contain new movements such as kicking and bucking, etc."
+"one of the problems with this horse is that it's muscles do not move in unison, there should be more muscle movement, and it should flow naturally. now only e.g. leg muscles move, but back muscles do not move in unison."
 
-"Maybe adding a freeform mode for the horse to add it spontaneous ability to stop and eat grass, buck, kick, etc. somewhat randomly."
-
-(Branch `freeform` from `main` 6dd6a55. Merge only when the owner says "merge it". Paused: `startup-hair-lod` at 0645636, see its own HANDOVER. Queued: the owner's muscle request, see Subagent files.)
+(Branch `muscle-motion`, rebased onto `freeform` (PR #29, waiting for the owner's "merge it"); it becomes its own PR once #29 is merged. Merge only when the owner says "merge it". Paused: `startup-hair-lod` at 0645636, see its own HANDOVER; it will conflict with the bake and cache changes here (cache v7, `horse.worker.js`).)
 
 ## Plan
 
-0. Label the clips on `video-snippets` (`video/README.md`). Check: pushed. **Done** (4903fd2).
-1. Measure the new movements from the clips: buck side-on (seg05 4.10–4.60), half-rear and leap (seg08 9.4–11.0), head toss (seg09 1.6–1.9), kick-out (seg09 4.6–5.0), grazing (seg03 8–10.7, seg14 5–8), alert (seg10). Check: timings and angles in `docs/VIDEO-REFERENCE.md`. **Done** ("Play" section; the seg09 kick-out is too far away to measure, the buck covers it).
-2. Actions (`src/horse/Actions.js`, `loco.perform(name)`, one at a time, blended in and out): graze, alert, toss, shake, buck, leap, kick, rear. Check: each seen in captures; `npm run test:motion` passes; no hoof slides while planted. **Done** (probe figures and captures under Verification; `test:motion` unchanged).
-3. Freeform mode (`src/horse/Freeform.js`): picks behaviours at random (graze, wander, trot, canter laps with bucks, sprint, alert, rear, kick, toss), steers a wandering route; toggled from the panel, a key, a touch button and `?free`. Check: 20 simulated minutes headless with no NaN and every behaviour seen; the demo tour and manual riding still work. **Done** (`tools/freeform-check.mjs`, part of `npm run test:motion`; the 10 minutes first planned missed a mood on some seeds).
-4. Docs (README controls and "How it works", MOTION-NOTES, VIDEO-REFERENCE, this file), PR. Check: green; merge when the owner says "merge it". **Docs done; PR next.**
+1. Find why only the legs seem to move: what deforms the trunk, the skin weights, trunk angles against published ranges. Check: findings with evidence. **Done** (`docs/research/muscles.md` "Before").
+2. A, stride-locked spine: girdle yaw, roll and flexion from the legs' phases; turn-bend sign fixed; head steadied. Check: angles within the published ranges; `npm run test:motion` passes. **Done**.
+3. C, muscle bulge: a baked group, mask and slope per vertex; activations per stride in the coat shader. Check: mask off the hair roots; captures show the groups working in phase. **Done**.
+4. Actions work whole groups (a kick or a rear at a stand). Check: headless peaks non-zero for kick and rear, 0 at rest. **Done** (5374e09).
+5. Docs: research note, README, MOTION-NOTES, IMPROVEMENTS, this file; the scratch handover folded in and deleted. **Done**.
+6. After #29 merges: push, PR, green, merge on the owner's "merge it". **Waiting**.
 
 ## Established
 
 - **Project:** a procedurally sculpted, rigged and animated horse in three.js/WebGL2, built entirely in code. GPL-3.0-or-later. Live at https://mselin.github.io/horse/ (README.md:1, LICENSE).
 - **Pipeline** (README.md:73–197): rig on anatomical landmarks (`src/horse/rig.js`) → SDF sculpt (`anatomy.js`, `sdf.js`) → Surface Nets bake in a worker (`bake.js`, `mesher.js`), head meshed finer and zipped to the body (`stitch.js`; `HEAD_CUT_X` bake.js:17, `HEAD_CELL_SCALE` bake.js:20) → coat shader (`coat.js`) → locomotion (`gaits.js`, `Locomotion.js`) → hair (`Hair.js`) → world (`main.js`).
-- **Bake cache:** IndexedDB, keyed by the sculpt; bump `v` (src/horse/cache.js:16, now 6) whenever bake output changes.
+- **Bake cache:** IndexedDB, keyed by the sculpt; bump `v` (src/horse/cache.js:16, now 7) whenever bake output changes.
 - **Gaits:** parameter tables in `src/horse/gaits.js` (canter :84, gallop :132, thresholds :171). Duty falls from `duty` to `dutyFast` across each gait's speed range. Canter/gallop are defined for the right lead; `rockPeak`, `nodPeak`, `rockPivot`, `hindLag`, `headOpen`, `leadReach` drive the asymmetric gaits.
 - **Locomotion** (`src/horse/Locomotion.js`): per-leg cycles with catch-up in swing; leads via `role()` :204 (left lead = mirror table), strike-off anchor :283, flying change in a suspension :327, rocking pivot :470, hind follow-through :558, leg IK `solveLeg` :587 (hind hock opens with the stifle in stance).
 - **Turn lean** (Locomotion.js, `leanT`): `-atan(v·ω/g)·0.95`; the trunk rolls about the ground, shifted by H·sin θ and lowered by H(1 − cos θ), so the legs lean with it and their abduction stays near zero; positive lean is to the right (root z). Swing heights add the hoof's lateral offset × sin θ on the outside.
@@ -52,6 +51,8 @@ and "Known gaps" at the end of `docs/MOTION-NOTES.md`.
 - **Ground and hills now:** ground = thatch streaks along the wind, dirt only in the thinnest patches, close-up straw; it turns into a grass-canopy colour by the view-angle gap fraction and with distance (`gCover`), glows toward the sun like the blades (`CANOPY_LIGHT`). One haze (`HAZE_FRAGMENT`, toward-sun tint, `HAZE_K` 0.55, hills 0.3) on grass, ground and hills, so there is no step where the blades end. `wFbm3` (3 octaves) for the patch noise, which grass and ground must share.
 - **Exposure** (#16): the sky's radiance scales about with sunE^1.5, so with a fixed exposure midday sky/ground reached 5.4 and bloom veiled the horse into the sun; exposure now follows the light, bloom is capped.
 - **Actions overlay** (`Actions.js`): each frame `update()` fills `o` (neck, neckReach, neckYaw, faceW/face, head, headRoll, pitch about (px, py), neckHold, drop, tail, ears, earsFwd, speedCap, noCock) and per leg `air`/`airT`/`airJ`/`kick`; Locomotion adds them. Signs: + pitch = nose up; + neck raises the head; − tail raises it; + ears back, −0.3 forward; carpus − flexes, hock + flexes, fetlock + extends. Postures (graze, alert) fade over `FALL` and queue the next request; one-offs cannot be interrupted. Kick/rear wait for a square stand (speedCap 0); buck/leap need canter or gallop, arm until the first hind (buck) or fore (leap) lift-off, and below 1.5 m/s turn into kick/rear. Buck pitch starts at the second hind's lift-off (earlier it slid the leading fore); `neckHold` lets the neck base cancel the trunk pitch at once, since the neck springs lag it.
+- **Back** (`Locomotion.js` trunk section): `wave(l) = cos(TAU*(psi - duty/2))`; `hindW`/`foreW` = half the left-minus-right waves × `mv`; girdle yaw and roll followers at 7 Hz (lumbar 0.4 and pelvis 0.6 of the hind, thorax all of the fore); flexion twice a stride at walk and trot, once at canter and gallop; `steady` turns neck0–2 back against the thorax yaw. Gait keys `spineYawF/H`, `spineRollF/H`, `muscleGain` are in `NUMERIC_KEYS`. Signs are reasoned (search summaries only).
+- **Muscles** (`muscles.js`, `bake.js`, `coat.js`): 8 groups, the `muscle` vec4 attribute = (group + 0.999·mask, gradient); `MUSCLE_LEAD` 0.15, `MUSCLE_RISE` 6 cm; no share on skin > 30 % tail. Shader `uMuscle vec4[4]` (left 0–7, right 8–15), `uBulge` 15 mm, `NORMAL_BULGE` after `beginnormal_vertex`; program key `horse-coat-v4`. `muscleTargets()` sin² windows × `muscleGain·mv`, eased 25/s; `Actions.js` `mHind/mFore/mBack/mNeck` are a floor on both sides. `preview.html?bulge=`.
 - **Head-swing measurements** (gallop #11, canter #13): figures and method in `docs/VIDEO-REFERENCE.md`. Only differential measures (head above withers) are camera-independent; footage withers height carries camera motion.
 - **Scratch tools** (this session's scratchpad `/tmp/claude-0/-home-user/d50c5ecc-…/scratchpad`, not in the repo): `tools/csil.sh name [gp] [speed]` does the same for the canter (25 frames a stride, contact from the LH stance flags); `tools/strides.py` (same arguments as `headbob.py`) fits the stride sine per stride and over all frames; `tools/gsil.sh name [gp] [speed]` captures our gallop at 25 fps (11 frames a stride, `?nohair`, mirrored) and runs `tools/headbob.py`; `heights.mjs gait speed key=val…` gives skeleton heights by phase; the no-reload Vite server is `vite.nohmr.mjs` on port 5174.
 - **History** (`git log --first-parent main`):
@@ -81,30 +82,20 @@ and "Known gaps" at the end of `docs/MOTION-NOTES.md`.
 
 ## Changes
 
-- `horse`, `freeform`: `src/horse/Freeform.js` (new; moods, `NEXT` weights scaled by energy and by time since each mood last came up, `TRICKS`; a mood changes only when no action runs), `tools/freeform-check.mjs` (new, seeded), `GAIT_SPEEDS` moved to `gaits.js`; `main.js`: `state.free`, `takeReins()` (was `stopDemo`), `setFree`, `act()`/`retryAct()` (a request waits up to 4 s), `trick()` for the touch button, keys E G B K R L T, panel checkbox and Actions folder, HUD line `#hudAct`; `index.html`, `touch.js`, `style.css`; README, MOTION-NOTES ("Play and behaviour"), VIDEO-REFERENCE.
-- `horse`, `freeform`: `src/horse/Actions.js` (new) and its hooks in `Locomotion.js` (speed cap, no cock, lift-off latch, trunk pitch about a pivot, neck/head/ears/tail overlay, leg air targets in `solveLeg`).
-- `video-snippets` 4903fd2: `video/README.md` labels the 14 `fast-racehorse-doing-laps` clips (lead-ins, shots, gait, speed, uses).
-- `horse`, `freeform` (from `main` 6dd6a55): `docs/VIDEO-REFERENCE.md` "Play" section (buck, half-rear, leap, toss, grazing, alert) and intro list.
-- `horse`, #28 `motion-quick-wins` (from `main` 0aea7ea, merged as 7fac9de):
-  - 3a5a076: turn lean at 95 % of the physical angle, rolled about the ground, outside hooves swing higher (`Locomotion.js`); gallop `pitchFast` 0.165 and `nodFast` 0.7 with `FAST_KEYS` (`gaits.js`); `speedGate` (P5).
-  - 4c1bb5b: gallop `fetlockExt` 0.65 → `fetlockExtFast` 0.9, canter 0.5, lerped by `sv` in `solveLeg`.
-  - Docs: MOTION-NOTES (trunk row, lean, speed steps, pitch and pastern ticks, the lift-off known gap), IMPROVEMENTS (P1, P2, P5, P9 rows; suggested PRs 3 and 4), `docs/research/motion.md` (Status lines, map), VIDEO-REFERENCE (gallop "Later"), this file.
-- `horse`, #26 `smoke-screenshots` (from `main` 0aea7ea, `main` merged in after #28): `tests/smoke.mjs` (`SHOTS`, `shoot()`, `open`), `.gitignore`, `.github/workflows/ci.yml` (upload step after `npm run test:smoke`), README CI table, IMPROVEMENTS, devops.md §11 status.
-- Merged: #25 `csp-hygiene` (0aea7ea); #21 `ci-hardening` (bfc7bfa); #22 (0ee4ea8); #23 (f53445b).
+- `horse`, `muscle-motion` (on `freeform` 21a5b5a; pushed, no PR until #29 is merged): 63ebcb1 spine bend, twist and flex with every step; 4d2c5ce head keeps its line; 468058d, d5b4e87 scratch handover; d7a8ec1 muscle bulge (bake attribute, shader, `muscles.js`, cache v7, worker transfer, `main.js` and `preview.js` drive); 424b6ec croup muscles off the dock; 5374e09 action effort; then "Document the back and muscle motion": `docs/research/muscles.md` (new), README ("How it works", `?bulge=`), MOTION-NOTES (Back and Muscles rows, checklist, known gaps), IMPROVEMENTS (Tier 3 muscle row), this file; `docs/handover/muscles.md` deleted.
+- `horse`, `freeform` (PR #29, head 21a5b5a, green): `Freeform.js`, `Actions.js`, `tools/freeform-check.mjs`, keys, touch, HUD and docs.
+- `video-snippets` 4903fd2: `video/README.md` labels the 14 `fast-racehorse-doing-laps` clips.
+- Merged earlier: #28 motion quick wins (7fac9de), #26 smoke screenshots, #25 CSP (0aea7ea), #21 CI hardening (bfc7bfa), #22 (0ee4ea8), #23 (f53445b).
 - Shared GLSL in `src/world/World.js`: `FADE_FN`, `GROUND_FN`, `GRASS_LIGHT`, `CANOPY_LIGHT`, `HAZE_PARS`/`HAZE_FRAGMENT`, `CLOUD_FN`, `HILL_COLOR`; `applyExposure()` in `src/main.js` must follow `world.setTimeOfDay`.
 
 ## Verification
 
-- Freeform, `npm run test:motion` (seed 1, 20 min, 72,000 frames in 2.3 s): every mood and action came up, IK max 20.4 cm (a buck in the sprint, RF), NaN 0; seeds 2–8 pass too, and runs are deterministic. Motion figures unchanged. `npm run build` passes.
-- Browser (scratch `free-browser.cjs`): `?free` starts in rest with the HUD "freeform · rest"; G grazes, E turns freeform off, A takes the reins, K queues a kick that runs, B at a walk becomes a kick; no page or console errors. `?capture` stills of graze, kick, buck and leap (`free/sheet.jpg`, `sheet2.jpg`): no skinning breaks. Real-time canter and buck under software GL is too slow to watch here.
-- Not verified: freeform watched in real time on a GPU; the touch buttons on a phone.
-- Actions (scratch `act-probe.mjs`, `act-trace.mjs`; 60 fps): graze lip 0.11 m, neck chord −52° (footage 45–50°); alert neck 69° (65–70°); toss 0.42 s to 73°; kick hinds 1.19 m, croup −17°; rear 31.5°, fores 1.40 m; buck at canter croup −20°, kicking hind 1.17 m (¾ hip height), lip 0.90–1.04 m at the peak (muzzle at point of shoulder), at gallop −24°; leap 25.8° (25–30°), fores 1.0 m. No NaN; no slide at a stand; buck slide 2.3 cm/frame (canter baseline 1.7), 3.3 at gallop (3.1). `npm run test:motion` identical to `main`.
-- `motion-quick-wins`, `npm run test:motion`: gait IK max walk 7.0, trot 8.0, canter 9.2, gallop 13.9 cm; trunk accel 31.6; gallop slip 3.2 cm (`main`: 6.8, 8.1, 9.4, 12.8; 31.5; 4.0). Gait-timing: gallop pitch ±6.6/8.4/9.6° at 10/13.5/16 m/s, peak 0.78, head low 0.88 (`main` ±3.5°).
-- Robust harness (scratch `mq/robust.mjs`, 12 start phases, median/max): walk 6.8/7.0, trot 7.7/8.1, canter 9.3/14.7, gallop 13.4/14.7, trunk accel 31.6/46.6 (`main` 31.1/32.4; limit 60), gallop slip 3.3/3.3.
-- Turn probe (scratch `mq/turn.mjs`): lean 95 % of ideal; turn IK mean trot 4.72 → 1.32, canter 4.33 → 1.62, gallop 3.51 → 2.19 cm; gallop lateral slip 0.7 → 1.2 cm. Speed probe (`mq/speed.mjs`) and fetlock probe (`mq/fetlock.mjs`): figures in Plan steps 3–4. Captures: pastern stills at 16 m/s (`mq/cmp-pastern.jpg`), skin follows the sunk fetlock cleanly.
-- Not verified: the gallop seen in motion at full speed; a turn seen from behind or the front; frame time on a phone; withers silhouette against `seg03`. Lift-off reach shortfall at 16 m/s, 60 fps: one frame of up to 19 cm in four strides (14.5 cm on `main`), a known gap in MOTION-NOTES.
-- `smoke-screenshots`: local smoke run wrote `1-no-webgl2.png`, `2-computer.png` (the horse cantering) and `3-phone.png`; a forced failure exited 1 and left `3-phone-failed.png`. PR run 46771495120 uploaded the 3 PNGs (2.6 MB) as `smoke-screenshots`. The `low` near field in `3-phone.png` still reads as tufts on bare ground from the phone's orbit.
-- Earlier, still unverified: GPU and phone frame time for the grass fade; CSP in Firefox and Safari.
+- `muscle-motion` on `freeform`, `npm run test:motion`: walk 0.45/7.2, trot 0.55/7.4, canter 1.19/9.2, gallop 1.72/13.9 cm (IK mean/max); trunk 31.6 m/s²; freeform seed 1 every mood and action, IK max 20.4 cm, NaN 0. `node tools/gait-timing.mjs` unchanged. `vite build` and `tools/size-check.mjs`: js 232.8 of 240 kB, css 4.5 of 6.0.
+- Girdle angles (scratch `mmwork/girdles.mjs`) and turn bend (`bend-avg.mjs`) re-run after the rebase: identical to before it (tables in `docs/research/muscles.md`).
+- Action effort (scratch `mmwork/effort.mjs`): kick from a stand gluteal/hamstring 1.0, triceps/shoulder 0.8, longissimus 0.6; rear hinds and longissimus 1.0, neck 0.6; 0 at rest.
+- Smoke test: passed before the rebase (piped copy on port 5301); CI runs it on the PR.
+- Not verified: the bulge on a GPU in real time, on a phone, and in sun and shade; bulge size is taste (15 mm); the published papers were only seen as search summaries.
+- Freeform (#29): browser checks of keys and `?free`; not verified in real time on a GPU or the touch buttons on a phone.
 
 ## Dead ends
 
@@ -124,8 +115,8 @@ and "Known gaps" at the end of `docs/MOTION-NOTES.md`.
 
 ## Next
 
-Plan step 4: commit and push `freeform`, open the PR, wait for green, merge when the owner says "merge it". Then the muscle PR (Subagent files) and the paused `startup-hair-lod`.
+When the owner says "merge it" for #29: merge it, then `git fetch origin +refs/heads/main:refs/remotes/origin/main` in the `muscle-motion` worktree, rebase onto `origin/main` if needed, push `muscle-motion`, open its PR (mention the open questions in `docs/research/muscles.md`), wait for green, merge on "merge it". Then resume `startup-hair-lod` (rebase onto the cache v7 bake).
 
 ## Subagent files
 
-- Muscle and back motion (owner: "one of the problems with this horse is that it's muscles do not move in unison, there should be more muscle movement, and it should flow naturally. now only e.g. leg muscles move, but back muscles do not move in unison."): research and design running in a scratch worktree on local branch `muscle-motion`, file `docs/handover/muscles.md` there. Becomes its own PR after this one.
+- None open. The muscle research file was folded into `docs/research/muscles.md`, MOTION-NOTES and README, and deleted.

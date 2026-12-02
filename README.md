@@ -144,7 +144,8 @@ browser and the quality in use.
    diffused across the whole-body mesh; the head's finer vertices take theirs
    from it, so every joint bends the same at any quality level. Hair-flow
    tangents, ambient occlusion and curvature are baked from the distance
-   field.
+   field, and so is a muscle map: each vertex's muscle group (`muscles.js`)
+   with a mask that rises over 6 cm from the group's edge and its slope.
 4. **Coat** (`coat.js`, `FacialHairs.js`): physical material with
    - colour presets based on coat genetics, black points and white markings
      painted on the rest-pose skin
@@ -168,6 +169,10 @@ browser and the quality in use.
      *corpora nigra*, kept level with the ground; a separate clear cornea
      that carries the reflections a little above the iris; and the third
      eyelid in the inner corner
+   - **working muscles**: eight groups on each side (longissimus, gluteals,
+     hamstrings, quadriceps, triceps, shoulder, neck base and pectorals)
+     swell by up to 15 mm in the vertex shader as they work, and the normal
+     tilts with the swelling so the shading moves with it
    - anisotropic highlights across the hair, sheen, baked occlusion and
      curvature
 5. **Locomotion** (`gaits.js`, `Locomotion.js`):
@@ -188,6 +193,19 @@ browser and the quality in use.
    - The trunk (bounce, pitch, roll, sway and surge) is a set of springs
      driven by the load on each leg. The neck and tail are spring
      cascades, so motion travels along them with lag and overshoot.
+   - The back moves with every step. Each girdle turns and rolls with its
+     own pair of legs, carrying the swinging leg's side forward and letting
+     it drop, so the spine bends and twists through the stride in the ranges
+     published for horses on a treadmill; the loins flex twice a stride at
+     walk and trot, most extended as each hind is at mid-stance. In turns the
+     back bends concave to the inside. The first neck segments turn back
+     against the withers' swing so the head keeps its line.
+   - The muscles work in the same rhythm: each group follows its own leg
+     through a window of the stride (the gluteals and hamstrings through the
+     hind's push, the triceps from late swing into stance, the longissimus on
+     the side the back bends towards and as the loins extend), scaled by the
+     gait, and actions such as a kick or a rear work whole regions on both
+     sides.
    - The head is stabilised. Breathing locks to the stride at canter and
      gallop, and the belly and flanks jiggle.
    - At the canter the trunk rocks about ±8° around a point over the loins,
@@ -336,7 +354,8 @@ request). Security problems can be reported privately: see
 `preview.html` is a development page for inspecting the sculpt
 (`?view=side|front|back|top|q34|head|eyeclose|muzzle|ear…`, `?gait=gallop&t=2`,
 `?blink=0..1` to hold the lids part-closed, `?flare=0..1` to hold the nostrils
-flared, `?nohair` to leave out mane and tail). With `?gait=…`,
+flared, `?nohair` to leave out mane and tail, `?bulge=0.02` to set the
+muscle swelling in metres and `?bulge=0` to turn it off). With `?gait=…`,
 `window.__step(dt)` advances the animation one frame and returns the image and
 each leg's stance, for comparing against footage, and `?gp=nod:0.4,pitch:0.1`
 overrides that gait's numeric parameters while tuning.
