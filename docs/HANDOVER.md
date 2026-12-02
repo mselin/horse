@@ -18,7 +18,7 @@ continue with improvements
 1. P3 startup: one memoised `IDBDatabase` opened before the renderer; the bake worker starts at once unless the `localStorage` hint lists the key; the worker writes the cache itself and keeps the 3 most recently used meshes; `compileScene()` (`renderer.compileAsync` with `composer.readBuffer` bound) while the mesh loads. Check: first frame no later than `main` warm, earlier cold; switching quality and back does not re-bake. **Done** (Verification).
 2. P2a hair LOD (`lodRange`, `Hair.lod`): first k strands drawn, k = strand px / `LOD_PX` 0.6, at least `LOD_MIN` 0.25; the kept strands widen by 1/k and keep their coverage; the last `FADE` 4 % (at least 24) narrow to a pixel and fade. `?nohairlod` turns it off; stats show "N strands of M". Check: fewer triangles in wide shots, no visible change. **Done.**
 3. P2b shadow hair in the same mesh: `onBeforeShadow`/`onAfterShadow` draw `SHADOW_SHARE` 0.35 of the strands, widened by the depth material's `uLod`. Check: shadow hair triangles down, shadows look the same. **Done.**
-4. Docs (README loading, hair LOD, `?nohairlod`; IMPROVEMENTS P2/P3 rows; `docs/research/render-perf.md` status notes), PR. Check: green; merge when the owner says "merge it". **Docs done; PR open, waiting for green and the owner's word.**
+4. Docs (README loading, hair LOD, `?nohairlod`; IMPROVEMENTS P2/P3 rows; `docs/research/render-perf.md` status notes), PR. Check: green; merge when the owner says "merge it". **Done: PR #32; the owner said "merge both" (#31 and #32). #31 merged as `main` 8d7c602 and merged in here; merge #32 once this head is green.**
 
 ## Established
 
@@ -82,7 +82,7 @@ continue with improvements
 ## Changes
 
 - `horse`, `startup-hair-lod`: 0645636 WIP `cache.js` (memoised connection, `used` store, KEEP 3, `cacheWarm`, `cacheReady`, `cachePut`, `cacheLikely`/`cacheHint`, `FIELDS` exported) and `horse.worker.js`; merge of `main` ca74e08; 70a467c loader bakes and looks up the cache side by side; next commit: `src/main.js` (`meshP` early, `compileScene`, `hair.lodOn`, stats), `src/horse/Hair.js` (LOD and shadow LOD), `src/stats.js` (Hair row "N strands of M"), README, IMPROVEMENTS, render-perf.
-- `horse`, `freeform-gaits` (side task, owner's request "Freeform mode should also have option to randomly change gait at selected intervals, say from 5s to 1m."): 172441b, PR #31 green; merge only on the owner's word. Touches `main.js` too: expect a small merge here once it lands.
+- `horse`, `freeform-gaits` (side task, owner's request "Freeform mode should also have option to randomly change gait at selected intervals, say from 5s to 1m."): 172441b, PR #31 merged (`main` 8d7c602) and merged into this branch with no conflicts.
 - Merged: #30 back and muscles (ca74e08), #29 freeform (30cc18f), #28 motion quick wins (7fac9de), #26 smoke screenshots, #25 CSP (0aea7ea), #21 CI hardening (bfc7bfa), #22 (0ee4ea8), #23 (f53445b).
 - `video-snippets` 4903fd2: `video/README.md` labels the 14 `fast-racehorse-doing-laps` clips.
 - Shared GLSL in `src/world/World.js`: `FADE_FN`, `GROUND_FN`, `GRASS_LIGHT`, `CANOPY_LIGHT`, `HAZE_PARS`/`HAZE_FRAGMENT`, `CLOUD_FN`, `HILL_COLOR`; `applyExposure()` in `src/main.js` must follow `world.setTimeOfDay`.
@@ -94,7 +94,7 @@ continue with improvements
 - Quality switch (`render/load-seq.mjs`, one profile): low → medium → low → medium bakes only on the first visit to each; warm switch first frame 2.8 s (low), 3.2 s (medium). (`render/qswitch.mjs` showed 15 s: an artefact of no `&still` and rAF polling.)
 - Hair LOD at low (`render/hairlod.mjs`): full hair 617,600 triangles (colour 308,800, shadow 308,800); with the LOD the shadow is 112,468; default view (d 7.12 m) k 0.82/0.59/0.79, 8,005 of 10,100 strands, frame 1,309,299 → 1,048,561 triangles (−20 %), 2804 vs 3243 ms; 12 m 4,794 strands, 2324 vs 2639 ms; 20 m 2,919 strands, 2122 vs 2419 ms; close-up all strands, same time within noise. Medium (`p5/hairlod-mh.jsonl`): shadow hair 494,080 → 179,914, default view 12,709 of 16,160 strands, frame 2,293,167 → 1,872,303 triangles (−18 %); high: 617,600 → 224,810, 15,882 of 20,200, 3,077,561 → 2,551,239 (−17 %). Frame ms on medium and high: −13 to −26 % at 12 m, within noise at the default view (the no-hair frame varies by up to 14 % between pages).
 - Looks: the same by eye at every quality and distance (`tools/abcrop.py`, pixels off by > 10: 207–741 of 921,600); hair shadows from four sides in one page (`render/hairshadow.mjs`) differ by at most 77 pixels.
-- `npm run test:motion` passes (walk 0.45/7.2, trot 0.55/7.4, canter 1.19/9.2, gallop 1.72/13.9 cm; freeform unchanged); `npm run test:smoke` passes; `npm run test:size` js 234.6 of 240 kB gzip (`main` 232.8), css 4.5 of 6.
+- `npm run test:motion` passes (walk 0.45/7.2, trot 0.55/7.4, canter 1.19/9.2, gallop 1.72/13.9 cm; freeform unchanged); `npm run test:smoke` passes; `npm run test:size` js 234.6 of 240 kB gzip (`main` 232.8), css 4.5 of 6. After merging `main` 8d7c602: build ok, js 235.1 of 240, test:motion passes both freeform runs (plain unchanged; random gaits 39 changes, 6.2–58.6 s).
 - Not verified: GPU and phone frame time and shader compile time; real-browser IndexedDB timing.
 
 ## Dead ends
@@ -117,7 +117,7 @@ continue with improvements
 
 ## Next
 
-Wait for the PR's checks; merge when the owner says "merge it". When #31 lands, merge `main` in (small `main.js` conflict). Candidate next tasks: P1 precomputed bake, P6 contact occlusion, P4 adaptive pixel ratio (`docs/IMPROVEMENTS.md`).
+Wait for green on the merge commit, then merge PR #32 (the owner said "merge both"). Candidate next tasks: P1 precomputed bake, P6 contact occlusion, P4 adaptive pixel ratio (`docs/IMPROVEMENTS.md`).
 
 ## Subagent files
 
