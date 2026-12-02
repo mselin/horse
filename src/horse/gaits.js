@@ -141,7 +141,8 @@ export const GAITS = {
     // In stance the fetlock sinks until the pastern is nearly flat: a dorsal
     // fetlock angle of about 97-106 deg at the gallop (Butcher & Ashley-Ross
     // 2002), deeper the faster. From the rest pastern, 59 deg from horizontal,
-    // 0.8 rad leaves it about 13 deg from horizontal.
+    // these give 111 deg at 10 m/s and 101 deg at 16 m/s, the fore pastern
+    // 23 and 9 deg from horizontal at mid-stance.
     fetlockExt: 0.65,
     fetlockExtFast: 0.9,
     hockFlex: 1.0,
