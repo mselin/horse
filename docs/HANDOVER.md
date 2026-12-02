@@ -8,18 +8,19 @@ and "Known gaps" at the end of `docs/MOTION-NOTES.md`.
 
 ## Task
 
-continue with improvements
+"Added new horse clips. fast-racehorse-doing-laps-…-seg01..14.webm (14 files) to video-snippets branch. Label and use. They contain new movements such as kicking and bucking, etc."
 
-(Picked: suggested first PR 4 in `docs/IMPROVEMENTS.md`, the motion quick wins: lean into turns at the physical angle about the ground (motion P2, and fix MOTION-NOTES), gallop trunk pitch larger and growing with speed (P1), speed changes locked to the stride by leg loads (P5), pastern near horizontal at the gallop (P9). Branch `motion-quick-wins` from `main` 0aea7ea. #26 (`smoke-screenshots`) waited for the owner's "merge it"; `main` was merged into it after #28 to resolve doc conflicts. Owner-only settings O1–O7 are reported, never changed from here; no branch deletion.)
+"Maybe adding a freeform mode for the horse to add it spontaneous ability to stop and eat grass, buck, kick, etc. somewhat randomly."
+
+(Branch `freeform` from `main` 6dd6a55. Merge only when the owner says "merge it". Paused: `startup-hair-lod` at 0645636, see its own HANDOVER. Queued: the owner's muscle request, see Subagent files.)
 
 ## Plan
 
-0. Baseline (`main` 0aea7ea): `npm run test:motion` gait IK max walk 6.8, trot 8.1, canter 9.4, gallop 12.8 cm, slip max 4.0 cm (gallop), trunk accel 31.5; `npm run gait-timing` gallop pitch ±3.5° at 10/13.5/16 m/s, peak 0.78, head low 0.88/0.88/0.83. **Done.**
-1. P2 lean: `leanT = -atan(v·ω/g)·0.95`; roll the trunk about the ground (shift it inward by H·sin θ, lower it by H(1 − cos θ)). Check: scratch turn probe shows the lean ≈ 0.95 × ideal on the trot and canter circles; turn IK error and lateral slip no worse than baseline; test:motion passes. **Done:** lean 95 % of ideal (trot 12.2° vs 12.8°, full steer 19.7° vs 20.7°, gallop 8.2° vs 8.6°); turn IK mean trot 4.72 → 1.32, canter 4.33 → 1.62, gallop 3.51 → 2.19 cm; outside hooves swing higher by w·sin θ so the outside fore clears (RF mid-swing IK 9.9/12.8 cm at steer 0.6/1); gallop lateral slip 0.7 → 1.2 cm; test:motion passes.
-2. P1 gallop pitch: `pitchFast` in the gallop and NUMERIC_KEYS, lerped by `sv` in `pitchT`; re-check `nod`. Check: gait-timing ±6–7° at 10 m/s, ±9–10° at 16 m/s, peak near 0.78, head low 0.8–0.9; test:motion within LIMITS. **Done:** gallop `pitch` 0.095 → `pitchFast` 0.165, `nod` 0.5 → `nodFast` 0.7 (FAST_KEYS in gaits.js, lerped by `sv`): pitch ±6.6/8.4/9.6° at 10/13.5/16 m/s, peak 0.78; head swing ±19.7/18.7/18.8 cm, low at 0.88 (was ±19.9/18.0/17.2 at 0.88/0.88/0.83); test:motion canter 9.5, gallop 12.7, slip 3.3, accel 31.5.
-3. P5 speed steps gated by the previous frame's hind (speeding up) or fore (slowing) loads. Check: speed rises in steps locked to the stride; time to reach a target speed about the same; trunk accel no worse. **Done:** `speedGate` (Locomotion.js, set after the loads, used by the next frame's speed step) = load/mean, × `clamp((v−1)/2)` × `gaitBlend`. Scratch `speed.mjs`: at the gallop dv/dt is 4.1/10.0/7.5/1.9 by phase tenth 0–0.3 speeding up (hind stance) and −6.1/−6.1/−6.6 at 0.4–0.6 slowing (fore stance), main flat 3.0; time to target 0.50/0.63/1.00/2.33/1.65/0.98 s vs main 0.50/0.72/0.98/2.20/1.57/1.22. Scratch `robust.mjs` (12 start offsets): trunk accel median 31.6 (main 31.1), max 46.6 (main 32.4, limit 60).
-4. P9 `fetlockExtFast` (gallop 0.5 → ~0.82, canter 0.38 → 0.5), lerped by `this.sv`. Check: fetlock about 100–105° (pastern ~13° from horizontal) at mid-stance at 13.5 m/s; IK within LIMITS. **Done:** gallop `fetlockExt` 0.65 → `fetlockExtFast` 0.9, canter 0.5 (FAST_KEYS; `solveLeg` lerps by `this.sv`). Scratch `fetlock.mjs`, dorsal fetlock angle at mid-stance: gallop 111/105/101° at 10/13.5/16 m/s (main 122°), fore pastern 23/16/9° from horizontal (main 29–31°); canter 122° (main 129°). Fore mid-stance IK 0.4/0.8/1.2 cm, mean IK as main (2.55 vs 2.53 cm at 16 m/s). `bodyDrop` 0.135 halved the mid-stance IK but moved the robust gallop median 13.4 → 13.8: kept 0.12. Robust harness = step 3's figures; test:motion gallop 13.9, accel 31.6; gait-timing unchanged. Captures (scratch `pastern.cjs`): the fetlock sinks to a near-flat pastern at 16 m/s, skin follows cleanly.
-5. Docs (MOTION-NOTES turning and speed lines, IMPROVEMENTS rows 64–67 and suggested PR 4, motion.md status, this file), PR. Check: green; merge when the owner says "merge it". **Docs done** (MOTION-NOTES, IMPROVEMENTS, `docs/research/motion.md` Status lines and map, VIDEO-REFERENCE gallop "Later", gaits.js fetlock comment); #28 merged (7fac9de).
+0. Label the clips on `video-snippets` (`video/README.md`). Check: pushed. **Done** (4903fd2).
+1. Measure the new movements from the clips: buck side-on (seg05 4.10–4.60), half-rear and leap (seg08 9.4–11.0), head toss (seg09 1.6–1.9), kick-out (seg09 4.6–5.0), grazing (seg03 8–10.7, seg14 5–8), alert (seg10). Check: timings and angles in `docs/VIDEO-REFERENCE.md`. **Done** ("Play" section; the seg09 kick-out is too far away to measure, the buck covers it).
+2. Actions in `Locomotion.js` (`act(name)`, one at a time, blended in and out): graze, alert, head toss, head shake, buck (in canter/gallop: the hind swing becomes a kick, croup up about the fores, head down, tail flags; a small kick-out variant), kick (standing, both hinds), rear (half-rear from a stand or walk, optional leap into canter). Check: each seen in captures; `npm run test:motion` passes; no hoof slides while planted.
+3. Freeform mode (`src/horse/Freeform.js`): picks behaviours at random (graze, wander, trot, canter laps with bucks, sprint, alert, rear, kick, toss), steers a wandering route; toggled from the panel, a key, a touch button and `?free`. Check: 10 simulated minutes headless with no NaN and every behaviour seen; the demo tour and manual riding still work.
+4. Docs (README controls and "How it works", MOTION-NOTES, VIDEO-REFERENCE, this file), smoke test touch, PR. Check: green; merge when the owner says "merge it".
 
 ## Established
 
@@ -83,6 +84,8 @@ continue with improvements
 
 ## Changes
 
+- `video-snippets` 4903fd2: `video/README.md` labels the 14 `fast-racehorse-doing-laps` clips (lead-ins, shots, gait, speed, uses).
+- `horse`, `freeform` (from `main` 6dd6a55): `docs/VIDEO-REFERENCE.md` "Play" section (buck, half-rear, leap, toss, grazing, alert) and intro list.
 - `horse`, #28 `motion-quick-wins` (from `main` 0aea7ea, merged as 7fac9de):
   - 3a5a076: turn lean at 95 % of the physical angle, rolled about the ground, outside hooves swing higher (`Locomotion.js`); gallop `pitchFast` 0.165 and `nodFast` 0.7 with `FAST_KEYS` (`gaits.js`); `speedGate` (P5).
   - 4c1bb5b: gallop `fetlockExt` 0.65 → `fetlockExtFast` 0.9, canter 0.5, lerped by `sv` in `solveLeg`.
@@ -118,8 +121,8 @@ continue with improvements
 
 ## Next
 
-Confirm that `main`'s run after #26 uploads the `smoke-screenshots` artifact. Candidate next tasks from `docs/IMPROVEMENTS.md`: motion P3 (gallop footfalls spread with speed) or P4 (acceleration and braking posture); the lift-off reach shortfall at 16 m/s (P10 reach model); suggested PR 5 (startup overlap, hair LOD); the `low` near field seen from the phone's orbit; GPU and phone frame time for the grass fade.
+Plan step 2: probe the sign conventions in `preview.html` (`window.__step`): which sign of `pitch` raises the nose, which sign of the neck target lowers the head, and the muzzle tip's height at full neck drop; then add `act(name)` to `Locomotion.js`, starting with graze and toss.
 
 ## Subagent files
 
-None open. The four research files (look, motion, render-perf, devops) are folded into `docs/IMPROVEMENTS.md` and kept as reference in `docs/research/`; `docs/handover/` is empty.
+- Muscle and back motion (owner: "one of the problems with this horse is that it's muscles do not move in unison, there should be more muscle movement, and it should flow naturally. now only e.g. leg muscles move, but back muscles do not move in unison."): research and design running in a scratch worktree on local branch `muscle-motion`, file `docs/handover/muscles.md` there. Becomes its own PR after this one.
