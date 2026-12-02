@@ -63,6 +63,12 @@ const ZERO = {
   earsFwd: 0, // 0-1: ears pricked forward
   speedCap: Infinity, // the horse slows to this while the action runs
   noCock: false, // no resting hind leg
+  // effort (0-1, both sides) that swells the muscles (muscles.js), on top of
+  // the gait's: hindquarters, forehand, back and neck base
+  mHind: 0,
+  mFore: 0,
+  mBack: 0,
+  mNeck: 0,
 };
 
 export class Actions {
@@ -285,6 +291,10 @@ export class Actions {
     o.neck = -0.25 * c.amp * down;
     o.tail = -0.9 * e;
     o.ears = 0.5 * e;
+    // the hinds drive the kick, the fores prop
+    o.mHind = pe;
+    o.mFore = 0.8 * pe;
+    o.mBack = 0.6 * pe;
   }
 
   // Leap (seg09 0.30-0.60, seg08 9.8-10.8): the fores fold high as they
@@ -308,6 +318,10 @@ export class Actions {
     [o.px, o.py] = HIP;
     o.neck = 0.25 * e;
     o.tail = -0.4 * e;
+    // the hinds push off, the neck base lifts the folded fores
+    o.mHind = e;
+    o.mBack = 0.5 * e;
+    o.mNeck = 0.6 * both;
   }
 
   // ---- from a stand --------------------------------------------------------
@@ -336,6 +350,10 @@ export class Actions {
     o.ears = 0.7 * pe;
     o.speedCap = 0;
     o.noCock = true;
+    // the hindquarters bunch as the hinds strike out; the fores carry the horse
+    o.mHind = k;
+    o.mFore = 0.8 * pe;
+    o.mBack = 0.6 * k;
   }
 
   // Half-rear (seg08 9.0-9.8): up in about 0.35 s, held, down in 0.35 s;
@@ -361,5 +379,9 @@ export class Actions {
     o.ears = 0.3 * e;
     o.speedCap = 0;
     o.noCock = true;
+    // the hinds and the back lift and hold the forehand
+    o.mHind = e;
+    o.mBack = e;
+    o.mNeck = 0.6 * e;
   }
 }

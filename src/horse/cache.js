@@ -8,12 +8,12 @@ import { BONE_DEFS } from './rig.js';
 
 const DB = 'horse-bake-cache';
 const STORE = 'meshes';
-const FIELDS = ['positions', 'normals', 'indices', 'skinIndex', 'skinWeight', 'tangent', 'mats', 'aoCurv', 'vein'];
+const FIELDS = ['positions', 'normals', 'indices', 'skinIndex', 'skinWeight', 'tangent', 'mats', 'aoCurv', 'vein', 'muscle'];
 
 export function sculptKey(cell) {
   const json = JSON.stringify({
     cell,
-    v: 6, // bump whenever bake.js output changes
+    v: 7, // bump whenever bake.js output changes
     bones: BONE_DEFS,
     nodes: HORSE_NODES.map((n) => [n.def, n.k, n.op, n.stage, n.mat, n.hair, n.wk, n.name]),
     veins: VEINS,

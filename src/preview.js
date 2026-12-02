@@ -90,6 +90,8 @@ if (params.has('skel')) {
 window.__horse = horse;
 // ?flare=0..1 holds the nostrils flared
 if (params.has('flare')) horse.material.userData.uniforms.uFlare.value = parseFloat(params.get('flare'));
+// ?bulge=metres sets the muscle swelling at full activation (0: off)
+if (params.has('bulge')) horse.material.userData.uniforms.uBulge.value = parseFloat(params.get('bulge'));
 // ?blink=0..1 holds the upper lids part-closed (0 open, 1 closed)
 if (params.has('blink')) {
   const b = parseFloat(params.get('blink'));
@@ -137,6 +139,7 @@ if (params.has('gait')) {
   const last = horse.group.position.clone();
   window.__step = (dt) => {
     loco.update(dt);
+    horse.material.userData.uniforms.uMuscle.value.set(loco.muscle);
     horse.group.updateMatrixWorld(true);
     vel.set(Math.cos(loco.yaw), 0, -Math.sin(loco.yaw)).multiplyScalar(loco.speed);
     if (hair) hair.update(dt, vel, sunDir);
@@ -160,6 +163,7 @@ if (params.has('gait')) {
 
 function frame() {
   controls.update();
+  if (loco) horse.material.userData.uniforms.uMuscle.value.set(loco.muscle);
   if (facial) facial.update(camera);
   renderer.render(scene, camera);
   requestAnimationFrame(frame);

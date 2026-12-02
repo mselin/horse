@@ -23,6 +23,7 @@ import * as THREE from 'three';
 import { GAITS, GAIT_ORDER, GAIT_UP, GAIT_DOWN, LEGS, blendGait } from './gaits.js';
 import { FORE, HIND } from './rig.js';
 import { Actions, NECK_REACH } from './Actions.js';
+import { muscleTargets } from './muscles.js';
 
 const TAU = Math.PI * 2;
 // mirror image of each leg: a left-lead canter is the right-lead pattern with
@@ -183,6 +184,12 @@ export class Locomotion {
       lean: new Spring(),
       lumbar: new Spring(),
       bend: new Spring(),
+      // stride-locked girdle motion: yaw (lateral bending) and roll (axial
+      // rotation) of the shoulder and pelvic girdles
+      yawF: new Spring(),
+      yawH: new Spring(),
+      rollF: new Spring(),
+      rollH: new Spring(),
       neck: [0, 1, 2, 3, 4].map(() => new Spring()),
       neckYaw: [0, 1, 2, 3, 4].map(() => new Spring()),
       head: new Spring(),
@@ -192,6 +199,11 @@ export class Locomotion {
     this.prevBodyVy = 0;
     this.bodyAy = 0;
     this.jiggle = new Spring(); // soft tissue (belly, flanks) bouncing after footfalls
+    // muscle activation per group and side (muscles.js; coat.js uMuscle)
+    this.muscle = new Float32Array(16);
+    this.muscleTarget = new Float32Array(16);
+    this.effort = new Float32Array(8); // an action's, per group (Actions.js)
+    this.back = { bend: 0, ext: 0 };
     this.headLook = { yaw: 0, pitch: 0, tYaw: 0, tPitch: 0, timer: 2 };
     this.ears = { l: 0, r: 0, tl: 0, tr: 0, timer: 1 };
     this.breath = 0;
@@ -529,17 +541,66 @@ export class Locomotion {
     _e.set(roll + lean, 0, pitchTot, 'XYZ');
     body.quaternion.setFromEuler(_e);
 
-    // spine: lumbosacral flexion (flexed as the hinds come under) and lateral
-    // bending into turns
-    const lumbT = p.lumbar * Math.cos(TAU * (this.phase - 0.02)) * mv;
-    const lumb = S.lumbar.step(lumbT, dt, 3.0, 0.6);
-    const bend = S.bend.step(clamp(this.yawRate * 0.12, -0.12, 0.12) + 0.6 * (rollT - roll) * (p.surgeHarm > 1 ? 1 : 0), dt, 1.6, 0.7);
-    _e.set(0, bend * 0.5, lumb * 0.4, 'XYZ');
+    // ---- spine: the back moves with every step ----
+    // Each girdle follows its own pair of legs (Faber et al. 2000, 2001: the
+    // thoracolumbar spine bends sideways and rotates about its long axis once
+    // a stride, flexes and extends twice a stride at walk and trot). wave() is
+    // +1 at a leg's mid-stance and -1 half a stride later, so hindW is +1 at
+    // the left hind's mid-stance and -1 at the right hind's (likewise foreW).
+    // At walk and trot they are sinusoids; at canter and gallop the pair lands
+    // close together and the lead flips them with the footfalls.
+    const wave = (l) => Math.cos(TAU * (l.psi - duty[l.key] / 2));
+    const [lf, rf, lh, rh] = this.legs; // LEGS order: LF, RF, LH, RH
+    const hindW = 0.5 * (wave(lh) - wave(rh)) * mv;
+    const foreW = 0.5 * (wave(lf) - wave(rf)) * mv;
+    // yaw: each girdle turns to carry its swinging leg's side forward, so at
+    // the trot the back bends concave toward the swinging diagonal's hind
+    // (+Y turns the front of a bone to the left); roll: the side over the
+    // swinging leg hangs free and drops (+X puts the right side down). Faber
+    // et al. walk: axial rotation 4 deg at T6 rising to 13 deg at the pelvis.
+    // Critically damped followers smooth gait changes at little lag.
+    const yawH = S.yawH.step(p.spineYawH * hindW, dt, 7, 1);
+    const yawF = S.yawF.step(p.spineYawF * foreW, dt, 7, 1);
+    const rollH = S.rollH.step(p.spineRollH * hindW, dt, 7, 1);
+    const rollF = S.rollF.step(p.spineRollF * foreW, dt, 7, 1);
+    // flexion-extension: at walk and trot twice a stride, extended at each
+    // hind's mid-stance and flexed between (Audigie et al. 1999: the back
+    // extends through the first half of each diagonal stance and flexes
+    // through the second); at canter and gallop once a stride, flexed as the
+    // hinds come under. canterMix cross-fades the two over a trot-canter change.
+    const canterMix = clamp(2 - p.surgeHarm, 0, 1);
+    const flexSym = -Math.cos(2 * TAU * (lh.psi - duty.H / 2));
+    const flexAsym = Math.cos(TAU * (this.phase - 0.02));
+    const lumbT = p.lumbar * (canterMix * flexAsym + (1 - canterMix) * flexSym) * mv;
+    const lumb = S.lumbar.step(lumbT, dt, 3.0 + 4 * (1 - canterMix), 0.6 + 0.3 * (1 - canterMix));
+    // turns bend the back concave toward the inside: the thorax turns in and
+    // the loins and croup turn the other way, so both ends come round
+    const bend = S.bend.step(clamp(this.yawRate * 0.12, -0.12, 0.12), dt, 1.6, 0.7);
+    _e.set(rollH * 0.4, yawH * 0.4 - bend * 0.5, lumb * 0.4, 'XYZ');
     B.lumbar.quaternion.setFromEuler(_e);
-    _e.set(cockSide * 0.06 * this.cock, bend * 0.3, lumb * 0.6, 'XYZ');
+    _e.set(rollH * 0.6 + cockSide * 0.06 * this.cock, yawH * 0.6 - bend * 0.3, lumb * 0.6, 'XYZ');
     B.pelvis.quaternion.setFromEuler(_e);
-    _e.set(0, bend * 0.4, -lumb * 0.25, 'XYZ');
+    _e.set(rollF, yawF + bend * 0.4, -lumb * 0.25, 'XYZ');
     B.thorax.quaternion.setFromEuler(_e);
+
+    // ---- muscles: each group swells while it works (coat.js) ----
+    // back.bend is + when the back is concave to the right (croup and
+    // withers both swung right), 1 at the gait's full stride-locked bend
+    this.back.bend = (yawH - yawF - bend) / (p.spineYawH + p.spineYawF + 1e-3);
+    this.back.ext = clamp(-lumb / (p.lumbar + 1e-3), 0, 1);
+    muscleTargets(this.legs, duty, p.muscleGain * mv, this.back, this.muscleTarget);
+    // an action's effort (a kick, a rear) works whole groups on both sides,
+    // also at a stand where the gait's own drive is 0
+    const ef = this.effort;
+    ef[0] = o.mBack;
+    ef[1] = ef[2] = o.mHind;
+    ef[3] = 0.7 * o.mHind;
+    ef[4] = ef[5] = o.mFore;
+    ef[6] = o.mNeck;
+    ef[7] = 0.7 * o.mFore;
+    for (let i = 0; i < 16; i++) this.muscleTarget[i] = Math.max(this.muscleTarget[i], ef[i & 7]);
+    const ease = Math.min(1, dt * 25);
+    for (let i = 0; i < 16; i++) this.muscle[i] += (this.muscleTarget[i] - this.muscle[i]) * ease;
 
     // ---- neck & head: spring cascade (a wave runs down the neck) ----
     this.updateHeadLook(dt, v);
@@ -555,6 +616,11 @@ export class Locomotion {
     const nw = NECK_W.map((w, i) => w + (NECK_REACH[i] - w) * o.neckReach);
     const ny = [0.1, 0.2, 0.25, 0.25, 0.2];
     const hz = [3.4, 3.0, 2.7, 2.5, 2.3];
+    // the neck base turns back against the thorax's stride yaw (a little more
+    // than all of it, which also offsets the sideways shift from the thorax's
+    // roll), so the head keeps its line while the withers swing under it:
+    // head sway p2p at canter 28 mm instead of 84 without this
+    const steady = [-0.6, -0.35, -0.15, 0, 0];
     let neckSum = 0;
     for (let i = 0; i < 5; i++) {
       target = S.neck[i].step(target, dt, hz[i], 0.42);
@@ -562,7 +628,7 @@ export class Locomotion {
       // (the neck base cancels part of an action's trunk pitch at once)
       const hold = i === 0 ? -o.pitch * o.neckHold : 0;
       neckSum += target * nw[i] + hold;
-      _e.set(0, yawTarget * ny[i], target * nw[i] + hold, 'YZX');
+      _e.set(0, yawTarget * ny[i] + steady[i] * yawF, target * nw[i] + hold, 'YZX');
       B['neck' + i].quaternion.setFromEuler(_e);
     }
     // the head is stabilised: it counter-rotates most of the neck and trunk pitch

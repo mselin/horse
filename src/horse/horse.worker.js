@@ -18,6 +18,7 @@ self.onmessage = (e) => {
     result.mats.buffer,
     result.aoCurv.buffer,
     result.vein.buffer,
+    result.muscle.buffer,
   ];
   self.postMessage({ type: 'done', result }, transfer);
 };
