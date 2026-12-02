@@ -10,16 +10,15 @@ and "Known gaps" at the end of `docs/MOTION-NOTES.md`.
 
 continue with improvements
 
-(Picked: suggested first PR 4 in `docs/IMPROVEMENTS.md`, the motion quick wins: lean into turns at the physical angle about the ground (motion P2, and fix MOTION-NOTES), gallop trunk pitch larger and growing with speed (P1), speed changes locked to the stride by leg loads (P5), pastern near horizontal at the gallop (P9). Branch `motion-quick-wins` from `main` 0aea7ea. #26 (`smoke-screenshots`) waited for the owner's "merge it"; `main` was merged into it after #28 to resolve doc conflicts. Owner-only settings O1–O7 are reported, never changed from here; no branch deletion.)
+(Picked: suggested PR 5 in `docs/IMPROVEMENTS.md`: overlap the startup work (render P3) and hair level of detail with a thinner shadow-only hair (render P2). Branch `startup-hair-lod` from `main` 6dd6a55. Merge only when the owner says "merge it". Owner-only settings O1–O7 are reported, never changed from here; no branch deletion.)
 
 ## Plan
 
-0. Baseline (`main` 0aea7ea): `npm run test:motion` gait IK max walk 6.8, trot 8.1, canter 9.4, gallop 12.8 cm, slip max 4.0 cm (gallop), trunk accel 31.5; `npm run gait-timing` gallop pitch ±3.5° at 10/13.5/16 m/s, peak 0.78, head low 0.88/0.88/0.83. **Done.**
-1. P2 lean: `leanT = -atan(v·ω/g)·0.95`; roll the trunk about the ground (shift it inward by H·sin θ, lower it by H(1 − cos θ)). Check: scratch turn probe shows the lean ≈ 0.95 × ideal on the trot and canter circles; turn IK error and lateral slip no worse than baseline; test:motion passes. **Done:** lean 95 % of ideal (trot 12.2° vs 12.8°, full steer 19.7° vs 20.7°, gallop 8.2° vs 8.6°); turn IK mean trot 4.72 → 1.32, canter 4.33 → 1.62, gallop 3.51 → 2.19 cm; outside hooves swing higher by w·sin θ so the outside fore clears (RF mid-swing IK 9.9/12.8 cm at steer 0.6/1); gallop lateral slip 0.7 → 1.2 cm; test:motion passes.
-2. P1 gallop pitch: `pitchFast` in the gallop and NUMERIC_KEYS, lerped by `sv` in `pitchT`; re-check `nod`. Check: gait-timing ±6–7° at 10 m/s, ±9–10° at 16 m/s, peak near 0.78, head low 0.8–0.9; test:motion within LIMITS. **Done:** gallop `pitch` 0.095 → `pitchFast` 0.165, `nod` 0.5 → `nodFast` 0.7 (FAST_KEYS in gaits.js, lerped by `sv`): pitch ±6.6/8.4/9.6° at 10/13.5/16 m/s, peak 0.78; head swing ±19.7/18.7/18.8 cm, low at 0.88 (was ±19.9/18.0/17.2 at 0.88/0.88/0.83); test:motion canter 9.5, gallop 12.7, slip 3.3, accel 31.5.
-3. P5 speed steps gated by the previous frame's hind (speeding up) or fore (slowing) loads. Check: speed rises in steps locked to the stride; time to reach a target speed about the same; trunk accel no worse. **Done:** `speedGate` (Locomotion.js, set after the loads, used by the next frame's speed step) = load/mean, × `clamp((v−1)/2)` × `gaitBlend`. Scratch `speed.mjs`: at the gallop dv/dt is 4.1/10.0/7.5/1.9 by phase tenth 0–0.3 speeding up (hind stance) and −6.1/−6.1/−6.6 at 0.4–0.6 slowing (fore stance), main flat 3.0; time to target 0.50/0.63/1.00/2.33/1.65/0.98 s vs main 0.50/0.72/0.98/2.20/1.57/1.22. Scratch `robust.mjs` (12 start offsets): trunk accel median 31.6 (main 31.1), max 46.6 (main 32.4, limit 60).
-4. P9 `fetlockExtFast` (gallop 0.5 → ~0.82, canter 0.38 → 0.5), lerped by `this.sv`. Check: fetlock about 100–105° (pastern ~13° from horizontal) at mid-stance at 13.5 m/s; IK within LIMITS. **Done:** gallop `fetlockExt` 0.65 → `fetlockExtFast` 0.9, canter 0.5 (FAST_KEYS; `solveLeg` lerps by `this.sv`). Scratch `fetlock.mjs`, dorsal fetlock angle at mid-stance: gallop 111/105/101° at 10/13.5/16 m/s (main 122°), fore pastern 23/16/9° from horizontal (main 29–31°); canter 122° (main 129°). Fore mid-stance IK 0.4/0.8/1.2 cm, mean IK as main (2.55 vs 2.53 cm at 16 m/s). `bodyDrop` 0.135 halved the mid-stance IK but moved the robust gallop median 13.4 → 13.8: kept 0.12. Robust harness = step 3's figures; test:motion gallop 13.9, accel 31.6; gait-timing unchanged. Captures (scratch `pastern.cjs`): the fetlock sinks to a near-flat pastern at 16 m/s, skin follows cleanly.
-5. Docs (MOTION-NOTES turning and speed lines, IMPROVEMENTS rows 64–67 and suggested PR 4, motion.md status, this file), PR. Check: green; merge when the owner says "merge it". **Docs done** (MOTION-NOTES, IMPROVEMENTS, `docs/research/motion.md` Status lines and map, VIDEO-REFERENCE gallop "Later", gaits.js fetlock comment); #28 merged (7fac9de).
+0. Baseline on `main` 6dd6a55 (built `dist/`, preview on port 4191): scratch `render/load.mjs` cold and warm first frame per quality; `render/breakdown.mjs` draw calls, triangles and relative frame time with and without hair; `?still` captures (orbit, cinematic shots 0, 2, 3) for comparison. Check: figures recorded under Verification. **Running** (scratch `p5/load-base.jsonl`, `p5/bd-base.txt`).
+1. P3 startup (**started, untested**: `cache.js` has a memoised connection, a `used` store with the 3 most recent kept, `cacheReady`, `cachePut` resolving once put() has copied, `cacheLikely`/`cacheHint` in localStorage; `horse.worker.js` stores, then transfers, then closes. `Horse.js` and `main.js` not changed yet): start the mesh lookup before the renderer is built (one memoised `IDBDatabase`); start the bake worker at once when the key is not known to be cached (a small `localStorage` list of cached keys), else only after a miss; the worker writes the cache itself (no main-thread copies); keep the 3 most recently used meshes; `renderer.compileAsync` for the world while the mesh loads and for horse and hair before the first frame. Check: warm and cold first frame earlier than baseline at every quality; switching quality and back does not re-bake; smoke test passes.
+2. P2a hair LOD: draw only the first k strands (`setDrawRange`), k from the horse's height on screen, with the coverage boost scaled by 1/k; full count above a screen height. Check: triangles fall in wide shots; no visible change in close-ups; no popping when k changes (k changes smoothly).
+3. P2b shadow hair: a second mesh per group sharing the attributes, about 1/3 of the strands, wider, `castShadow` only, on layer 1; the sun's shadow camera renders layer 1; full hair and every other caster stay in the shadow pass as before. Check: shadow-pass triangles down by about 200k at `low`; mane and tail shadows look the same in captures.
+4. Docs (IMPROVEMENTS, render-perf status, README "How it works" if the loading changes, this file), PR. Check: green; merge when the owner says "merge it".
 
 ## Established
 
@@ -83,6 +82,7 @@ continue with improvements
 
 ## Changes
 
+- `horse`, `startup-hair-lod` (from `main` 6dd6a55): work in progress, paused for the owner's new clips (see Next).
 - `horse`, #28 `motion-quick-wins` (from `main` 0aea7ea, merged as 7fac9de):
   - 3a5a076: turn lean at 95 % of the physical angle, rolled about the ground, outside hooves swing higher (`Locomotion.js`); gallop `pitchFast` 0.165 and `nodFast` 0.7 with `FAST_KEYS` (`gaits.js`); `speedGate` (P5).
   - 4c1bb5b: gallop `fetlockExt` 0.65 → `fetlockExtFast` 0.9, canter 0.5, lerped by `sv` in `solveLeg`.
@@ -118,7 +118,7 @@ continue with improvements
 
 ## Next
 
-Confirm that `main`'s run after #26 uploads the `smoke-screenshots` artifact. Candidate next tasks from `docs/IMPROVEMENTS.md`: motion P3 (gallop footfalls spread with speed) or P4 (acceleration and braking posture); the lift-off reach shortfall at 16 m/s (P10 reach model); suggested PR 5 (startup overlap, hair LOD); the `low` near field seen from the phone's orbit; GPU and phone frame time for the grass fade.
+The owner added 14 clips `fast-racehorse-doing-laps-…-seg01..14.webm` to `video-snippets` ("Label and use. They contain new movements such as kicking and bucking"). Label them in that branch's `video/README.md`, then build the new movements from them. Then come back to `startup-hair-lod` Plan step 1 (wire `loadHorseMesh` and `main.js`).
 
 ## Subagent files
 
