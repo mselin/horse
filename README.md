@@ -29,8 +29,10 @@ npm run dev
 ```
 
 Open the printed URL. The first load bakes the mesh in a Web Worker (a few
-seconds). The result is cached in IndexedDB, so later loads are instant until
-the sculpt changes.
+seconds), which starts while the page is still building the scene; the shaders
+compile while the mesh loads. The worker caches the result in IndexedDB, keeping
+the three most recently used meshes, so later loads and switching quality back
+and forth skip the bake until the sculpt changes.
 
 `npm run build` produces a static site in `dist/`.
 
@@ -46,6 +48,11 @@ the sculpt changes.
 | F | Performance stats |
 | C | Camera: orbit / cinematic / side tracking |
 | H | Hide UI |
+| E | Freeform: the horse does as it pleases (below) |
+| G | Graze (again: lift the head); a ridden horse halts first |
+| B / L | Buck / leap (at canter or gallop; from a stand, a kick / a rear) |
+| K / R | Kick out / rear (the horse stops for it) |
+| T | Toss the head |
 
 At canter and gallop the horse leads with the legs on the inside of a turn,
 and the HUD shows which lead it is on. Steer the other way and it changes
@@ -59,6 +66,8 @@ On a phone or tablet the page shows on-screen controls instead:
 | ˄ / ˅ | Faster / slower (next / previous gait) |
 | ■ | Halt |
 | camera, slow motion | Same as C and M; the caption shows the current setting |
+| freeform | Same as E |
+| action | Something that suits the moment: a buck or leap in the canter, a toss or shake on the move, graze, kick, rear, shake or toss at a stand |
 | screen | Full screen, where the browser allows it |
 | controls | Hide or show the HUD and the buttons |
 
@@ -69,7 +78,19 @@ screen the cinematic cameras stand further back, so the horse still fits
 across the screen.
 
 A demo tour cycles through the gaits until you press a key, tap a button or
-steer. The panel has
+steer. **Freeform** (E, the panel's checkbox, the touch button or `?free`)
+leaves the horse to itself: it grazes, rests, wanders, trots, canters laps
+with bucks and leaps in them, sprints now and then, kicks out and rears, as
+the mood takes it and as much as its energy allows; the HUD shows what it is
+up to. **Random gaits** (the panel's checkbox under Freeform, or
+`?gaitevery=10-30`) makes it change gait at random instead, every so often
+within the range you set on the two sliders (5 s to 1 min; one number, as in
+`?gaitevery=20`, for a fixed interval): each change goes to one of the other
+four gaits, standing included, whatever its energy, and it still grazes,
+bucks, kicks and rears where the gait allows. Ticking it turns freeform on.
+Riding (a gait key or steering) takes the reins back. The action keys
+work at any time, in freeform and the demo too; a request the horse cannot
+take yet (a buck before the canter is reached) waits a few seconds. The panel has
 coat colours, white markings, time of day, mesh detail, a skeleton view and a
 slow-motion slider (1–16×). The motion and the hair are simulated every frame
 rather than played back, so slow motion stays smooth at any factor: 8× is
@@ -83,8 +104,9 @@ queries), the GPU's name, render resolution and quality, draw calls,
 triangles, shader programs, geometries and textures, JavaScript memory
 (Chromium), and the horse's vertex, hair-strand and grass counts.
 
-URL options: `?quality=low|medium|high`, `?coat=bay`, `?cam=cinematic`, `?nodemo`, `?slow=1..16`,
-`?dirt=0..1`, `?sweat=0..1`, `?stats`, `?touch=0|1`. Close-up camera shots: `?cam=cinematic&shot=5` (eye),
+URL options: `?quality=low|medium|high`, `?coat=bay`, `?cam=cinematic`, `?nodemo`, `?free`, `?slow=1..16`,
+`?dirt=0..1`, `?sweat=0..1`, `?stats`, `?touch=0|1`, `?nohairlod` (every hair
+strand at any distance). Close-up camera shots: `?cam=cinematic&shot=5` (eye),
 `6` (shoulder), `7` (fore legs), `8` (hindquarters), `9` (muzzle). The orbit
 camera zooms in to 30 cm.
 
@@ -131,16 +153,30 @@ browser and the quality in use.
    diffused across the whole-body mesh; the head's finer vertices take theirs
    from it, so every joint bends the same at any quality level. Hair-flow
    tangents, ambient occlusion and curvature are baked from the distance
-   field.
+   field, and so is a muscle map: each vertex's muscle group (`muscles.js`)
+   with a mask that rises over 6 cm from the group's edge and its slope.
 4. **Coat** (`coat.js`, `FacialHairs.js`): physical material with
    - colour presets based on coat genetics, black points and white markings
      painted on the rest-pose skin
    - **hair micro-detail**: tapered hair strands, overlapping like shingles,
      scattered triplanar in skin space and oriented by the baked hair-flow
-     field. Gaps between strands are darker, each strand varies in colour and
-     reflects light like a cylinder. A coarser clump layer covers mid
-     distances. Both fade out with distance so they never shimmer. A whorl
-     sits on the forehead.
+     field. Each strand has its own length, width and a small turn off the
+     flow, so close up the coat does not read as wood grain; the gaps between
+     strands mostly take light away rather than colour, and each strand
+     varies a little in colour, gloss and highlight. A finer octave appears
+     below about 0.3 mm a pixel and a coarser clump layer covers mid
+     distances; all of them fade by pixel size so they never shimmer or pop.
+     A whorl sits on the forehead.
+   - **hair lighting**: on top of three's physical model, Kajiya-Kay hair
+     lobes on the flow tangent lifted about 15° off the skin, as in
+     `Hair.js`: a white highlight shifted toward the root and a broader one
+     tinted by the coat shifted the other way. The coat therefore looks
+     different with and against the lay, and the plain specular is lowered to
+     keep the energy. Where the flow turns (whorls, partings) the baked
+     flow coherence fades the lobes out
+   - **muzzle**: light wraps round the terminator on the bare skin, wider in
+     red, like light scattered under thin skin; sparse short hairs over it;
+     moist, glossy nostril rims and lip line
    - **veins**: the facial, jugular, spur, cephalic and saphenous veins are
      snapped onto the skin at bake time; a fine noise network covers the
      belly, inner legs and face. Both are bump-mapped and stand out more with
@@ -150,11 +186,19 @@ browser and the quality in use.
      darkens and glosses the coat and clumps the hair, plus lather between
      the hind legs, at the girth and along the neck. Sweat dries at rest
    - eyelashes, muzzle whiskers, tactile hairs over the eyes and pale tufts
-     inside the ears, rooted on the lid margins, lip skin and ear cups
+     inside the ears, rooted on the lid margins, lip skin and ear cups. They
+     are lit like hair by the scene's lights and shadows, run from a dark
+     root to a paler tip (white on a blaze), and are drawn as 1-pixel lines
+     whose opacity is the share of the pixel the hair covers: they taper
+     toward the tip and thin out with distance instead of fading on a timer
    - **eyes** (`Eyes.js`): an eyeball with a horizontal pupil and
      *corpora nigra*, kept level with the ground; a separate clear cornea
      that carries the reflections a little above the iris; and the third
      eyelid in the inner corner
+   - **working muscles**: eight groups on each side (longissimus, gluteals,
+     hamstrings, quadriceps, triceps, shoulder, neck base and pectorals)
+     swell by up to 15 mm in the vertex shader as they work, and the normal
+     tilts with the swelling so the shading moves with it
    - anisotropic highlights across the hair, sheen, baked occlusion and
      curvature
 5. **Locomotion** (`gaits.js`, `Locomotion.js`):
@@ -175,6 +219,19 @@ browser and the quality in use.
    - The trunk (bounce, pitch, roll, sway and surge) is a set of springs
      driven by the load on each leg. The neck and tail are spring
      cascades, so motion travels along them with lag and overshoot.
+   - The back moves with every step. Each girdle turns and rolls with its
+     own pair of legs, carrying the swinging leg's side forward and letting
+     it drop, so the spine bends and twists through the stride in the ranges
+     published for horses on a treadmill; the loins flex twice a stride at
+     walk and trot, most extended as each hind is at mid-stance. In turns the
+     back bends concave to the inside. The first neck segments turn back
+     against the withers' swing so the head keeps its line.
+   - The muscles work in the same rhythm: each group follows its own leg
+     through a window of the stride (the gluteals and hamstrings through the
+     hind's push, the triceps from late swing into stance, the longissimus on
+     the side the back bends towards and as the loins extend), scaled by the
+     gait, and actions such as a kick or a rear work whole regions on both
+     sides.
    - The head is stabilised. Breathing locks to the stride at canter and
      gallop, and the belly and flanks jiggle.
    - At the canter the trunk rocks about ±8° around a point over the loins,
@@ -198,6 +255,27 @@ browser and the quality in use.
      documentary footage of brumbies and the gait matched to them: see [docs/VIDEO-REFERENCE.md](docs/VIDEO-REFERENCE.md).
      `node tools/gait-timing.mjs` prints the same measures for the
      procedural gaits.
+   - **Actions** (`Actions.js`, `loco.perform(name)`) lay a pose on top of
+     the gait, one at a time, blended in and out: graze and an alert look
+     (postures that hold until ended), a head toss and a shake, a buck and a
+     leap timed to the canter's footfalls (the buck starts at the first
+     hind's lift-off, the croup rises 20–25° about the planted fore while
+     the neck holds the poll near withers height), and
+     a kick-out and a rear from a square stand. Their angles and timings
+     were measured from paddock footage (`docs/VIDEO-REFERENCE.md`, "Play"),
+     except the kick-out, which the footage does not show.
+   - **Freeform** (`Freeform.js`): a small state machine of moods (graze,
+     rest, wander, trot, canter laps, sprint, kick, rear) picks what comes
+     next at random, weighted by what the horse was just doing, by an
+     energy level that fast work drains and rest restores, and by how long
+     each mood has not come up. Each mood sets a gait, steers a wandering
+     route (laps circle one way, so the lead follows) and now and then asks
+     for an action. With **random gaits** (`setGaitEvery([lo, hi])`) each
+     gait lasts a random lo–hi seconds and the next is one of the other four,
+     as likely each; the moods of that gait carry on (standing picks among
+     graze, rest, kick and rear). `node tools/freeform-check.mjs` leaves it
+     to itself for 20 simulated minutes with a seeded random source, then
+     again with random gaits every 5–60 s.
    - See [docs/MOTION-NOTES.md](docs/MOTION-NOTES.md) for the analysis,
      the reference footage, and a realism checklist.
 6. **Mane and tail** (`Hair.js`):
@@ -216,6 +294,12 @@ browser and the quality in use.
    - Strands thinner than a pixel are drawn one pixel wide with matching
      coverage, so the hair stays silky at any distance instead of
      flickering.
+   - Level of detail: once a strand would be under 0.6 px wide, fewer,
+     wider strands are drawn with the same coverage, down to a quarter of
+     them; the last few fade out instead of popping. The shadow map draws
+     35 % of the strands, widened to match. At the default view this draws
+     about 79 % of the strands and cuts the frame's triangles by 17–20 %
+     on every quality; close-ups draw them all.
 7. **World** (`src/world/World.js`):
    - physical sky with clouds and sky-based lighting
    - golden-hour sun with shadows following the horse
@@ -278,7 +362,7 @@ scripts run, on the Node version in `.nvmrc`:
 | Job | What it checks |
 | --- | --- |
 | Site checks | HTML against the standard, with html-validate (pinned in the lockfile); `npm audit signatures` checks every installed package's npm registry signature and, where published, its provenance |
-| Build and browser smoke test | `npm run test:motion`, then `npm run build`, `npm run test:size` and `npm run test:smoke`. **The size check** fails if the gzipped JavaScript or CSS outgrows the budget in `tools/size-check.mjs`; raise it on purpose in the pull request that needs it. **The motion check** drives the locomotion headless through every gait, turns and a halt, and fails on reach error, planted-hoof slip, trunk acceleration spikes, NaNs, a horse that doesn't settle, or a canter on a left turn that isn't on the left lead. **The smoke test** loads the built site in headless Chromium with software WebGL three times: without WebGL 2, where the loader must say why; on a computer, where it bakes the horse, canters, renders a frame and checks that the Gait dropdown shows the canter and no touch controls are shown; and as a phone (Pixel 7), which must start at low quality with the on-screen controls, and a tap on faster must take over from the demo tour. It fails on any page or console error, on any Content-Security-Policy violation, and if the built page carries no policy |
+| Build and browser smoke test | `npm run test:motion`, then `npm run build`, `npm run test:size` and `npm run test:smoke`. **The size check** fails if the gzipped JavaScript or CSS outgrows the budget in `tools/size-check.mjs`; raise it on purpose in the pull request that needs it. **The motion check** drives the locomotion headless through every gait, turns and a halt, and fails on reach error, planted-hoof slip, trunk acceleration spikes, NaNs, a horse that doesn't settle, or a canter on a left turn that isn't on the left lead; then **the freeform check** leaves the horse in freeform for 20 simulated minutes (seeded) and fails on a NaN, a hoof over 30 cm from its target, or a mood or action that never came up, and runs again with random gaits every 5–60 s, where it fails on a gait that never came up or a gait change more than 0.5 s early or 10 s late. **The smoke test** loads the built site in headless Chromium with software WebGL three times: without WebGL 2, where the loader must say why; on a computer, where it bakes the horse, canters, renders a frame and checks that the Gait dropdown shows the canter and no touch controls are shown; and as a phone (Pixel 7), which must start at low quality with the on-screen controls, and a tap on faster must take over from the demo tour. It fails on any page or console error, on any Content-Security-Policy violation, and if the built page carries no policy. **Its screenshots**, one per pass (and one from a pass that failed), are kept with every run, pass or fail, as the `smoke-screenshots` artifact for 14 days: open the run's Summary page to see the frame a pull request renders |
 | All checks passed | Succeeds only if every job above did. Merging requires it, and the ruleset also still requires Build and browser smoke test by name |
 | Publish the horse | On `main` only, after all checks pass: deploys with GitHub Pages, to https://mselin.github.io/horse/, the very `dist/` the smoke test loaded. The job only deploys (no checkout, no npm), so no dependency code runs where a Pages token can be minted |
 
@@ -306,7 +390,12 @@ request). Security problems can be reported privately: see
 `preview.html` is a development page for inspecting the sculpt
 (`?view=side|front|back|top|q34|head|eyeclose|muzzle|ear…`, `?gait=gallop&t=2`,
 `?blink=0..1` to hold the lids part-closed, `?flare=0..1` to hold the nostrils
-flared, `?nohair` to leave out mane and tail). With `?gait=…`,
+flared, `?nohair` to leave out mane and tail, `?bulge=0.02` to set the
+muscle swelling in metres and `?bulge=0` to turn it off, `?blaze=0` to hide
+the blaze). `window.__preview.shot(view, variant)` renders any of the views,
+or a `[position, target]` pair, from one bake and returns a PNG data URL;
+the variants are `flip` (hair lay reversed) and `back` (sun behind the
+horse). With `?gait=…`,
 `window.__step(dt)` advances the animation one frame and returns the image and
 each leg's stance, for comparing against footage, and `?gp=nod:0.4,pitch:0.1`
 overrides that gait's numeric parameters while tuning.

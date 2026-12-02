@@ -22,6 +22,8 @@
 import * as THREE from 'three';
 import { GAITS, GAIT_ORDER, GAIT_UP, GAIT_DOWN, LEGS, blendGait } from './gaits.js';
 import { FORE, HIND } from './rig.js';
+import { Actions, NECK_REACH } from './Actions.js';
+import { muscleTargets } from './muscles.js';
 
 const TAU = Math.PI * 2;
 // mirror image of each leg: a left-lead canter is the right-lead pattern with
@@ -34,6 +36,8 @@ const LEAD_DELAY = 0.5;
 // How far the hock may open beyond its standing angle (~156 deg) in stance:
 // to ~172 deg, near the joint's limit
 const HOCK_EXT_MAX = 16 * (Math.PI / 180);
+// how the neck's bend is shared out along it, base first (sums to 1)
+const NECK_W = [0.34, 0.24, 0.17, 0.13, 0.12];
 const mod1 = (x) => ((x % 1) + 1) % 1;
 const clamp = (x, a, b) => (x < a ? a : x > b ? b : x);
 const smootherstep = (t) => {
@@ -151,6 +155,9 @@ export class Locomotion {
     this.steer = 0; // -1..1
     this.yaw = 0;
     this.yawRate = 0;
+    this.lean = 0; // trunk roll into the current turn (rad), positive to the right
+    this.speedGate = { F: 1, H: 1 }; // speed steps by fore and hind load (update)
+    this.sv = 0; // where the speed sits in the gait's range, 0-1 (update)
     this.phase = 0;
     this.freq = 1;
     this.gaitName = 'walk';
@@ -177,6 +184,12 @@ export class Locomotion {
       lean: new Spring(),
       lumbar: new Spring(),
       bend: new Spring(),
+      // stride-locked girdle motion: yaw (lateral bending) and roll (axial
+      // rotation) of the shoulder and pelvic girdles
+      yawF: new Spring(),
+      yawH: new Spring(),
+      rollF: new Spring(),
+      rollH: new Spring(),
       neck: [0, 1, 2, 3, 4].map(() => new Spring()),
       neckYaw: [0, 1, 2, 3, 4].map(() => new Spring()),
       head: new Spring(),
@@ -186,6 +199,11 @@ export class Locomotion {
     this.prevBodyVy = 0;
     this.bodyAy = 0;
     this.jiggle = new Spring(); // soft tissue (belly, flanks) bouncing after footfalls
+    // muscle activation per group and side (muscles.js; coat.js uMuscle)
+    this.muscle = new Float32Array(16);
+    this.muscleTarget = new Float32Array(16);
+    this.effort = new Float32Array(8); // an action's, per group (Actions.js)
+    this.back = { bend: 0, ext: 0 };
     this.headLook = { yaw: 0, pitch: 0, tYaw: 0, tPitch: 0, timer: 2 };
     this.ears = { l: 0, r: 0, tl: 0, tr: 0, timer: 1 };
     this.breath = 0;
@@ -197,6 +215,17 @@ export class Locomotion {
 
     for (const leg of this.legs) leg.psi = mod1(-GAITS.walk.phase[leg.name]);
     this.resetFeet();
+    // one-off behaviours (graze, buck, rear...) laid over the gait
+    this.act = new Actions(this);
+  }
+
+  // start an action (Actions.js); returns its name, or null if it cannot run now
+  perform(name, opts) {
+    return this.act.perform(name, opts);
+  }
+
+  get action() {
+    return this.act.name;
   }
 
   // the leg whose footfall timing this leg follows: at canter and gallop on
@@ -250,9 +279,16 @@ export class Locomotion {
     const S = this.s;
 
     // ---- speed / heading ----
-    const accel = this.targetSpeed > this.speed ? 3.0 : 4.2;
-    this.speed += clamp(this.targetSpeed - this.speed, -accel * dt, accel * dt);
-    if (this.speed < 0.02 && this.targetSpeed === 0) this.speed = 0;
+    // Speed changes come with the stride: the horse speeds up while its hinds
+    // push (in their stance) and slows while its fores brake (in theirs). The
+    // gate is that pair's load in the last frame over its mean across the
+    // stride, so the mean rate is unchanged.
+    // (an action can hold the horse to a slower speed, or halt it)
+    const want = Math.min(this.targetSpeed, this.act.o.speedCap);
+    const up = want > this.speed;
+    const accel = (up ? 3.0 : 4.2) * this.speedGate[up ? 'H' : 'F'];
+    this.speed += clamp(want - this.speed, -accel * dt, accel * dt);
+    if (this.speed < 0.02 && want === 0) this.speed = 0;
     const v = this.speed;
     const maxTurn = 1.3 / Math.max(1, v * 0.35);
     const targetYawRate = this.steer * maxTurn * clamp(v / 1.2, 0.35, 1);
@@ -296,7 +332,7 @@ export class Locomotion {
     // under load, which is also what gives them the reach for a long stance
     const drop = p.bodyDrop * clamp(v / 2, 0, 1);
     // duty factor falls across the gait's speed range
-    const sv = clamp((v - g.speed[0]) / (g.speed[1] - g.speed[0]), 0, 1);
+    const sv = (this.sv = clamp((v - g.speed[0]) / (g.speed[1] - g.speed[0]), 0, 1));
     for (const key of ['F', 'H']) {
       const leg = key === 'F' ? this.legs[0] : this.legs[2];
       const X = this.legReach(leg, drop);
@@ -308,7 +344,7 @@ export class Locomotion {
     const duty = this.duty;
 
     // standing / stopping logic
-    const stopping = this.targetSpeed < 0.05 && v < 0.6;
+    const stopping = want < 0.05 && v < 0.6;
     let anyFar = false;
     this.root.updateMatrixWorld(true);
     for (const leg of this.legs) {
@@ -396,6 +432,7 @@ export class Locomotion {
           leg.stance = true;
           leg.toe.copy(leg.landToe);
           leg.toe.y = 0;
+          leg.kick = 0;
           for (const fn of this.listeners) fn(leg, leg.toe, v);
         }
         leg.hold = false;
@@ -409,6 +446,7 @@ export class Locomotion {
             leg.liftRel.copy(leg.coffinTarget);
             this.root.worldToLocal(leg.liftRel);
             leg.liftPitch = leg.hoofPitch;
+            this.act.liftOff(leg, this.role(leg, g));
           }
         }
         leg.w = (psi - D) / (1 - D);
@@ -422,13 +460,22 @@ export class Locomotion {
     }
     const meanF = duty.F, meanH = duty.H; // two legs x mean(sin^2)=0.5 x duty
     const meanAll = meanF + meanH;
+    // (speed steps by load, for the next frame: full from a slow trot up,
+    // none at a standstill or a walk start, and faded in over a gait change,
+    // while the legs re-time and their loads say little about the stride)
+    const gv = mv * clamp((v - 1) / 2, 0, 1) * this.gaitBlend;
+    this.speedGate.F = 1 + (Math.min(loads.F / meanF, 8) - 1) * gv;
+    this.speedGate.H = 1 + (Math.min(loads.H / meanH, 8) - 1) * gv;
 
     // ---- idle: cock a hind leg after a few seconds at rest ----
     if (this.standing) {
       if (this.idleTime === 0) this.cockLeg = Math.random() < 0.5 ? 'LH' : 'RH';
       this.idleTime += dt;
     } else this.idleTime = 0;
-    const wantCock = this.idleTime > 3 ? 1 : 0;
+    // ---- actions: offsets for the trunk, neck, head, tail, ears and legs ----
+    this.act.update(dt, v);
+    const o = this.act.o;
+    const wantCock = this.idleTime > 3 && !o.noCock ? 1 : 0;
     this.cock += (wantCock - this.cock) * Math.min(1, dt * (wantCock ? 1.2 : 6));
     const cockSide = this.cockLeg === 'LH' ? -1 : 1;
 
@@ -442,15 +489,19 @@ export class Locomotion {
     // keep the load-driven pitch.
     const locked = p.surgeHarm < 1.5 ? mv : 0;
     const rock = Math.cos(TAU * (this.phase - (g.rockPeak ?? 0.6)));
-    const pitchT = (1 - locked) * p.pitch * (loads.H - meanH - (loads.F - meanF)) * mv + locked * p.pitch * rock;
+    const pitchAmp = p.pitch + (p.pitchFast - p.pitch) * sv;
+    const pitchT = (1 - locked) * pitchAmp * (loads.H - meanH - (loads.F - meanF)) * mv + locked * pitchAmp * rock;
     const rollT = p.roll * (loads.R - loads.L) * mv;
     const swayT = 0.012 * (loads.R - loads.L) * mv * (p.surgeHarm > 1 ? 1 : 0.4);
-    const leanT = -clamp((v * this.yawRate) / 9.81, -0.5, 0.5) * 0.55;
+    // lean into a turn at nearly the angle that balances the centripetal
+    // force, tan θ = v·ω/g (horses lean about 1° less than that: Brocklehurst,
+    // Weller & Pfau 2014)
+    const leanT = -Math.atan((v * this.yawRate) / 9.81) * 0.95;
     const y = S.y.step(yT, dt, 3.2, 0.42);
     const pitch = S.pitch.step(pitchT, dt, 2.6, 0.5);
     const roll = S.roll.step(rollT, dt, 2.2, 0.5);
     const sway = S.sway.step(swayT, dt, 1.8, 0.6);
-    const lean = S.lean.step(leanT, dt, 1.2, 0.8);
+    const lean = (this.lean = S.lean.step(leanT, dt, 1.2, 0.8));
     this.dbg = { pitch, y };
     this.bodyAy = (S.y.v - this.prevBodyVy) / Math.max(dt, 1e-3);
     this.prevBodyVy = S.y.v;
@@ -468,40 +519,116 @@ export class Locomotion {
     // rock about a point behind the trunk's centre (p.rockPivot metres back),
     // so the croup moves much less than the withers
     const pivotLift = p.rockPivot * Math.sin(pitch) * mv;
-    body.position.set(body.userData.restLocal.x, body.userData.restLocal.y + y + breathe + pivotLift, body.userData.restLocal.z + sway);
-    _e.set(roll + lean, 0, pitch, 'XYZ');
+    // the whole horse leans over its hooves, so the trunk rolls about the
+    // ground under it: it moves toward the inside of the turn and sinks a
+    // little, and the legs tilt with it instead of splaying sideways
+    const H = body.userData.restLocal.y + y;
+    body.position.set(
+      body.userData.restLocal.x,
+      body.userData.restLocal.y + y + breathe + pivotLift - H * (1 - Math.cos(lean)) + o.drop,
+      body.userData.restLocal.z + sway + H * Math.sin(lean),
+    );
+    // an action's pitch turns the trunk about its own pivot (shoulders or
+    // hips), so that point stays where the gait put it
+    const pitchTot = pitch + o.pitch;
+    if (o.pitch) {
+      _e.set(roll + lean, 0, pitch, 'XYZ');
+      _v.set(o.px, o.py, 0).applyEuler(_e);
+      body.position.add(_v);
+      _e.set(roll + lean, 0, pitchTot, 'XYZ');
+      body.position.sub(_v.set(o.px, o.py, 0).applyEuler(_e));
+    }
+    _e.set(roll + lean, 0, pitchTot, 'XYZ');
     body.quaternion.setFromEuler(_e);
 
-    // spine: lumbosacral flexion (flexed as the hinds come under) and lateral
-    // bending into turns
-    const lumbT = p.lumbar * Math.cos(TAU * (this.phase - 0.02)) * mv;
-    const lumb = S.lumbar.step(lumbT, dt, 3.0, 0.6);
-    const bend = S.bend.step(clamp(this.yawRate * 0.12, -0.12, 0.12) + 0.6 * (rollT - roll) * (p.surgeHarm > 1 ? 1 : 0), dt, 1.6, 0.7);
-    _e.set(0, bend * 0.5, lumb * 0.4, 'XYZ');
+    // ---- spine: the back moves with every step ----
+    // Each girdle follows its own pair of legs (Faber et al. 2000, 2001: the
+    // thoracolumbar spine bends sideways and rotates about its long axis once
+    // a stride, flexes and extends twice a stride at walk and trot). wave() is
+    // +1 at a leg's mid-stance and -1 half a stride later, so hindW is +1 at
+    // the left hind's mid-stance and -1 at the right hind's (likewise foreW).
+    // At walk and trot they are sinusoids; at canter and gallop the pair lands
+    // close together and the lead flips them with the footfalls.
+    const wave = (l) => Math.cos(TAU * (l.psi - duty[l.key] / 2));
+    const [lf, rf, lh, rh] = this.legs; // LEGS order: LF, RF, LH, RH
+    const hindW = 0.5 * (wave(lh) - wave(rh)) * mv;
+    const foreW = 0.5 * (wave(lf) - wave(rf)) * mv;
+    // yaw: each girdle turns to carry its swinging leg's side forward, so at
+    // the trot the back bends concave toward the swinging diagonal's hind
+    // (+Y turns the front of a bone to the left); roll: the side over the
+    // swinging leg hangs free and drops (+X puts the right side down). Faber
+    // et al. walk: axial rotation 4 deg at T6 rising to 13 deg at the pelvis.
+    // Critically damped followers smooth gait changes at little lag.
+    const yawH = S.yawH.step(p.spineYawH * hindW, dt, 7, 1);
+    const yawF = S.yawF.step(p.spineYawF * foreW, dt, 7, 1);
+    const rollH = S.rollH.step(p.spineRollH * hindW, dt, 7, 1);
+    const rollF = S.rollF.step(p.spineRollF * foreW, dt, 7, 1);
+    // flexion-extension: at walk and trot twice a stride, extended at each
+    // hind's mid-stance and flexed between (Audigie et al. 1999: the back
+    // extends through the first half of each diagonal stance and flexes
+    // through the second); at canter and gallop once a stride, flexed as the
+    // hinds come under. canterMix cross-fades the two over a trot-canter change.
+    const canterMix = clamp(2 - p.surgeHarm, 0, 1);
+    const flexSym = -Math.cos(2 * TAU * (lh.psi - duty.H / 2));
+    const flexAsym = Math.cos(TAU * (this.phase - 0.02));
+    const lumbT = p.lumbar * (canterMix * flexAsym + (1 - canterMix) * flexSym) * mv;
+    const lumb = S.lumbar.step(lumbT, dt, 3.0 + 4 * (1 - canterMix), 0.6 + 0.3 * (1 - canterMix));
+    // turns bend the back concave toward the inside: the thorax turns in and
+    // the loins and croup turn the other way, so both ends come round
+    const bend = S.bend.step(clamp(this.yawRate * 0.12, -0.12, 0.12), dt, 1.6, 0.7);
+    _e.set(rollH * 0.4, yawH * 0.4 - bend * 0.5, lumb * 0.4, 'XYZ');
     B.lumbar.quaternion.setFromEuler(_e);
-    _e.set(cockSide * 0.06 * this.cock, bend * 0.3, lumb * 0.6, 'XYZ');
+    _e.set(rollH * 0.6 + cockSide * 0.06 * this.cock, yawH * 0.6 - bend * 0.3, lumb * 0.6, 'XYZ');
     B.pelvis.quaternion.setFromEuler(_e);
-    _e.set(0, bend * 0.4, -lumb * 0.25, 'XYZ');
+    _e.set(rollF, yawF + bend * 0.4, -lumb * 0.25, 'XYZ');
     B.thorax.quaternion.setFromEuler(_e);
+
+    // ---- muscles: each group swells while it works (coat.js) ----
+    // back.bend is + when the back is concave to the right (croup and
+    // withers both swung right), 1 at the gait's full stride-locked bend
+    this.back.bend = (yawH - yawF - bend) / (p.spineYawH + p.spineYawF + 1e-3);
+    this.back.ext = clamp(-lumb / (p.lumbar + 1e-3), 0, 1);
+    muscleTargets(this.legs, duty, p.muscleGain * mv, this.back, this.muscleTarget);
+    // an action's effort (a kick, a rear) works whole groups on both sides,
+    // also at a stand where the gait's own drive is 0
+    const ef = this.effort;
+    ef[0] = o.mBack;
+    ef[1] = ef[2] = o.mHind;
+    ef[3] = 0.7 * o.mHind;
+    ef[4] = ef[5] = o.mFore;
+    ef[6] = o.mNeck;
+    ef[7] = 0.7 * o.mFore;
+    for (let i = 0; i < 16; i++) this.muscleTarget[i] = Math.max(this.muscleTarget[i], ef[i & 7]);
+    const ease = Math.min(1, dt * 25);
+    for (let i = 0; i < 16; i++) this.muscle[i] += (this.muscleTarget[i] - this.muscle[i]) * ease;
 
     // ---- neck & head: spring cascade (a wave runs down the neck) ----
     this.updateHeadLook(dt, v);
     // the neck swings down as the forehand rises (head lowest, relative to the
     // withers, late in the leading fore's stance), up as it falls
-    const nod = (1 - locked) * -p.nod * (loads.F - meanF) * mv - locked * p.nod * Math.cos(TAU * (this.phase - (g.nodPeak ?? 0.56)));
+    const nodAmp = p.nod + (p.nodFast - p.nod) * sv;
+    const nod = (1 - locked) * -nodAmp * (loads.F - meanF) * mv - locked * nodAmp * Math.cos(TAU * (this.phase - (g.nodPeak ?? 0.56)));
     const carriage = p.neckCarriage * clamp(v / 6, 0, 1) - 0.04 * mv;
     const inertia = -0.004 * this.bodyAy; // neck lags the trunk's vertical acceleration
-    let target = carriage + nod + this.headLook.pitch + inertia;
-    let yawTarget = this.headLook.yaw + clamp(this.yawRate * 0.35, -0.35, 0.35) * clamp(v / 3, 0, 1);
-    const nw = [0.34, 0.24, 0.17, 0.13, 0.12];
+    let target = carriage + nod + this.headLook.pitch * (1 - o.faceW) + inertia + o.neck;
+    let yawTarget = this.headLook.yaw * (1 - o.faceW) + clamp(this.yawRate * 0.35, -0.35, 0.35) * clamp(v / 3, 0, 1) + o.neckYaw;
+    // a lowered neck (grazing) bends mostly at its base
+    const nw = NECK_W.map((w, i) => w + (NECK_REACH[i] - w) * o.neckReach);
     const ny = [0.1, 0.2, 0.25, 0.25, 0.2];
     const hz = [3.4, 3.0, 2.7, 2.5, 2.3];
+    // the neck base turns back against the thorax's stride yaw (a little more
+    // than all of it, which also offsets the sideways shift from the thorax's
+    // roll), so the head keeps its line while the withers swing under it:
+    // head sway p2p at canter 28 mm instead of 84 without this
+    const steady = [-0.6, -0.35, -0.15, 0, 0];
     let neckSum = 0;
     for (let i = 0; i < 5; i++) {
       target = S.neck[i].step(target, dt, hz[i], 0.42);
       yawTarget = S.neckYaw[i].step(yawTarget, dt, hz[i] * 0.7, 0.6);
-      neckSum += target * nw[i];
-      _e.set(0, yawTarget * ny[i], target * nw[i], 'YZX');
+      // (the neck base cancels part of an action's trunk pitch at once)
+      const hold = i === 0 ? -o.pitch * o.neckHold : 0;
+      neckSum += target * nw[i] + hold;
+      _e.set(0, yawTarget * ny[i] + steady[i] * yawF, target * nw[i] + hold, 'YZX');
       B['neck' + i].quaternion.setFromEuler(_e);
     }
     // the head is stabilised: it counter-rotates most of the neck and trunk pitch
@@ -510,13 +637,15 @@ export class Locomotion {
     // nod is partly let through), and opens at speed: a galloping horse
     // stretches its neck long and low with the nose pushed out in front.
     const open = 0.3 * clamp((v - 6) / 8, 0, 1) + p.headOpen * mv;
-    const headT = -(neckSum + pitch) * comp - carriage * (1 - comp) + nod * 0.25 + open;
+    let headT = -(neckSum + pitchTot) * comp - carriage * (1 - comp) + nod * 0.25 + open;
+    // an action can hold the face at an angle of its own (grazing, alert)
+    headT += (o.face - neckSum - pitchTot - headT) * o.faceW + o.head;
     const head = S.head.step(headT, dt, 3.2, 0.55);
-    _e.set(0, yawTarget * 0.1, head, 'YZX');
+    _e.set(o.headRoll, yawTarget * 0.1, head, 'YZX');
     B.head.quaternion.setFromEuler(_e);
 
-    this.updateEars(dt, v);
-    this.updateTail(dt, v, p, pitch);
+    this.updateEars(dt, v, o);
+    this.updateTail(dt, v, p, pitchTot, o.tail);
 
     this.root.updateMatrixWorld(true);
 
@@ -571,7 +700,11 @@ export class Locomotion {
           }
           _v.x += (x - _v.x) * clamp(lag / 0.1, 0, 1);
         }
-        _v.y += p.swingH[leg.key] * sbump(w, leg.fore ? 0.36 : 0.46 + 0.2 * lag) * clamp(v / 1.2 + 0.4, 0.4, 1);
+        // leaning into a turn, the outside hooves sit further below the trunk
+        // (by the track half-width × sin θ): they swing that much higher, so
+        // the folded leg clears the ground as it does on a straight line
+        const outside = Math.max(0, -leg.restToe.z * Math.sin(this.lean));
+        _v.y += (p.swingH[leg.key] * clamp(v / 1.2 + 0.4, 0.4, 1) + outside) * sbump(w, leg.fore ? 0.36 : 0.46 + 0.2 * lag);
         leg.coffinTarget.copy(_v).applyMatrix4(this.root.matrixWorld);
         // hoof pitch: from its lift-off angle to flat at touchdown, with the
         // relative swing flexion blended in through mid-swing
@@ -588,6 +721,14 @@ export class Locomotion {
     leg.parent.updateWorldMatrix(true, false);
     _m.copy(leg.parent.matrixWorld).invert();
     const T = _v.copy(leg.coffinTarget).applyMatrix4(_m);
+    // an action (kick, buck, rear...) carries the hoof to a target of its own
+    // in the parent bone's frame, with joint angles of its own
+    const air = leg.air;
+    const aj = leg.airJ;
+    if (air > 0) {
+      T.lerp(leg.airT, air);
+      blendRel += (1 - blendRel) * air;
+    }
     const e = leg.parent.matrixWorld.elements;
     const ax = new THREE.Vector3(e[0], e[1], e[2]).normalize();
     const parentPitch = Math.asin(clamp(ax.y, -1, 1));
@@ -599,16 +740,21 @@ export class Locomotion {
 
     // distal joint curves (C2-smooth through touchdown and lift-off)
     const cocked = leg.name === this.cockLeg ? this.cock : 0;
-    const fetlock = st
+    let fetlock = st
       ? hold
         ? -0.55 * cocked
-        : p.fetlockExt * Math.sin(Math.PI * s) ** 2
+        : (p.fetlockExt + (p.fetlockExtFast - p.fetlockExt) * this.sv) * Math.sin(Math.PI * s) ** 2
       : -p.fetlockFlex * sbump(w, 0.36);
     const roll = clamp(-Math.atan2(T.z - leg.restCoffinLocal.z, Math.max(0.3, P[0][1] - T.y)), -0.25, 0.25);
-    const relCoffin = -p.coffinFlex * sbump(w, 0.32);
+    let relCoffin = st ? 0 : -p.coffinFlex * sbump(w, 0.32);
+    if (air > 0) {
+      fetlock += (aj.fetlock - fetlock) * air;
+      relCoffin += (aj.coffin - relCoffin) * air;
+    }
 
     if (leg.fore) {
-      const carpus = st ? 0 : -p.carpusFlex * sbump(w, 0.42);
+      let carpus = st ? 0 : -p.carpusFlex * sbump(w, 0.42);
+      if (air > 0) carpus += (aj.bend - carpus) * air;
       const dxN = T.x - leg.restCoffinLocal.x;
       const scap = leg.scap.step(clamp((p.scap * dxN) / 0.65, -0.4, 0.45), 1 / 60, 6, 0.9);
       const A0 = scap;
@@ -629,6 +775,7 @@ export class Locomotion {
       setZ(leg.bones[5], softClamp(abs * (1 - blendRel) + relCoffin * blendRel, -1.7, 0.6));
     } else {
       let hock = st ? (hold ? 0 : 0.14 * p.hockFlex * Math.sin(Math.PI * s) ** 2) : p.hockFlex * sbump(w, 0.46 + 0.25 * p.hindLag * this.mv);
+      if (air > 0) hock += (aj.bend - hock) * air;
       const [v0, v1, v2, v3] = V;
       // stifle -> coffin for a hock angle (the fetlock as it is)
       const comp = (h) => {
@@ -636,7 +783,7 @@ export class Locomotion {
         const c2 = Math.cos(h + fetlock), s2 = Math.sin(h + fetlock);
         return [v1[0] + v2[0] * c1 - v2[1] * s1 + v3[0] * c2 - v3[1] * s2, v1[1] + v2[0] * s1 + v2[1] * c1 + v3[0] * s2 + v3[1] * c2];
       };
-      if (st && !hold) {
+      if (st && !hold && !(air > 0)) {
         // Reciprocal apparatus: the stifle and hock open together. When the
         // planted hoof is beyond what the leg spans with its standing hock
         // angle (start and end of a long stance), open the hock just enough,
@@ -669,7 +816,7 @@ export class Locomotion {
 
   // Tail: a cascade of springs (pitch and yaw) so it trails and whips; it is
   // carried higher with speed, bounces with the trunk and swishes at rest.
-  updateTail(dt, v, p, bodyPitch) {
+  updateTail(dt, v, p, bodyPitch, raise = 0) {
     const S = this.s;
     const sw = this.swish;
     sw.next -= dt;
@@ -684,7 +831,7 @@ export class Locomotion {
       swishT = sw.dir * 0.55 * Math.sin(Math.PI * (1 - sw.t / 1.1)) * Math.sin(TAU * (1 - sw.t / 1.1) * 0.9);
     }
     const lift = -p.tailLift * clamp(v / 8, 0, 1);
-    let tgt = lift - bodyPitch * 0.8;
+    let tgt = lift - bodyPitch * 0.8 + raise;
     const walkSway = p.surgeHarm > 1.5 ? 0.1 * clamp(v / 1.2, 0, 1) * (1 - clamp((v - 2) / 3, 0, 1)) : 0;
     let ytgt = swishT - this.yawRate * 0.25 * clamp(v / 4, 0, 1) + walkSway * Math.sin(TAU * this.phase);
     const force = 0.06 * this.bodyAy; // trunk bounce kicks the tail
@@ -712,7 +859,7 @@ export class Locomotion {
     h.pitch += (h.tPitch - h.pitch) * k;
   }
 
-  updateEars(dt, v) {
+  updateEars(dt, v, o) {
     const e = this.ears;
     e.timer -= dt;
     if (e.timer <= 0) {
@@ -722,8 +869,11 @@ export class Locomotion {
     }
     const pinned = clamp((v - 8) / 6, 0, 1) * 0.5;
     const k = Math.min(1, dt * 7);
-    e.l += (e.tl + pinned - e.l) * k;
-    e.r += (e.tr + pinned - e.r) * k;
+    // actions prick the ears forward (alert) or lay them back (buck, kick)
+    const tl = e.tl + pinned + (-0.3 - e.tl - pinned) * o.earsFwd + o.ears;
+    const tr = e.tr + pinned + (-0.3 - e.tr - pinned) * o.earsFwd + o.ears;
+    e.l += (tl - e.l) * k;
+    e.r += (tr - e.r) * k;
     // positive = ear turns its opening outward/back and tips back
     _e.set(0, -e.r * 1.0, e.r * 0.45, 'YXZ');
     this.bones.ear_R.quaternion.setFromEuler(_e);

@@ -11,9 +11,13 @@
 //     as a screen-space bump, more prominent with exertion
 //   * dust/dirt build-up and splatter, sweat (dark, glossy, clumped) and lather
 //   * anisotropic highlights across the hair, sheen, baked SDF AO & curvature
+//   * hair lobes on the flow tangent lifted off the skin (the coat looks
+//     different with and against the lay), light lost between strands
+//   * muzzle skin: wrapped diffuse with a warm scatter, sparse short hairs,
+//     moist nostril rims and lip line
 
 import * as THREE from 'three';
-import { headPt } from './rig.js';
+import { HEAD, headPt } from './rig.js';
 import { NOSTRIL } from './anatomy.js';
 
 export const COATS = {
@@ -40,7 +44,10 @@ const VERT_PARS = /* glsl */ `
 uniform vec3 uJiggle;
 uniform float uFlare;
 uniform vec3 uNosO, uNosN, uNosL, uNosW;
+uniform vec4 uMuscle[4];
+uniform float uBulge;
 attribute vec4 mats;
+attribute vec4 muscle;
 attribute vec2 aoCurv;
 attribute vec3 restPos;
 attribute vec4 vein;
@@ -48,11 +55,32 @@ varying vec4 vMats;
 varying vec2 vAoCurv;
 varying vec3 vRest;
 varying vec3 vRestN;
-varying vec3 vRestT;
+varying vec4 vRestT; // rest flow; w: its coherence (bake.js)
 varying vec4 vVein;
 `;
 
+// Muscle bulge (rest space, before skinning): the vertex's muscle group
+// (muscles.js) swells along the normal by its activation on this side (left
+// 0-7, right 8-15, blended across the midline), and the baked gradient of the
+// group's mask tilts the normal so the swelling shades. Runs before the
+// normal is skinned; the position follows in VERT_MAIN.
+const NORMAL_BULGE = /* glsl */ `
+float muscleLift = 0.0;
+{
+  float m = fract(muscle.x) * 1.001;
+  if (m > 0.001) {
+    int g = int(muscle.x);
+    int r = g + 8;
+    float a = mix(uMuscle[g >> 2][g & 3], uMuscle[r >> 2][r & 3], smoothstep(-0.03, 0.03, position.z));
+    float h = a * uBulge;
+    objectNormal = normalize(objectNormal - h * muscle.yzw);
+    muscleLift = h * m;
+  }
+}
+`;
+
 const VERT_MAIN = /* glsl */ `
+transformed += normal * muscleLift;
 // nostril flare: the rim of each nostril moves out radially round the
 // opening (rest space, before skinning; mirrored for the left side)
 if (uFlare > 0.001) {
@@ -72,9 +100,9 @@ vRest = restPos;
 vRestN = normal;
 vVein = vein;
 #ifdef USE_TANGENT
-vRestT = tangent.xyz;
+vRestT = tangent;
 #else
-vRestT = vec3(-1.0, 0.0, 0.0);
+vRestT = vec4(-1.0, 0.0, 0.0, 1.0);
 #endif
 `;
 
@@ -83,12 +111,22 @@ uniform vec3 uBody, uDark, uPoints, uSkin, uHoof, uHoofPale, uWhite, uDirtColor;
 uniform float uDapple, uBlaze, uDetail, uDirt, uSweat, uVeins;
 uniform vec4 uStar, uSocks;
 uniform vec3 uBlazeA, uBlazeB;
+uniform vec3 uNosO, uNosN, uNosL, uNosW;
+uniform vec3 uHeadJ, uHeadU, uHeadV;
 varying vec4 vMats;
 varying vec2 vAoCurv;
 varying vec3 vRest;
 varying vec3 vRestN;
-varying vec3 vRestT;
+varying vec4 vRestT;
 varying vec4 vVein;
+
+// per-fragment values handed from main() to the light loop (RE_Direct_Coat)
+float gHair = 0.0;     // weight of the hair lobes (hairy, not wet or dirty)
+float gStrand = 1.0;   // per-strand lobe breakup (close range)
+float gGapOcc = 1.0;   // light lost in the gaps between strands (close range)
+float gSkin = 0.0;     // bare skin: wrapped diffuse
+float gWrap = 0.0;     // how far the light wraps (by curvature)
+vec3 gHairT = vec3(0.0); // view-space hair flow, root to tip, in the surface
 
 float hash13(vec3 p) {
   p = fract(p * 0.1031);
@@ -144,9 +182,11 @@ float legSock(vec3 p, vec2 col, float h) {
 // ---- hair strands ---------------------------------------------------------
 // Scatter one tapered strand per cell (5x5 neighbourhood). The strand whose
 // tip is nearest wins (tips lie over the roots of the next row of hair, like
-// shingles). Returns (coverage, signed across coordinate, random, along 0..1).
+// shingles). Each strand has its own length (0.75-1.25x, so it never reaches
+// past the neighbourhood when L <= 3.2), width (0.75-1.25x) and a turn of up
+// to about 10 degrees off the flow, so the field does not read as wood grain.
+// Returns (coverage, signed across coordinate, random, along 0..1).
 vec4 strandField(vec2 p, vec2 dir, float L, float W) {
-  vec2 nrm = vec2(-dir.y, dir.x);
   vec2 c0 = floor(p);
   vec4 res = vec4(0.0, 0.0, 0.5, 0.0);
   float best = -1.0;
@@ -154,10 +194,12 @@ vec4 strandField(vec2 p, vec2 dir, float L, float W) {
     for (int i = -2; i <= 2; i++) {
       vec2 c = c0 + vec2(float(i), float(j));
       vec2 d = p - c - hash22(c);
-      float a = dot(d, dir) / L + 0.5;
+      vec2 v = hash22(c + 41.7);
+      vec2 sd = normalize(dir + vec2(-dir.y, dir.x) * (v.x - 0.5) * 0.35);
+      float a = dot(d, sd) / (L * (0.75 + 0.5 * v.y)) + 0.5;
       if (a < 0.0 || a > 1.0) continue;
-      float w = W * (1.0 - 0.7 * a * a);
-      float b = dot(d, nrm);
+      float w = W * (0.75 + 0.5 * fract(v.x * 7.31 + v.y)) * (1.0 - 0.7 * a * a);
+      float b = dot(d, vec2(-sd.y, sd.x));
       float cov = 1.0 - smoothstep(0.5 * w, w, abs(b));
       float k = cov * (0.3 + a);
       if (k > best) { best = k; res = vec4(cov, b / w, hash12(c + 17.31), a); }
@@ -210,7 +252,10 @@ const COLOR_MAIN = /* glsl */ `
 float mCoat = vMats.x, mHoof = vMats.y, mSkin = vMats.z, mPts = vMats.w;
 vec3 rp = vRest;
 vec3 rN = normalize(vRestN);
-vec3 rT = normalize(vRestT - rN * dot(vRestT, rN) + 1e-6);
+vec3 rT = normalize(vRestT.xyz - rN * dot(vRestT.xyz, rN) + 1e-6);
+// the hair lobes and the anisotropic highlight need hair lying one way: they
+// fade at whorls and where two directions meet, which would light up as spots
+float flowCoh = smoothstep(0.7, 0.92, vRestT.w);
 float hairy = clamp(mCoat + mPts, 0.0, 1.0) * (1.0 - clamp(mHoof * 1.5, 0.0, 1.0));
 
 // ---- base coat colour ----
@@ -242,7 +287,8 @@ vec3 Pmm = rp * 1000.0;
 float pxMM = length(fwidth(Pmm));               // millimetres per pixel
 float fineFade = (1.0 - smoothstep(0.12, 0.38, pxMM / 1.5)) * hairy * uDetail;
 float clumpFade = (1.0 - smoothstep(0.5, 1.6, pxMM / 6.0)) * hairy * uDetail;
-float hairAlb = 1.0, hairOcc = 1.0, hairTilt = 0.0, hairGloss = 0.0;
+float microFade = (1.0 - smoothstep(0.15, 0.5, pxMM / 0.6)) * hairy * uDetail;
+float hairAlb = 1.0, hairOcc = 1.0, hairTilt = 0.0, hairGloss = 0.0, hairVar = 0.0, gapOcc = 1.0;
 if (clumpFade > 0.001) {
   vec4 c = strandsTri(Pmm / 6.0, rN, rT, 3.0, 0.38);
   float wet = 1.0 + 1.5 * uSweat;
@@ -252,14 +298,52 @@ if (clumpFade > 0.001) {
 }
 if (fineFade > 0.001) {
   vec4 f = strandsTri(Pmm / 1.5, rN, rT, 3.2, 0.1);
-  // gaps between strands expose deeper, shadowed hair; each strand varies a
-  // little in colour; tips are slightly paler
-  hairAlb *= mix(1.0, (0.94 + 0.12 * f.z) * (1.0 + 0.05 * f.w * f.x), fineFade);
-  hairOcc *= mix(1.0, mix(0.86, 1.03, f.x), fineFade);
-  hairTilt += f.y * f.x * 0.45 * fineFade;
+  // gaps between strands expose deeper, shadowed hair: mostly a loss of light
+  // (gapOcc, applied to the light below), only a little in the colour. Each
+  // strand varies a little in colour, gloss and highlight; tips slightly paler.
+  hairAlb *= mix(1.0, (0.96 + 0.08 * f.z) * (1.0 + 0.04 * f.w * f.x), fineFade);
+  gapOcc *= mix(1.0, mix(0.82, 1.03, f.x), fineFade);
+  hairTilt += f.y * f.x * 0.5 * fineFade;
   hairGloss = f.x * fineFade;
+  hairVar = (f.z - 0.5) * f.x * fineFade;
+  gStrand = mix(1.0, (0.55 + 0.9 * f.z) * (0.5 + 0.8 * f.x), fineFade);
 }
-col *= hairAlb * hairOcc;
+if (microFade > 0.001) {
+  // finest octave, only below about 0.3 mm a pixel
+  vec4 m = strandsTri(Pmm / 0.6, rN, rT, 3.0, 0.12);
+  gapOcc *= mix(1.0, mix(0.9, 1.02, m.x), microFade);
+  hairTilt += m.y * m.x * 0.3 * microFade;
+}
+col *= hairAlb * hairOcc * mix(1.0, gapOcc, 0.35);
+hairOcc *= gapOcc;
+gGapOcc = gapOcc;
+
+// ---- muzzle: sparse short hairs over the skin, moist nostril rims and lips ----
+vec3 hq = rp - uHeadJ;
+float ha = dot(hq, uHeadU), hb = dot(hq, uHeadV);
+float muzzle = clamp(mSkin, 0.0, 1.0) * smoothstep(0.38, 0.43, ha) * (1.0 - clamp(mHoof, 0.0, 1.0));
+float moist = 0.0;
+if (muzzle > 0.001) {
+  float mFade = (1.0 - smoothstep(0.2, 0.6, pxMM / 2.5)) * uDetail;
+  vec3 hairCol = mix(mix(coat, uPoints, clamp(mPts * 1.15 + 0.5, 0.0, 1.0)), uWhite * 0.9, white);
+  float cov = 0.1;  // average cover once the hairs are below a pixel
+  if (mFade > 0.001) {
+    vec4 m = strandsTri(Pmm / 2.5, rN, rT, 1.5, 0.09);
+    cov = mix(cov, m.x * step(m.z, 0.55) * (0.6 + 0.4 * m.w), mFade);
+  }
+  col = mix(col, hairCol, muzzle * smoothstep(0.55, 0.8, vAoCurv.x) * cov);
+  // nostril (mirrored for the left side): the rim and the opening are moist
+  vec3 ms = vec3(1.0, 1.0, rp.z < 0.0 ? -1.0 : 1.0);
+  vec3 nq = rp - uNosO * ms;
+  vec2 ne = vec2(dot(nq, uNosL * ms) / ${NOSTRIL.size[0].toFixed(4)}, dot(nq, uNosW * ms) / ${NOSTRIL.size[1].toFixed(4)});
+  float nd = dot(nq, uNosN * ms);
+  float wetNos = (1.0 - smoothstep(1.0, 1.45, length(ne))) * exp(-nd * nd / 0.0002);
+  // the lip line (head frame, as in FacialHairs.js)
+  float lip = abs(hb - 0.106 + 0.1 * (ha - 0.51));
+  float wetLip = (1.0 - smoothstep(0.003, 0.009, lip)) * smoothstep(0.43, 0.46, ha);
+  moist = muzzle * max(wetNos, wetLip);
+  col *= 1.0 - 0.15 * moist;
+}
 
 // ---- hoof horn: growth rings & pigment stripes ----
 float stripes = fbm(vec3(atan(rp.z, rp.x) * 6.0, rp.y * 60.0, 0.0));
@@ -296,6 +380,9 @@ float curv = clamp(vAoCurv.y, -1.0, 1.0);
 col *= mix(1.0, 0.55 + 0.45 * ao, 0.8);
 col *= 1.0 + 0.3 * curv * mCoat;
 diffuseColor.rgb = col;
+gHair = hairy * flowCoh * (1.0 - clamp(dirt + lather, 0.0, 1.0)) * (1.0 - 0.5 * sweat);
+gSkin = clamp(mSkin, 0.0, 1.0) * (1.0 - clamp(mHoof, 0.0, 1.0));
+gWrap = mix(0.15, 0.45, clamp(curv, 0.0, 1.0));
 `;
 
 const ROUGH_MAIN = /* glsl */ `
@@ -303,6 +390,8 @@ roughnessFactor = mix(roughnessFactor, 0.32, clamp(vMats.y, 0.0, 1.0));
 roughnessFactor = mix(roughnessFactor, 0.42, clamp(vMats.z, 0.0, 1.0));
 roughnessFactor = mix(roughnessFactor, roughnessFactor + 0.12, clamp(vMats.w, 0.0, 1.0));
 roughnessFactor -= 0.08 * hairGloss;                // individual hairs are glossy
+roughnessFactor += 0.12 * hairVar;                   // ... some more than others
+roughnessFactor = mix(roughnessFactor, 0.2, moist);  // moist nostrils and lips
 roughnessFactor = mix(roughnessFactor, 0.2, sweat);  // wet coat
 roughnessFactor = mix(roughnessFactor, 0.9, clamp(dirt + lather, 0.0, 1.0));
 roughnessFactor = clamp(roughnessFactor, 0.08, 1.0);
@@ -315,7 +404,10 @@ const NORMAL_MAIN = /* glsl */ `
   vec3 vB = normalize(cross(normal, vT));
   // each strand is a cylinder: its normal swings across the hair direction
   normal = normalize(normal + vB * hairTilt * (1.0 - clamp(dirt, 0.0, 1.0)));
+  gHairT = normalize(vT - normal * dot(vT, normal) + 1e-6);
 }
+#else
+gHair = 0.0;
 #endif
 {
   // superficial veins: baked nearest-vein point + a fine noise network
@@ -347,11 +439,55 @@ const LIGHTS_MAIN = /* glsl */ `
 #ifdef USE_SHEEN
 material.sheenColor *= clamp(vMats.x + vMats.w * 0.6, 0.0, 1.0) * (0.6 + 0.4 * vAoCurv.x) * (1.0 - 0.7 * sweat) * (1.0 - clamp(dirt, 0.0, 1.0));
 #endif
-material.specularF90 = mix(material.specularF90, 1.0, sweat);
+material.specularF90 = mix(material.specularF90, 1.0, max(sweat, 0.6 * moist));
 #ifdef USE_ANISOTROPY
-material.anisotropy *= (1.0 - 0.5 * sweat) * (1.0 - clamp(dirt, 0.0, 1.0));
+material.anisotropy *= flowCoh * (1.0 - 0.5 * sweat) * (1.0 - clamp(dirt, 0.0, 1.0));
 material.alphaT = mix(pow2(material.roughness), 1.0, pow2(material.anisotropy));
 #endif
+`;
+
+// Direct light: three's physical model, plus
+//  * hair lobes (Kajiya-Kay with Marschner's shifts, as in Hair.js) on the flow
+//    tangent lifted about 15 degrees off the skin, so the coat looks different
+//    with and against the lay: R shifted toward the root (white, sharp), TRT the
+//    other way (broader, tinted by the coat). The GGX lobe is lowered on hair
+//    to keep about the same energy.
+//  * light lost in the gaps between strands, more when the light grazes
+//  * wrapped diffuse on bare skin, wider in red: light scattered under thin
+//    skin round the terminator (Penner-style, by curvature)
+const COAT_LIGHT = /* glsl */ `
+void RE_Direct_Coat(const in IncidentLight directLight, const in vec3 geometryPosition, const in vec3 geometryNormal,
+                    const in vec3 geometryViewDir, const in vec3 geometryClearcoatNormal,
+                    const in PhysicalMaterial material, inout ReflectedLight reflectedLight) {
+  vec3 N = geometryNormal, L = directLight.direction, V = geometryViewDir;
+  float NL = dot(N, L);
+  IncidentLight dl = directLight;
+  dl.color *= mix(1.0, gGapOcc, 1.0 - 0.6 * saturate(NL));
+  PhysicalMaterial m = material;
+  m.specularColorBlended *= 1.0 - 0.45 * gHair;
+  RE_Direct_Physical(dl, geometryPosition, N, V, geometryClearcoatNormal, m, reflectedLight);
+  if (gSkin > 0.001) {
+    vec3 w = gWrap * vec3(1.0, 0.45, 0.3);
+    vec3 wrapped = saturate((NL + w) / (1.0 + w));
+    float edge = 1.0 - smoothstep(0.0, 0.5, NL);  // only round the terminator
+    reflectedLight.directDiffuse += gSkin * edge * max(wrapped - saturate(NL), 0.0) * dl.color * BRDF_Lambert(material.diffuseContribution);
+  }
+  if (gHair > 0.001) {
+    vec3 Th = normalize(gHairT + N * 0.27);
+    vec3 Nh = normalize(N - Th * dot(N, Th));
+    vec3 H = normalize(L + V);
+    float h1 = dot(normalize(Th - Nh * 0.1), H);
+    float h2 = dot(normalize(Th + Nh * 0.15), H);
+    // broad lobes: the hairs of a short coat lie within about 15 degrees of the flow
+    float r = pow(max(0.0, 1.0 - h1 * h1), 16.0);
+    float trt = pow(max(0.0, 1.0 - h2 * h2), 6.0);
+    float lit = smoothstep(-0.05, 0.3, NL) * (0.5 + 0.5 * saturate(NL));
+    vec3 spec = 0.03 * r + 0.035 * trt * min(material.diffuseColor * 2.5, vec3(1.0));
+    reflectedLight.directSpecular += gHair * gStrand * lit * spec * dl.color;
+  }
+}
+#undef RE_Direct
+#define RE_Direct RE_Direct_Coat
 `;
 
 const AO_MAIN = /* glsl */ `
@@ -405,10 +541,15 @@ export function createCoatMaterial(coatName = 'chestnut') {
     uVeins: { value: 0.5 },
     uJiggle: { value: new THREE.Vector3() },
     uFlare: { value: 0 },
+    uMuscle: { value: new Float32Array(16) }, // activation per muscle group and side (muscles.js)
+    uBulge: { value: 0.015 }, // metres of swelling at full activation
     uNosO: { value: new THREE.Vector3(...NOSTRIL.O) },
     uNosN: { value: new THREE.Vector3(...NOSTRIL.n) },
     uNosL: { value: new THREE.Vector3(...NOSTRIL.L) },
     uNosW: { value: new THREE.Vector3(...NOSTRIL.W) },
+    uHeadJ: { value: new THREE.Vector3(...HEAD.joint) },
+    uHeadU: { value: new THREE.Vector3(...HEAD.u) },
+    uHeadV: { value: new THREE.Vector3(...HEAD.v) },
   };
   mat.userData.uniforms = u;
   setCoat(mat, coatName);
@@ -417,6 +558,7 @@ export function createCoatMaterial(coatName = 'chestnut') {
     Object.assign(shader.uniforms, u);
     shader.vertexShader = shader.vertexShader
       .replace('#include <common>', '#include <common>\n' + VERT_PARS)
+      .replace('#include <beginnormal_vertex>', '#include <beginnormal_vertex>\n' + NORMAL_BULGE)
       .replace('#include <begin_vertex>', '#include <begin_vertex>\n' + VERT_MAIN)
       .replace(
         '#include <skinning_vertex>',
@@ -436,9 +578,10 @@ export function createCoatMaterial(coatName = 'chestnut') {
       .replace('#include <roughnessmap_fragment>', '#include <roughnessmap_fragment>\n' + ROUGH_MAIN)
       .replace('#include <normal_fragment_maps>', '#include <normal_fragment_maps>\n' + NORMAL_MAIN)
       .replace('#include <lights_physical_fragment>', '#include <lights_physical_fragment>\n' + LIGHTS_MAIN)
+      .replace('#include <lights_physical_pars_fragment>', '#include <lights_physical_pars_fragment>\n' + COAT_LIGHT)
       .replace('#include <aomap_fragment>', AO_MAIN);
   };
-  mat.customProgramCacheKey = () => 'horse-coat-v3';
+  mat.customProgramCacheKey = () => 'horse-coat-v5';
   return mat;
 }
 

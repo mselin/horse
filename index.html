@@ -23,8 +23,9 @@
       <div class="gait" id="hudGait">Standing</div>
       <div class="speed" id="hudSpeed">0 km/h</div>
       <div class="slow" id="hudSlow"></div>
+      <div class="act" id="hudAct"></div>
       <div class="keys">
-        <b>W/S</b> faster / slower · <b>A/D</b> steer · <b>1–5</b> stand…gallop · <b>Space</b> halt · <b>M</b> slow motion · <b>C</b> camera · <b>F</b> stats · <b>H</b> hide UI
+        <b>W/S</b> faster / slower · <b>A/D</b> steer · <b>1–5</b> stand…gallop · <b>Space</b> halt · <b>E</b> freeform · <b>G</b> graze · <b>B</b> buck · <b>K</b> kick · <b>R</b> rear · <b>L</b> leap · <b>T</b> toss · <b>M</b> slow motion · <b>C</b> camera · <b>F</b> stats · <b>H</b> hide UI
       </div>
       <div class="touchkeys">Drag to look around · pinch to zoom</div>
       <div class="legal">
@@ -37,6 +38,8 @@
       <div class="tools">
         <button type="button" class="pill" data-act="camera"><small>camera</small><span id="tcCamera">orbit</span></button>
         <button type="button" class="pill" data-act="slowmo"><small>slow motion</small><span id="tcSlow">1×</span></button>
+        <button type="button" class="pill" data-act="free"><small>freeform</small><span id="tcFree">off</span></button>
+        <button type="button" class="pill" data-act="trick"><small>action</small><span id="tcTrick">go</span></button>
         <button type="button" class="pill" data-act="fullscreen" id="tcFull" hidden><small>screen</small><span>full</span></button>
         <button type="button" class="pill keep" data-act="hide"><small>controls</small><span id="tcHide">hide</span></button>
       </div>

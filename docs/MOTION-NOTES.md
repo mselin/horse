@@ -13,7 +13,9 @@ reference material to compare it against.
 | Stance | `Locomotion.js` | The hoof is planted in world space; breakover pivots it about the toe at the end of stance. Stance length adapts to speed so the stance never needs more reach than the leg has (stance time shortens with speed, swing time stays about constant, as in real horses) |
 | Swing | `Locomotion.js` | Planned in the horse's heading frame, from lift-off to the planned landing. The fore-aft path is a cubic Hermite curve: the hoof follows through backward, swings forward, overshoots a little and **retracts** onto the landing spot. At canter and gallop the hind first keeps moving back for about a third of its swing, starting at the stance speed (so lift-off is smooth) and easing to rest, as far as the leg can reach with the hoof raised; then it swings forward fast. Lift is a C2-smooth bump |
 | Legs | `Locomotion.js` | Planar two-bone IK (shoulder–elbow, hip–stifle) with the distal joints (carpus, hock, fetlock, coffin) folding on C2-smooth curves. Near full extension the reach is softened so a leg eases straight instead of snapping |
-| Trunk | `Locomotion.js` | The loads on the legs drive second-order springs for bounce, pitch, roll and sway, so the trunk behaves like a sprung mass with lag and overshoot. At canter and gallop the pitch is locked to the stride instead: the forehand is lowest as the trailing hind lands and highest late in the leading fore's stance, as measured from footage. The canter rocks ±8° about a point 0.34 m behind the trunk's centre, so the croup moves about a third as much as the withers. A small forward surge happens within each stride, plus lumbosacral flexion and lateral bending in turns |
+| Trunk | `Locomotion.js` | The loads on the legs drive second-order springs for bounce, pitch, roll and sway, so the trunk behaves like a sprung mass with lag and overshoot. At canter and gallop the pitch is locked to the stride instead: the forehand is lowest as the trailing hind lands and highest late in the leading fore's stance, as measured from footage. The canter rocks ±8° about a point 0.34 m behind the trunk's centre, so the croup moves about a third as much as the withers. The gallop pitch grows with speed, ±6.6° at 10 m/s to ±9.6° at 16 m/s. In turns the trunk leans in at the physical angle, rolling about the hooves rather than its own centre. A small forward surge happens within each stride |
+| Back | `Locomotion.js` | The thorax follows the fores and the lumbar and pelvis the hinds: each girdle yaws to carry its swinging leg's side forward and rolls that side down, from the difference between the two legs' stride waves, through 7 Hz followers. At trot the diagonals bend the spine into a C, at walk the bend runs forward along the back. The loins flex twice a stride at walk and trot (most extended at each hind's mid-stance) and once at canter and gallop. In turns the back bends concave to the inside, and the first three neck segments turn back against the thorax so the head keeps its line. Research and measurements: [research/muscles.md](research/muscles.md) |
+| Muscles | `muscles.js`, `bake.js`, `coat.js` | Eight groups a side, baked as a per-vertex group, mask and slope. Each group's activation is a window over its own leg's stride (the longissimus follows the bend and extension of the back), scaled by the gait and eased at 25/s; an action adds an effort per region on both sides. The coat shader swells the skin by up to 15 mm and tilts the normal with it |
 | Neck and head | `Locomotion.js` | Five neck segments form a cascade of springs: each follows the one before with a little more lag, so a wave travels down the neck. The neck reacts to the trunk's vertical acceleration. The head is stabilised: it counter-rotates most of the neck and trunk pitch. At canter and gallop the neck is carried low with the face opened, and it swings down as the forehand rises |
 | Tail | `Locomotion.js` | A cascade of springs in pitch and yaw: carried higher with speed, kicked by trunk bounce, swaying with the walk, swishing at rest |
 | Soft tissue | `coat.js` (vertex shader) | The belly and flanks lag the trunk's vertical motion through a fast underdamped spring |
@@ -21,6 +23,8 @@ reference material to compare it against.
 | Nostrils | `coat.js` (vertex shader), `main.js` | Each breath in flares the nostrils: the rim moves out round the opening. A little at rest; fully at the gallop and while the horse is blowing after work |
 | Eyes | `Eyes.js` | Upper-lid blinks: full and half blinks a few seconds apart (relaxed horses make about 8–9 full blinks a minute), an extra blink on large gaze shifts, lids drooping a little at a long rest. Fast close (~85 ms), slower opening (~200 ms). The eyes make small saccades and lead the head into turns |
 | Mane and tail hair | `Hair.js` | Verlet guide strands with shape matching, air drag from the horse's own speed, gusts and flutter, and collision spheres. Thousands of GPU-expanded strands follow the guides |
+| Actions | `Actions.js` | One pose at a time laid over the gait and blended in and out: graze and alert (postures held until ended), head toss, shake, buck and leap (timed to the canter's footfalls), kick-out and rear (from a square stand). Angles and timings measured from paddock footage (`VIDEO-REFERENCE.md`, "Play") |
+| Freeform | `Freeform.js` | Moods (graze, rest, wander, trot, laps, sprint, kick, rear) chosen at random, weighted by the last mood, an energy level and how long each mood has not come up. Each sets a gait and a route and asks for actions now and then. Random gaits (an option): each gait lasts a random lo–hi s (5–60 on the panel) and the next is one of the other four |
 
 ## Measurements (`npm run test:motion`)
 
@@ -133,7 +137,7 @@ could not be fetched from the build environment.
 - ✓ Gallop stride frequency is about 2.2–2.3 Hz.
 - ✓ Stance shortens with speed while swing stays about constant.
 - ✓ Gait changes happen within about a stride, leg by leg. Striking off into canter, the outside hind makes the first canter beat; one or two trot beats may come first, depending on where in the trot stride the change falls.
-- ✗ Speed changes are not yet quantised to the stride cycle, as RDR2 does.
+- ✓ Speed changes come with the stride: the horse speeds up while its hinds push and slows while its fores brake. Each frame's speed step is scaled by that pair's load over its mean across the stride, so the mean rate is unchanged (RDR2 instead quantises speed changes to the stride because it blends clips).
 
 **Head and neck**
 - ✓ The neck runs as a spring cascade with a stabilised head.
@@ -151,7 +155,12 @@ could not be fetched from the build environment.
 - ✓ In stance the hind leg's stifle and hock open together (the reciprocal apparatus), so the leg lengthens at the start and end of a long stance instead of the hoof falling short of its planted spot.
 - ✓ Pitch dominates at canter, in the measured phase: forehand highest late in the leading fore's stance, lowest as the trailing hind lands, with the head counter-swinging.
 - ✓ The canter rocks about the hindquarters: ±8° (published pelvic pitch range at the canter: 15–16°), the withers moving three to four times as much as the croup, as in footage.
+- ✓ The gallop pitch grows with speed: ±6.6° at 10 m/s, ±8.4° at 13.5 m/s and ±9.6° at 16 m/s (published ±6.3° at 9 m/s to ±9.9° at 17 m/s), forehand highest at 0.78. The neck's swing grows with it, so the head still swings ±19–20 cm against the base of the neck.
 - ✓ Most flexion at the gallop is lumbosacral.
+- ✓ The back bends and twists with every step, not only in turns: girdle roll (thorax / pelvis) 4.5° / 12.2° at walk and 3.3° / 4.8° at trot, yaw 5.5° / 5.7° and 2.7° / 3.2° (published, Faber 2000 and 2001: roll 4° rising to 13° at walk, 3.1–5.8° at trot; bending up to 5.6° at walk and 1.9–3.6° at trot). Canter roll and yaw reach 7.8° and 4.7° (published 7.8° and 5.2°).
+- ✓ At walk and trot the loins flex twice a stride, most extended at each hind's mid-stance (Audigie 1999), 4.7° and 3.1° (published 4° and 2.8–4.9°).
+- ✓ In a turn the back bends concave to the inside (before, it was slightly counter-bent).
+- ~ Which side drops and which way each girdle turns are reasoned, not sourced: the published papers were only seen as search summaries. Each is one sign in `gaits.js`.
 - ✓ Breathing locks to the stride at canter and gallop.
 
 **Hooves and swing**
@@ -160,7 +169,7 @@ could not be fetched from the build environment.
 - ✓ The fetlock sinks under load.
 - ✓ The carpus folds in swing, then the leg reaches forward and retracts before landing.
 - ✓ At canter and gallop the hind stays extended behind for about a third of its swing, then folds forward fast.
-- ~ The pastern does not yet approach horizontal at the gallop.
+- ✓ At the gallop the pastern sinks nearly flat in stance, deeper the faster: a dorsal fetlock angle of 111° at 10 m/s to 101° at 16 m/s at mid-stance (published 97–106°), the fore pastern 23° to 9° from horizontal.
 
 **Tail**
 - ✓ Carried higher with speed and kicked by trunk bounce.
@@ -174,19 +183,31 @@ could not be fetched from the build environment.
 - ✓ The nostrils flare with each breath, more with effort.
 - ✗ No chewing, lip movement or licking.
 - ✓ The belly and flanks jiggle after footfalls.
-- ✗ No muscle bulging under load.
+- ✓ The muscles swell as they work, each in its window of its own leg's stride: the hamstrings and gluteals through the hind's push, the triceps and shoulder through the fore's stance, the longissimus on the concave side of the back. A kick or a rear works the hindquarters and back at a stand.
+- ~ The swelling is a bulge only: muscles do not shorten, the skin does not crease at their ends (the flank fold, the crease behind the elbow), and shadows leave it out. The pectoral, neck and quadriceps windows are reasoned, not taken from EMG.
 - ✗ No skin twitches at rest.
 
 **Turning**
-- ~ The horse leans into turns, but at 55 % of the physical angle tan θ = v·ω/g (Locomotion.js:448), and it rolls about the trunk rather than the hooves. See motion P2 in [IMPROVEMENTS.md](IMPROVEMENTS.md).
+- ✓ The horse leans into turns at 95 % of the physical angle tan θ = v·ω/g, and rolls about the hooves: the trunk moves inward and drops as it leans, so the planted hooves stay put, and the outside hooves swing higher to clear the ground.
 - ✓ The neck bends into the turn.
 - ✗ No pivot about the forefeet when turning on the spot.
 - ✓ Canter and gallop on the inside lead in turns, with flying changes in one suspension.
 - ~ The leading fore reaches further forward than the trailing one; the hinds are at their reach limit at the canter, so the same shift has no room there.
 
+**Play and behaviour**
+- ✓ The buck starts at the first hind's lift-off in the canter: the fores prop, the croup rises 20–25° above the withers about the planted fore, one hind kicks out with its cannon near horizontal and the other hangs flexed, and the neck holds the poll near withers height (footage: seg05 4.10–4.60).
+- ✓ The head toss takes about 0.42 s (up 0.1 s, hold 0.17 s, down 0.13 s, as measured) and leaves the stride unchanged.
+- ✓ Grazing carries the neck 45–50° below horizontal with the face near vertical and takes slow steps between bites.
+- ✓ A rear comes from a square stand and, in freeform, is often followed by laps that open with a leap, as in the footage.
+- ✓ Freeform leaves the horse to itself: `tools/freeform-check.mjs` runs 20 simulated minutes (seeded) and every mood and action comes up, with no NaN and no hoof over 30 cm from its target; with random gaits every 5–60 s, every gait comes up and each change lands in the interval (up to about 3 s late while a buck or kick finishes).
+- ~ The half-rear is timed from footage seen from behind only. The kick-out from a stand is not in the footage: its hinds take the buck's kicking pose and its timing is by eye.
+- ✗ No lying down, rolling or sparring.
+
 **Known gaps**
 - Leg reach still caps the duty factor at the fast end of the canter and gallop a little below the published values. The rig's proportions are not the cause. Its hip joint height (1.27 m) and segment lengths agree with published hindlimb measurements: hindlimb length / hip-socket height = 108%, against 105% in a worked reference. What remains is the simplified forelimb (a straight column in stance) and the absence of a moving pelvis in the reach model.
-- Planted hooves can still slide a few centimetres at the very end of stance at a full gallop, where the leg reaches its limit.
+- Planted hooves can still slide a few centimetres at the very end of stance at a full gallop, where the leg reaches its limit. At 16 m/s and 60 fps the leading fore's target is also out of reach for one frame just after lift-off (up to about 19 cm; 15 cm before the gallop pitch grew with speed): the leg straightens for that frame, and the hoof does not jump.
 - Linear-blend skinning still loses some volume at the stifle and elbow in deep flexion. Centres-of-rotation skinning (look 1 in [IMPROVEMENTS.md](IMPROVEMENTS.md)) is the recommended fix; dual-quaternion skinning bulges at the deep flexion the hocks and stifles reach at the gallop.
 
-**Roadmap.** [IMPROVEMENTS.md](IMPROVEMENTS.md) ranks the next motion work against published data (motion P1–P15), together with the look, rendering and DevOps items. Full write-ups are in [research/motion.md](research/motion.md).
+- The thorax does not sink between the shoulder blades in fore stance (the thoracic sling), and the belly does not sway sideways: both are cheap next steps in [research/muscles.md](research/muscles.md).
+
+**Roadmap.** [IMPROVEMENTS.md](IMPROVEMENTS.md) ranks the next motion work against published data (motion P1–P15), together with the look, rendering and DevOps items. Full write-ups are in [research/motion.md](research/motion.md); the back and muscle work is in [research/muscles.md](research/muscles.md).

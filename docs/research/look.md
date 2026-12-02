@@ -191,6 +191,8 @@ Ranking is impact on realism first, then cost. "Phone" means `low` quality: a 12
 
 #### 3. Close-range coat strands: break the tile/wood-grain look (Medium / S / Low)
 
+**Status: done in `look-shaders`.** Each strand has its own length (0.75–1.25×, kept below the neighbourhood the cell search covers), width (0.75–1.25×) and a turn of up to about 10° off the flow. The gaps between strands now mostly take light away (`gGapOcc`, more when the light grazes) and only a little colour; each strand varies a little in colour, gloss and highlight, with paler tips. A finest octave fades in below about 0.3 mm a pixel. Cell origins were not jittered: the varied lengths and turns already break the rows. Mean pixel difference against `main`: eyeclose 5–9.5, hindlegs 0.8–0.9 (out of 255). In the eyeclose captures the wood-grain rows are gone and the coat has a satin sheen. A dolly-in from 3 m to 0.12 m (14 steps on the eye, the hind legs and the muzzle) shows no switch: the coat goes from smooth to fine grain to separate strands, and the whiskers thin out evenly and are gone by about 1.8 m. Frame time in software WebGL is about 8–9 % higher (eyeclose 1,328 → 1,452 ms, q34 2,220 → 2,401 ms; relative only). Left as found: below about 0.2 m a few pale, chip-like glints show where the strands meet the surface at a grazing angle; `main` has them too.
+
 **What.** In `view=eyeclose` and `view=hindlegs` the strand layer reads as parallel bark or wood-grain streaks and faint tiles.
 - The cause is the regular cell grid along the flow, constant strand length and width, and albedo contrast carrying the effect.
 - A real short coat seen from 20–50 cm is mostly specular streaks and fine shadowing, not albedo stripes.
@@ -212,6 +214,8 @@ Ranking is impact on realism first, then cost. "Phone" means `low` quality: a 12
 - The general point that a short coat reads through specular breakup comes from the fur-reflectance papers cited there.
 
 #### 4. Lay-aware coat specular: shifted R lobe and a coloured TRT lobe (Medium / S / Low)
+
+**Status: done in `look-shaders`.** `RE_Direct_Coat` (coat.js `COAT_LIGHT`) replaces `RE_Direct`. It calls three's `RE_Direct_Physical` with the GGX specular cut by 45 % on hair, then adds Kajiya-Kay R (`pow(1−h², 16)`, white, shifted toward the root) and TRT (`pow(1−h², 6)`, tinted by the coat, shifted the other way). Both lobes sit on the flow tangent lifted about 15° off the skin. The lobes are broad because the hairs of a short coat scatter about ±15° around the flow: an exponent of 50 put a white spot where the flow turns on the point of the shoulder. The baked flow coherence (bake.js, stored in `tangent.w`, whose sign is all three reads) fades the lobes and the anisotropy at whorls. The testable claim holds: `q34` against `q34` with the lay flipped differs by a mean of 0.15 (0.05 on `main`, which is render noise), along the back, quarters and neck. Front- and back-lit pairs (the `back` capture variant) were reviewed on chestnut, bay and grey and needed no retune. Sheen is kept for the fuzz.
 
 **What.** Today the coat has a single anisotropic GGX lobe. It is symmetric under flipping the hair tangent, so the coat cannot look different with or against the lay. Real horses do look different, which is also why grooming patterns show.
 
@@ -236,6 +240,8 @@ Ranking is impact on realism first, then cost. "Phone" means `low` quality: a 12
 - Anisotropy definition, https://github.com/KhronosGroup/glTF/tree/main/extensions/2.0/Khronos/KHR_materials_anisotropy (fetched).
 
 #### 5. Facial hairs as lit, tapered, coverage-faded strands (Medium / S–M / Low)
+
+**Status: done in `look-shaders`, a variant of option (a).** The hairs stay `LineSegments` but use a `MeshStandardMaterial` with `onBeforeCompile` (`strandMaterial` in `FacialHairs.js`): a Kajiya-Kay `RE_Direct_Strand` on the segment tangent, lit by the scene's lights and shadows, with a dark root grading to a paler tip. Each line's alpha is the share of the pixel the hair covers: root width (lashes 0.16–0.24 mm, lower lashes 0.1–0.15, supraorbital 0.25–0.35, whiskers 0.26–0.38, ear locks 0.2–0.35) narrowing to 40 % at the tip, over the pixel size from the viewport height (`onBeforeRender`). So the hairs taper and thin out with distance; the distance fade is gone, and a hair group is skipped only once its thickest hair covers under 3 % of a pixel. Whiskers in the blaze take the blaze white, through the same `uBlaze` uniform as the coat. In the captures the whiskers no longer read as pen strokes, the lashes are soft, and the ear tufts are a pale fuzz instead of white scratches.
 
 **What.** Swap the unlit `LineBasicMaterial` for a small custom shader. There are only about 450 hairs, so cost is negligible.
 
@@ -301,6 +307,8 @@ This overlaps with research-render-perf's shadow scope. Only the look side is gi
 - Horse eye structure, https://www.merckvetmanual.com/horse-owners/eye-disorders-of-horses/eye-structure-and-function-in-horses (search summary).
 
 #### 8. Muzzle skin: wrap diffuse, fine hairs, moist rim, mottling (Medium / S / Low)
+
+**Status: (a)–(c) done in `look-shaders`; (d) mottling not done.** Bare skin gets a wrapped diffuse, wider in red, only round the terminator (by the baked curvature), so the muzzle does not go pale all over. Sparse short hairs cover the skin, at about 10 % cover once they are below a pixel. The nostril rims and openings and the lip line are moist: roughness 0.2 and a little F90, from the nostril ellipse and the mouth line in the head frame. Mean pixel difference against `main`: muzzle 2.5–3.9, muzzleside 2–2.8. Checked on chestnut, dapple grey and bay with a blaze.
 
 **What.**
 - (a) A cheap pre-integrated or wrap diffuse on `skin` with a warm scatter tint, driven by the baked curvature already in `aoCurv` (Penner 2011). It matters most on pink skin under a blaze or snip, and is subtle on black skin.
@@ -449,7 +457,7 @@ This is the "film-to-realtime" route that tools like Ziva RT take (with ML-train
 
 ## Changes
 
-None, research only.
+Research only at first. Proposals #3, #4, #5 and #8 (all but the mottling) were later done in `look-shaders`; see the status notes under each.
 
 ## Verification
 

@@ -312,6 +312,19 @@ Impact is the expected effect for users. Effort: S < 1 day, M a few days, L a we
 
 #### P2. Hair LOD by screen size, plus a thinner shadow-only hair
 
+- **Status: done** in `startup-hair-lod` (`lodRange`, `Hair.lod`, `makeMesh` in `src/horse/Hair.js`). Two changes from the proposal:
+  - The LOD widens the strands it keeps and leaves their coverage alone, instead of boosting `vHairCover`. Overlapping strands of one alpha share one alpha-to-coverage mask, so a higher alpha read as denser, more solid hair in the 12 m captures; widening keeps the expected cover. A strand fading out narrows to a pixel, then fades.
+  - The shadow hair is not a second mesh on a layer: `onBeforeShadow`/`onAfterShadow` set the same geometry's draw range to 35 % of the strands and the depth material's `uLod` widens them. No layer changes on the horse or the shadow camera.
+  - Results (software WebGL, 1280×720):
+
+    | Quality | Strands drawn: close-up / default / 12 m / 20 m | Shadow hair triangles | Frame triangles, default view |
+    | --- | --- | --- | --- |
+    | low | 10,100 / 8,005 / 4,794 / 2,919 of 10,100 | 308,800 → 112,468 | 1,309,299 → 1,048,561 (−20 %) |
+    | medium | 16,160 / 12,709 / 7,631 / 4,651 of 16,160 | 494,080 → 179,914 | 2,293,167 → 1,872,303 (−18 %) |
+    | high | 20,200 / 15,882 / 9,533 / 5,811 of 20,200 | 617,600 → 224,810 | 3,077,561 → 2,551,239 (−17 %) |
+
+  - Frame time in software WebGL is noisy between page loads (the frame without hair varied by up to 14 %): on `low` −12 to −14 % at the default view, 12 m and 20 m; on medium and high −13 to −26 % at 12 m and within noise at the default view. GPU timing is still to do.
+  - Captures with and without the LOD look the same at every quality and distance: 207–741 of 921,600 pixels differ by more than 10. The hair shadows from four sides differ by at most 77 pixels.
 - **Impact: High** on GPU-bound devices. **Effort: S–M.** **Risk: Low.**
 - **Now**
   - Every strand is drawn in the colour pass and again into the shadow map (`Hair.js:431-438`, `castShadow = true`, `frustumCulled = false`).
@@ -331,6 +344,7 @@ Impact is the expected effect for users. Effort: S < 1 day, M a few days, L a we
 
 #### P3. Overlap startup work: IndexedDB, speculative worker, async shader compile, worker-side cache write
 
+- **Status: done** in `startup-hair-lod` (`src/horse/cache.js`, `horse.worker.js`, `loadHorseMesh` in `Horse.js`, `compileScene` in `src/main.js`). The worker starts at once unless a `localStorage` hint lists the key, rather than always; it writes the cache itself, keeps the 3 most recently used meshes and transfers the buffers after the write. `compileScene` binds `composer.readBuffer` so the programs compiled are the ones the first frame uses (linear output, no tone mapping). Results in software WebGL, 4 cores, 2 rounds: cold first frame 0.4–1.0 s earlier on average, ready → first frame 1.0–1.15 s → 0.35–0.45 s, worker start 1.3–1.6 s → 90 ms, IndexedDB open 210–340 → 75–95 ms; warm loads unchanged within noise, since SwiftShader has no `KHR_parallel_shader_compile`. `main` re-baked on 2 of 6 warm loads; the branch on none.
 - **Impact: Medium–High** (warm and cold start). **Effort: S.** **Risk: Low.**
 - **Now**
   - IndexedDB is first opened only after `new World` (`main.js:73` → `:144` → `cache.js:32-40`).
@@ -527,7 +541,7 @@ The reasons:
 
 ## Changes
 
-None, research only.
+The research itself changed no code. P2 and P3 were done later in `startup-hair-lod` (see their status notes).
 
 ## Verification
 
@@ -554,10 +568,10 @@ All runs were on this container: Linux, Xeon 2.1 GHz, no GPU, Chromium headless 
 - **All real frame times.**
   - SwiftShader numbers are CPU rasterisation, noisy (about ±30 %), and only a rough ranking. Its −41 % for hair does not mean −41 % on a phone GPU.
   - The 5–7 s long task after the first frame in headless runs is SwiftShader finishing the GPU work.
-- **Whether the 2.0–2.7 s IndexedDB open happens on real browsers or phones.** It may be a headless or fresh-profile artefact. P3 is cheap either way.
-- **Shader compile time on phones.** It was ≈ 1 s on SwiftShader; real Android drivers vary widely.
+- **Whether the 2.0–2.7 s IndexedDB open happens on real browsers or phones.** It may be a headless or fresh-profile artefact. P3 is cheap either way. (After P3 the open took 75–95 ms in the same setup.)
+- **Shader compile time on phones.** It was ≈ 1 s on SwiftShader; real Android drivers vary widely. P3's `compileAsync` gains most where the driver compiles in parallel, which SwiftShader does not.
 - **The visual effect of the 8-bit quantisation in P1, and whether GitHub Pages gzips `.bin` files.**
-- **The visual and performance results of P2, P4, P5 and P6.** They need before and after screenshots, plus PerfStats GPU ms on a real phone (Android Chrome) and a laptop.
+- **The GPU frame time of P2, and the visual and performance results of P4, P5 and P6.** They need before and after screenshots, plus PerfStats GPU ms on a real phone (Android Chrome) and a laptop.
 - **Bake time on phones.** Node on a Xeon gave 6–12 s; a phone CPU is likely 2–4× slower (estimate, not measured).
 
 ### Hygiene

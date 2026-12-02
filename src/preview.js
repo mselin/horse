@@ -88,8 +88,12 @@ if (params.has('skel')) {
   scene.add(helper);
 }
 window.__horse = horse;
+// ?blaze=0 hides the blaze (shown by default)
+if (params.has('blaze')) horse.material.userData.uniforms.uBlaze.value = parseFloat(params.get('blaze'));
 // ?flare=0..1 holds the nostrils flared
 if (params.has('flare')) horse.material.userData.uniforms.uFlare.value = parseFloat(params.get('flare'));
+// ?bulge=metres sets the muscle swelling at full activation (0: off)
+if (params.has('bulge')) horse.material.userData.uniforms.uBulge.value = parseFloat(params.get('bulge'));
 // ?blink=0..1 holds the upper lids part-closed (0 open, 1 closed)
 if (params.has('blink')) {
   const b = parseFloat(params.get('blink'));
@@ -137,6 +141,7 @@ if (params.has('gait')) {
   const last = horse.group.position.clone();
   window.__step = (dt) => {
     loco.update(dt);
+    horse.material.userData.uniforms.uMuscle.value.set(loco.muscle);
     horse.group.updateMatrixWorld(true);
     vel.set(Math.cos(loco.yaw), 0, -Math.sin(loco.yaw)).multiplyScalar(loco.speed);
     if (hair) hair.update(dt, vel, sunDir);
@@ -160,6 +165,7 @@ if (params.has('gait')) {
 
 function frame() {
   controls.update();
+  if (loco) horse.material.userData.uniforms.uMuscle.value.set(loco.muscle);
   if (facial) facial.update(camera);
   renderer.render(scene, camera);
   requestAnimationFrame(frame);
@@ -169,4 +175,34 @@ if (hair && !params.has('gait')) {
   horse.group.updateMatrixWorld(true);
   for (let i = 0; i < 120; i++) hair.update(1 / 60, new THREE.Vector3(), sunDir);
 }
+// window.__preview.shot(view, variant): render one of `views` (or a [position, target] pair)
+// and return it as a PNG data URL, so a capture script can take many views from one bake. Variants: 'flip' reverses the hair
+// direction (tangent attribute), 'back' moves the sun behind the horse, facing the camera.
+window.__preview = {
+  shot(name, variant = '') {
+    const [p, t] = Array.isArray(name) ? name : views[name] || views.side;
+    camera.position.set(...p);
+    controls.target.set(...t);
+    controls.update();
+    const tan = horse.geometry.attributes.tangent;
+    const sunPos = sun.position.clone();
+    if (variant === 'flip') {
+      for (let i = 0; i < tan.count; i++) tan.setXYZ(i, -tan.getX(i), -tan.getY(i), -tan.getZ(i));
+      tan.needsUpdate = true;
+    }
+    if (variant === 'back') {
+      const d = controls.target.clone().sub(camera.position).setY(0).normalize();
+      sun.position.copy(controls.target).addScaledVector(d, 4).setY(3);
+    }
+    if (facial) facial.update(camera);
+    renderer.render(scene, camera);
+    const url = renderer.domElement.toDataURL('image/png');
+    if (variant === 'flip') {
+      for (let i = 0; i < tan.count; i++) tan.setXYZ(i, -tan.getX(i), -tan.getY(i), -tan.getZ(i));
+      tan.needsUpdate = true;
+    }
+    sun.position.copy(sunPos);
+    return url;
+  },
+};
 window.__ready = true;

@@ -40,7 +40,16 @@ export const GAITS = {
     roll: 0.02,
     nod: 0.05,
     neckCarriage: 0.0,
-    lumbar: 0.015,
+    lumbar: 0.035,
+    // stride-locked girdle yaw and roll (rad, per unit of hindW/foreW in
+    // Locomotion): Faber et al. 2000 walk, lateral bending up to 5.6 deg,
+    // axial rotation 4 deg at T6 rising to 13 deg at the pelvis (ranges)
+    spineYawF: 0.05,
+    spineYawH: 0.05,
+    spineRollF: 0.06,
+    spineRollH: 0.12,
+    // muscle bulge at full activation, relative to uBulge (muscles.js)
+    muscleGain: 0.4,
     bodyDrop: 0.035,
     tailLift: 0.0,
     surge: 0.03,
@@ -70,7 +79,14 @@ export const GAITS = {
     roll: 0.012,
     nod: 0.02,
     neckCarriage: 0.05,
-    lumbar: 0.02,
+    lumbar: 0.024,
+    // Faber et al. 2001 trot: lateral bending 1.9-3.6 deg, axial rotation
+    // 4.6-5.8 deg, flexion-extension 2.8-4.9 deg (ranges)
+    spineYawF: 0.025,
+    spineYawH: 0.03,
+    spineRollF: 0.03,
+    spineRollH: 0.045,
+    muscleGain: 0.7,
     bodyDrop: 0.06,
     tailLift: 0.25,
     surge: 0.025,
@@ -90,7 +106,7 @@ export const GAITS = {
     swingH: { F: 0.26, H: 0.22 },
     carpusFlex: 1.55,
     fetlockFlex: 1.15,
-    fetlockExt: 0.38,
+    fetlockExt: 0.5,
     hockFlex: 0.95,
     coffinFlex: 0.55,
     breakover: 0.55,
@@ -101,6 +117,14 @@ export const GAITS = {
     nod: 0.4,
     neckCarriage: -0.5,
     lumbar: 0.09,
+    // the hinds land close together at canter and gallop, so their
+    // difference is small and these gains are larger: Faber et al. 2001
+    // canter, lateral bending 5.2 deg and axial rotation 7.8 deg (ranges)
+    spineYawF: 0.07,
+    spineYawH: 0.11,
+    spineRollF: 0.06,
+    spineRollH: 0.18,
+    muscleGain: 1.0,
     bodyDrop: 0.07,
     tailLift: 0.58,
     surge: 0.05,
@@ -138,17 +162,33 @@ export const GAITS = {
     swingH: { F: 0.32, H: 0.18 },
     carpusFlex: 1.75,
     fetlockFlex: 1.4,
-    fetlockExt: 0.5,
+    // In stance the fetlock sinks until the pastern is nearly flat: a dorsal
+    // fetlock angle of about 97-106 deg at the gallop (Butcher & Ashley-Ross
+    // 2002), deeper the faster. From the rest pastern, 59 deg from horizontal,
+    // these give 111 deg at 10 m/s and 101 deg at 16 m/s, the fore pastern
+    // 23 and 9 deg from horizontal at mid-stance.
+    fetlockExt: 0.65,
+    fetlockExtFast: 0.9,
     hockFlex: 1.0,
     coffinFlex: 0.6,
     breakover: 0.6,
     scap: 0.36,
     bob: 0.05,
-    pitch: 0.055,
+    // The trunk rocks more the faster the gallop: ±6-7 deg at 10 m/s to
+    // ±9-10 deg at 16 m/s (Wilson/Witte, from a search summary), so the pitch
+    // runs from `pitch` at the slow end of the speed range to `pitchFast`.
+    pitch: 0.095,
+    pitchFast: 0.165,
     roll: 0.015,
-    nod: 0.45,
+    nod: 0.5,
+    nodFast: 0.7,
     neckCarriage: -0.62,
     lumbar: 0.13,
+    spineYawF: 0.06,
+    spineYawH: 0.08,
+    spineRollF: 0.05,
+    spineRollH: 0.12,
+    muscleGain: 1.2,
     bodyDrop: 0.12,
     tailLift: 0.6,
     surge: 0.045,
@@ -158,7 +198,9 @@ export const GAITS = {
     // the forehand rises, about as far as at the canter: the head then swings
     // against the withers by 13% of body length, as in the footage. (At nod
     // 0.2 the trunk's pitch lifted the head as far as the neck lowered it,
-    // and the head swung only 4%.)
+    // and the head swung only 4%.) The pitch grows with speed, and so must
+    // the neck's swing (`nodFast`), or the head swings less the faster the
+    // gallop: ±19-20 cm against the base of the neck across the range.
     rockPeak: 0.58,
     nodPeak: 0.6,
     rockPivot: 0,
@@ -171,19 +213,29 @@ export const GAITS = {
 
 export const GAIT_ORDER = ['walk', 'trot', 'canter', 'gallop'];
 
+// The speeds the controls (and the demo tour and freeform) ask for: standing,
+// walk, trot, canter, gallop.
+export const GAIT_SPEEDS = [0, 1.8, 3.8, 5.0, 13.5];
+
 // Speed thresholds (m/s) for automatic gait selection, with hysteresis.
 export const GAIT_UP = { walk: 2.3, trot: 4.8, canter: 9.0 };
 export const GAIT_DOWN = { trot: 1.9, canter: 4.3, gallop: 8.0 };
 
+// Parameters that change across a gait's speed range: from the key's value at
+// the slow end to this one at the fast end. A gait without one keeps its value.
+const FAST_KEYS = { pitchFast: 'pitch', nodFast: 'nod', fetlockExtFast: 'fetlockExt' };
+
 const NUMERIC_KEYS = [
   'carpusFlex', 'fetlockFlex', 'fetlockExt', 'hockFlex', 'coffinFlex', 'breakover', 'scap',
   'bob', 'pitch', 'roll', 'nod', 'neckCarriage', 'lumbar', 'bodyDrop', 'tailLift', 'surge', 'surgeHarm',
-  'hindLag', 'rockPivot', 'headOpen', 'leadReach',
+  'hindLag', 'rockPivot', 'headOpen', 'leadReach', 'spineYawF', 'spineYawH', 'spineRollF', 'spineRollH',
+  'muscleGain',
 ];
 
 // Blend two gait parameter sets (phases blend along the shortest circular path).
 export function blendGait(a, b, t, out = {}) {
   for (const k of NUMERIC_KEYS) out[k] = a[k] + (b[k] - a[k]) * t;
+  for (const [k, slow] of Object.entries(FAST_KEYS)) out[k] = lerp(a[k] ?? a[slow], b[k] ?? b[slow], t);
   out.duty = { F: lerp(a.duty.F, b.duty.F, t), H: lerp(a.duty.H, b.duty.H, t) };
   out.dutyFast = { F: lerp(a.dutyFast.F, b.dutyFast.F, t), H: lerp(a.dutyFast.H, b.dutyFast.H, t) };
   out.swingH = { F: lerp(a.swingH.F, b.swingH.F, t), H: lerp(a.swingH.H, b.swingH.H, t) };

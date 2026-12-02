@@ -5,6 +5,9 @@ The gaits were checked frame by frame against footage of real horses:
 - 18 clips from the documentary *Wild Horses of Australia*, the owner's pick of
   reference footage (YouTube `lgV1CB8Zhf4`).
 - 4 green-screen stock clips (YouTube `UR_3cgjCnBA`).
+- 14 phone clips of a bay Thoroughbred mare doing laps of her paddock, filmed
+  from a pony (`fast-racehorse-doing-laps-…-seg01..14`): bucks, a half-rear,
+  leaps, head tosses, grazing and an alert stance.
 
 The footage is third-party material used as motion reference only. It is
 **not** part of this repository's code or assets and is not covered by its
@@ -194,6 +197,12 @@ way back from the nose; "head" is the mean height of the front 8%.
   lies on the upper neck as much as on the withers, and the croup trace of
   this clip is too noisy to tell how much of the rise is trunk pitch, so
   the pitch was left as it is.
+- **Later (`motion-quick-wins`):** the pitch was raised to the published
+  range (Wilson/Witte, ±6.3° at 9 m/s to ±9.9° at 17 m/s): ±6.6° at
+  10 m/s, ±8.4° at 13.5 m/s and ±9.6° at 16 m/s, peak still at 0.78.
+  The neck's swing grows with speed (`nod` 0.5 → `nodFast` 0.7), so the
+  head still swings ±19–20 cm against the base of the neck across the
+  range, lowest at 0.88. The withers silhouette was not re-measured.
 
 ## Trot: brumbies along a skyline, side-on (`wha-50m48s…`), real time
 
@@ -268,6 +277,28 @@ Changes:
   canter, as in the footage. Less vertical bounce at the canter, so the
   rocking dominates.
 
+## Play: bucks, rears, tosses, grazing (`fast-racehorse-doing-laps-…`)
+
+Real time, 30 fps, portrait 1080×1920, hand-held from a moving pony, so only
+timings and shapes within one frame are measured, not travel. Times are in
+seconds from the start of each file (each file opens with a lead-in that
+repeats the end of the previous one; see `video/README.md`).
+
+| Movement | Clip, time | Footage | Used for |
+| --- | --- | --- | --- |
+| Buck in canter | seg05 4.10–4.60, side-on | Head drops through the last canter stride (4.10–4.27). Both fores plant and prop (4.30); the hinds leave the ground and the croup rises (4.33). Hinds kicked back and up 4.37–4.47, peak 4.43; flexing down 4.50; landing under the body 4.57–4.60, then canter again. Hinds airborne ≈ 0.30 s, about one canter hind swing. | `buck` |
+| Buck, peak pose | seg05 4.43 | Croup ≈ 20–25° above the withers (topline). One hind kicked out with the cannon nearly horizontal, hoof at ≈ ¾ hip height; the other hind hangs flexed. Fores braced, the leading one ≈ 25° forward of vertical. Poll at withers height, muzzle at the height of the point of shoulder. Tail flagged up and back. | `buck` pose |
+| Half-rear | seg08 9.00–9.80, from behind | Hinds plant under the body at 9.00 after a few bounding strides; forehand rises 9.07–9.20; high 9.20–9.50 (trunk steep, forelegs folded, head high); coming down while turning left 9.60–9.73; fores land ≈ 9.80. Rise ≈ 0.2 s, hold ≈ 0.3 s, descent ≈ 0.25 s. | `rear` |
+| Leap out of the rear | seg08 9.80–10.80, side-on | Head and neck low on landing (9.80–9.95), head rising and gathering (10.00–10.07). Leap 10.13–10.33: forehand rising, forelegs folded with the knees at chest height, trunk ≈ 25–30° nose-up, peak 10.2–10.3. Forelegs reach and the trunk levels 10.40–10.60; fores land 10.67–10.75, canter from 10.8. | `rear` with leap |
+| Playful leap in canter | seg09 0.30–0.60 | One bounding stride: forehand up, forelegs tucked high, head high, tail up, then on in canter. | `leap` (same pose as above, from canter) |
+| Head toss | seg09 1.67–2.07, canter toward camera | Head starts up and twisting 1.67; nose flung up and back with the neck arched up 1.77–1.93; back down 1.93–2.07. Up ≈ 0.1 s, hold ≈ 0.17 s, down ≈ 0.13 s; the stride carries on unchanged. | `toss` |
+| Grazing | seg14 ≈ 6.0, seg03 ≈ 9 | Neck ≈ 45–50° below horizontal from the withers, face near vertical, muzzle on the ground; fores staggered, one ahead. Slow steps between bites. | `graze` |
+| Alert | seg10 ≈ 1.5 | Neck ≈ 65–70° above horizontal, face ≈ 45° below horizontal, ears forward, square stance. | `alert` |
+
+Freeform (`Freeform.js`) strings these together the way the footage does:
+laps in canter with bucks, leaps and tosses in them, a rear with a leap out
+of it, grazing and slow steps in between.
+
 ## The green-screen clips
 
 The four green-screen clips were looked at frame by frame and **left out**.
@@ -288,7 +319,7 @@ Footfalls taken from them would not be a real horse's.
   would settle them.
 - Hoof contact detail from the close-up hooves in `wha-18m32s…`: fetlock
   sink, heel-first landing.
-- Behaviour: the alert stance in `wha-23m57s…`, sparring in `wha-00m18s…`, a
+- Behaviour: sparring in `wha-00m18s…`, a
   foal lying down in `wha-22m55s…`.
 - A second side-on canter: the other canter clips have no horse clear of the
   herd for a full stride.
