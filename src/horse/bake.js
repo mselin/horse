@@ -173,7 +173,18 @@ export function bakeHorse({ cell = 0.0075, onProgress, headCell = Math.max(0.003
     tangent[v * 4] = hx / l;
     tangent[v * 4 + 1] = hy / l;
     tangent[v * 4 + 2] = hz / l;
-    tangent[v * 4 + 3] = 1;
+  }
+  // w: how coherent the flow is around the vertex, the length left after
+  // averaging the unit flow over a few rings (1 where the hair lies one way,
+  // low at whorls and where two directions meet). three.js only takes the sign
+  // of w (bitangent handedness), so it stays positive.
+  {
+    const flow = new Float32Array(V * 3);
+    for (let v = 0; v < V; v++) flow.set(tangent.subarray(v * 4, v * 4 + 3), v * 3);
+    smoothAttr(flow, 3, adj, 4, 0.6);
+    for (let v = 0; v < V; v++) {
+      tangent[v * 4 + 3] = Math.max(0.02, Math.min(1, Math.hypot(flow[v * 3], flow[v * 3 + 1], flow[v * 3 + 2])));
+    }
   }
 
   // ---- superficial veins: closest point on the nearest vein, per vertex ----

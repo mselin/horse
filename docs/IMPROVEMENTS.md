@@ -70,10 +70,10 @@ Each is a small PR. The order inside the tier is the suggested build order
 
 | Item | Impact | Where | Verify |
 | --- | --- | --- | --- |
-| **Close-range coat strands** that break the tile or wood-grain look ([look 3](research/look.md#3-close-range-coat-strands-break-the-tilewood-grain-look-medium--s--low)) | Medium | `src/horse/coat.js:148-262` | Captures `view=eyeclose\|hindlegs\|muzzle\|side`; a dolly-in to check nothing pops at the octave switch |
-| **Lay-aware coat specular**: a highlight shifted along the hair lay and a coloured second lobe ([look 4](research/look.md#4-lay-aware-coat-specular-shifted-r-lobe-and-a-coloured-trt-lobe-medium--s--low)). Today flipping the lay changes nothing | Medium | coat.js L346-355, L373-385 | `view=q34` with the lay flipped by a debug uniform must now differ; front- and back-lit pairs |
-| **Facial hairs** lit, tapered and faded by coverage ([look 5](research/look.md#5-facial-hairs-as-lit-tapered-coverage-faded-strands-medium--sm--low)) | Medium | `src/horse/FacialHairs.js:32-40`, `:158-209` | `view=muzzle\|eyeclose` |
-| **Muzzle skin**: wrap diffuse, fine hairs, moist rim, mottling ([look 8](research/look.md#8-muzzle-skin-wrap-diffuse-fine-hairs-moist-rim-mottling-medium--s--low)) | Medium | coat.js:301-309; anatomy.js:556-564 | `view=muzzle` |
+| **Close-range coat strands** that break the tile or wood-grain look ([look 3](research/look.md#3-close-range-coat-strands-break-the-tilewood-grain-look-medium--s--low)) (done in `look-shaders`: per-strand length, width and a turn of up to 10°; the gaps take light more than colour; a finest octave below about 0.3 mm a pixel; every octave fades by pixel footprint, so nothing switches on a dolly-in) | Medium | `src/horse/coat.js:148-262` | Captures `view=eyeclose\|hindlegs\|muzzle\|side`; a dolly-in to check nothing pops at the octave switch |
+| **Lay-aware coat specular**: a highlight shifted along the hair lay and a coloured second lobe ([look 4](research/look.md#4-lay-aware-coat-specular-shifted-r-lobe-and-a-coloured-trt-lobe-medium--s--low)) (done in `look-shaders`: `RE_Direct_Coat` adds Kajiya-Kay R and tinted TRT lobes on the flow lifted 15°, GGX cut by 45 % on hair; flipping the lay now changes the render, mean diff 0.15 against 0.05 noise). Before, flipping the lay changed nothing | Medium | coat.js L346-355, L373-385 | `view=q34` with the lay flipped by a debug uniform must now differ; front- and back-lit pairs |
+| **Facial hairs** lit, tapered and faded by coverage ([look 5](research/look.md#5-facial-hairs-as-lit-tapered-coverage-faded-strands-medium--sm--low)) (done in `look-shaders`: Kajiya-Kay lit lines, dark root to pale tip, white in a blaze; alpha = hair width / pixel size, tapering to 40 %; no distance fade) | Medium | `src/horse/FacialHairs.js:32-40`, `:158-209` | `view=muzzle\|eyeclose` |
+| **Muzzle skin**: wrap diffuse, fine hairs, moist rim, mottling ([look 8](research/look.md#8-muzzle-skin-wrap-diffuse-fine-hairs-moist-rim-mottling-medium--s--low)) (done in `look-shaders` except the mottling: wrap diffuse round the terminator, sparse short hairs, moist nostril rims and lip line) | Medium | coat.js:301-309; anatomy.js:556-564 | `view=muzzle` |
 
 ### Rendering and performance
 
@@ -162,14 +162,15 @@ The grass-popping fix ([grass-popping](research/grass-popping.md)) is done
 
 1. CI hardening (deploy the tested `dist/`, `--ignore-scripts`, signatures,
    pinned html-validate, `.nvmrc`, size budget, Dependabot config,
-   `SECURITY.md`), with the owner actions O1–O6 alongside.
+   `SECURITY.md`), with the owner actions O1–O6 alongside (done, #21).
 2. CSP `<meta>` and the hygiene items (done, #25).
 3. Smoke-test screenshots as artifacts (done, #26).
 4. Motion quick wins: lean (P2, and fix MOTION-NOTES), gallop pitch (P1),
    load-gated speed steps (P5), pastern (P9) (done, #28).
-5. Startup overlap (render P3) and hair LOD with shadow hair (render P2).
+5. Startup overlap (render P3) and hair LOD with shadow hair (render P2)
+   (done, #32).
 6. Look shader batch: coat strands, lay-aware specular, facial hairs,
-   muzzle (look 3, 4, 5, 8).
+   muzzle (look 3, 4, 5, 8) (done in `look-shaders`; muzzle mottling left).
 7. Precomputed bake (render P1), with `'wasm-unsafe-eval'` in the CSP.
 8. CoR skinning and sharp-SDF normals (look 1, 2), with screenshot baselines.
 9. Acceleration and braking posture (motion P4), then gallop footfalls with

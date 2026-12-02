@@ -160,10 +160,23 @@ browser and the quality in use.
      painted on the rest-pose skin
    - **hair micro-detail**: tapered hair strands, overlapping like shingles,
      scattered triplanar in skin space and oriented by the baked hair-flow
-     field. Gaps between strands are darker, each strand varies in colour and
-     reflects light like a cylinder. A coarser clump layer covers mid
-     distances. Both fade out with distance so they never shimmer. A whorl
-     sits on the forehead.
+     field. Each strand has its own length, width and a small turn off the
+     flow, so close up the coat does not read as wood grain; the gaps between
+     strands mostly take light away rather than colour, and each strand
+     varies a little in colour, gloss and highlight. A finer octave appears
+     below about 0.3 mm a pixel and a coarser clump layer covers mid
+     distances; all of them fade by pixel size so they never shimmer or pop.
+     A whorl sits on the forehead.
+   - **hair lighting**: on top of three's physical model, Kajiya-Kay hair
+     lobes on the flow tangent lifted about 15° off the skin, as in
+     `Hair.js`: a white highlight shifted toward the root and a broader one
+     tinted by the coat shifted the other way. The coat therefore looks
+     different with and against the lay, and the plain specular is lowered to
+     keep the energy. Where the flow turns (whorls, partings) the baked
+     flow coherence fades the lobes out
+   - **muzzle**: light wraps round the terminator on the bare skin, wider in
+     red, like light scattered under thin skin; sparse short hairs over it;
+     moist, glossy nostril rims and lip line
    - **veins**: the facial, jugular, spur, cephalic and saphenous veins are
      snapped onto the skin at bake time; a fine noise network covers the
      belly, inner legs and face. Both are bump-mapped and stand out more with
@@ -173,7 +186,11 @@ browser and the quality in use.
      darkens and glosses the coat and clumps the hair, plus lather between
      the hind legs, at the girth and along the neck. Sweat dries at rest
    - eyelashes, muzzle whiskers, tactile hairs over the eyes and pale tufts
-     inside the ears, rooted on the lid margins, lip skin and ear cups
+     inside the ears, rooted on the lid margins, lip skin and ear cups. They
+     are lit like hair by the scene's lights and shadows, run from a dark
+     root to a paler tip (white on a blaze), and are drawn as 1-pixel lines
+     whose opacity is the share of the pixel the hair covers: they taper
+     toward the tip and thin out with distance instead of fading on a timer
    - **eyes** (`Eyes.js`): an eyeball with a horizontal pupil and
      *corpora nigra*, kept level with the ground; a separate clear cornea
      that carries the reflections a little above the iris; and the third
@@ -374,7 +391,11 @@ request). Security problems can be reported privately: see
 (`?view=side|front|back|top|q34|head|eyeclose|muzzle|ear…`, `?gait=gallop&t=2`,
 `?blink=0..1` to hold the lids part-closed, `?flare=0..1` to hold the nostrils
 flared, `?nohair` to leave out mane and tail, `?bulge=0.02` to set the
-muscle swelling in metres and `?bulge=0` to turn it off). With `?gait=…`,
+muscle swelling in metres and `?bulge=0` to turn it off, `?blaze=0` to hide
+the blaze). `window.__preview.shot(view, variant)` renders any of the views,
+or a `[position, target]` pair, from one bake and returns a PNG data URL;
+the variants are `flip` (hair lay reversed) and `back` (sun behind the
+horse). With `?gait=…`,
 `window.__step(dt)` advances the animation one frame and returns the image and
 each leg's stance, for comparing against footage, and `?gp=nod:0.4,pitch:0.1`
 overrides that gait's numeric parameters while tuning.
