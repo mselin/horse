@@ -202,6 +202,7 @@ export class Locomotion {
     // muscle activation per group and side (muscles.js; coat.js uMuscle)
     this.muscle = new Float32Array(16);
     this.muscleTarget = new Float32Array(16);
+    this.effort = new Float32Array(8); // an action's, per group (Actions.js)
     this.back = { bend: 0, ext: 0 };
     this.headLook = { yaw: 0, pitch: 0, tYaw: 0, tPitch: 0, timer: 2 };
     this.ears = { l: 0, r: 0, tl: 0, tr: 0, timer: 1 };
@@ -588,6 +589,16 @@ export class Locomotion {
     this.back.bend = (yawH - yawF - bend) / (p.spineYawH + p.spineYawF + 1e-3);
     this.back.ext = clamp(-lumb / (p.lumbar + 1e-3), 0, 1);
     muscleTargets(this.legs, duty, p.muscleGain * mv, this.back, this.muscleTarget);
+    // an action's effort (a kick, a rear) works whole groups on both sides,
+    // also at a stand where the gait's own drive is 0
+    const ef = this.effort;
+    ef[0] = o.mBack;
+    ef[1] = ef[2] = o.mHind;
+    ef[3] = 0.7 * o.mHind;
+    ef[4] = ef[5] = o.mFore;
+    ef[6] = o.mNeck;
+    ef[7] = 0.7 * o.mFore;
+    for (let i = 0; i < 16; i++) this.muscleTarget[i] = Math.max(this.muscleTarget[i], ef[i & 7]);
     const ease = Math.min(1, dt * 25);
     for (let i = 0; i < 16; i++) this.muscle[i] += (this.muscleTarget[i] - this.muscle[i]) * ease;
 
