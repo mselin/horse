@@ -10,13 +10,16 @@ and "Known gaps" at the end of `docs/MOTION-NOTES.md`.
 
 continue with improvements
 
-(Picked: suggested first PR 3 in `docs/IMPROVEMENTS.md`, keep the smoke test's screenshots as a CI artifact (docs/research/devops.md §11, step 1). Branch `smoke-screenshots` from `main` 0aea7ea. Owner-only settings O1–O7 are reported, never changed from here; no branch deletion.)
+(Picked: suggested first PR 4 in `docs/IMPROVEMENTS.md`, the motion quick wins: lean into turns at the physical angle about the ground (motion P2, and fix MOTION-NOTES), gallop trunk pitch larger and growing with speed (P1), speed changes locked to the stride by leg loads (P5), pastern near horizontal at the gallop (P9). Branch `motion-quick-wins` from `main` 0aea7ea. #26 (`smoke-screenshots`) waited for the owner's "merge it"; `main` was merged into it after #28 to resolve doc conflicts. Owner-only settings O1–O7 are reported, never changed from here; no branch deletion.)
 
 ## Plan
 
-1. `tests/smoke.mjs`: a PNG per pass in `smoke-screenshots/` (gitignored), `<pass>-failed.png` from a pass that throws; a failed screenshot is logged, not a failure. Check: local run passes with 3 PNGs showing the horse; a forced failure exits 1 and leaves `3-phone-failed.png`. **Done.**
-2. `ci.yml`: "Keep the smoke test's screenshots", `if: always()`, `actions/upload-artifact` v7.0.2 by SHA, `retention-days: 14`, `overwrite: true`. Check: actionlint and zizmor clean. **Done.**
-3. Docs (README smoke row, IMPROVEMENTS row and suggested PR 3, devops.md §11 status, this file), PR. Check: green, and the `smoke-screenshots` artifact listed on the PR run with 3 PNGs; merge when the owner says "merge it". PR #26: run 46771495120 green, artifact listed. **Waiting for "merge it".**
+0. Baseline (`main` 0aea7ea): `npm run test:motion` gait IK max walk 6.8, trot 8.1, canter 9.4, gallop 12.8 cm, slip max 4.0 cm (gallop), trunk accel 31.5; `npm run gait-timing` gallop pitch ±3.5° at 10/13.5/16 m/s, peak 0.78, head low 0.88/0.88/0.83. **Done.**
+1. P2 lean: `leanT = -atan(v·ω/g)·0.95`; roll the trunk about the ground (shift it inward by H·sin θ, lower it by H(1 − cos θ)). Check: scratch turn probe shows the lean ≈ 0.95 × ideal on the trot and canter circles; turn IK error and lateral slip no worse than baseline; test:motion passes. **Done:** lean 95 % of ideal (trot 12.2° vs 12.8°, full steer 19.7° vs 20.7°, gallop 8.2° vs 8.6°); turn IK mean trot 4.72 → 1.32, canter 4.33 → 1.62, gallop 3.51 → 2.19 cm; outside hooves swing higher by w·sin θ so the outside fore clears (RF mid-swing IK 9.9/12.8 cm at steer 0.6/1); gallop lateral slip 0.7 → 1.2 cm; test:motion passes.
+2. P1 gallop pitch: `pitchFast` in the gallop and NUMERIC_KEYS, lerped by `sv` in `pitchT`; re-check `nod`. Check: gait-timing ±6–7° at 10 m/s, ±9–10° at 16 m/s, peak near 0.78, head low 0.8–0.9; test:motion within LIMITS. **Done:** gallop `pitch` 0.095 → `pitchFast` 0.165, `nod` 0.5 → `nodFast` 0.7 (FAST_KEYS in gaits.js, lerped by `sv`): pitch ±6.6/8.4/9.6° at 10/13.5/16 m/s, peak 0.78; head swing ±19.7/18.7/18.8 cm, low at 0.88 (was ±19.9/18.0/17.2 at 0.88/0.88/0.83); test:motion canter 9.5, gallop 12.7, slip 3.3, accel 31.5.
+3. P5 speed steps gated by the previous frame's hind (speeding up) or fore (slowing) loads. Check: speed rises in steps locked to the stride; time to reach a target speed about the same; trunk accel no worse. **Done:** `speedGate` (Locomotion.js, set after the loads, used by the next frame's speed step) = load/mean, × `clamp((v−1)/2)` × `gaitBlend`. Scratch `speed.mjs`: at the gallop dv/dt is 4.1/10.0/7.5/1.9 by phase tenth 0–0.3 speeding up (hind stance) and −6.1/−6.1/−6.6 at 0.4–0.6 slowing (fore stance), main flat 3.0; time to target 0.50/0.63/1.00/2.33/1.65/0.98 s vs main 0.50/0.72/0.98/2.20/1.57/1.22. Scratch `robust.mjs` (12 start offsets): trunk accel median 31.6 (main 31.1), max 46.6 (main 32.4, limit 60).
+4. P9 `fetlockExtFast` (gallop 0.5 → ~0.82, canter 0.38 → 0.5), lerped by `this.sv`. Check: fetlock about 100–105° (pastern ~13° from horizontal) at mid-stance at 13.5 m/s; IK within LIMITS. **Done:** gallop `fetlockExt` 0.65 → `fetlockExtFast` 0.9, canter 0.5 (FAST_KEYS; `solveLeg` lerps by `this.sv`). Scratch `fetlock.mjs`, dorsal fetlock angle at mid-stance: gallop 111/105/101° at 10/13.5/16 m/s (main 122°), fore pastern 23/16/9° from horizontal (main 29–31°); canter 122° (main 129°). Fore mid-stance IK 0.4/0.8/1.2 cm, mean IK as main (2.55 vs 2.53 cm at 16 m/s). `bodyDrop` 0.135 halved the mid-stance IK but moved the robust gallop median 13.4 → 13.8: kept 0.12. Robust harness = step 3's figures; test:motion gallop 13.9, accel 31.6; gait-timing unchanged. Captures (scratch `pastern.cjs`): the fetlock sinks to a near-flat pastern at 16 m/s, skin follows cleanly.
+5. Docs (MOTION-NOTES turning and speed lines, IMPROVEMENTS rows 64–67 and suggested PR 4, motion.md status, this file), PR. Check: green; merge when the owner says "merge it". **Docs done** (MOTION-NOTES, IMPROVEMENTS, `docs/research/motion.md` Status lines and map, VIDEO-REFERENCE gallop "Later", gaits.js fetlock comment); #28 merged (7fac9de).
 
 ## Established
 
@@ -25,10 +28,14 @@ continue with improvements
 - **Bake cache:** IndexedDB, keyed by the sculpt; bump `v` (src/horse/cache.js:16, now 6) whenever bake output changes.
 - **Gaits:** parameter tables in `src/horse/gaits.js` (canter :84, gallop :132, thresholds :171). Duty falls from `duty` to `dutyFast` across each gait's speed range. Canter/gallop are defined for the right lead; `rockPeak`, `nodPeak`, `rockPivot`, `hindLag`, `headOpen`, `leadReach` drive the asymmetric gaits.
 - **Locomotion** (`src/horse/Locomotion.js`): per-leg cycles with catch-up in swing; leads via `role()` :204 (left lead = mirror table), strike-off anchor :283, flying change in a suspension :327, rocking pivot :470, hind follow-through :558, leg IK `solveLeg` :587 (hind hock opens with the stifle in stance).
+- **Turn lean** (Locomotion.js, `leanT`): `-atan(v·ω/g)·0.95`; the trunk rolls about the ground, shifted by H·sin θ and lowered by H(1 − cos θ), so the legs lean with it and their abduction stays near zero; positive lean is to the right (root z). Swing heights add the hoof's lateral offset × sin θ on the outside.
+- **Speed across a gait's range:** `this.sv = clamp((v − speed[0])/(speed[1] − speed[0]))`. `FAST_KEYS` in gaits.js (`pitchFast`, `nodFast`, `fetlockExtFast`) run from the slow-end key to the fast-end one by `sv`; `blendGait` falls back to the slow key for gaits without one.
+- **Speed gate (P5):** `speedGate` is set after the leg loads (per-leg `sin²(πs)`) and multiplies the next frame's speed step: hind load / stride mean when speeding up, fore load when slowing, faded in by `clamp((v − 1)/2)` × `gaitBlend`.
+- **Motion maxima are single frames and depend on the start phase.** Compare with a 12-offset harness (median and max) and with 600 fps runs to tell dt artefacts from real reach limits; `npm run test:motion` alone is one phase.
 - **Content-Security-Policy** (#25; `vite.config.js` `CSP`, `cspMeta()`): written into `dist/index.html` after `<meta charset>` at build time, with the SHA-256 of each inline script (the error-handler and the `nomodule` script); the dev server has none. `worker-src` needs `blob:` for the module-worker probe (src/support.js:87). `style-src 'self'`: lil-gui is built with `injectStyles: false` (src/main.js:416) and its stylesheet is `@import`ed first in `src/style.css` (lil-gui's `exports` has no CSS entry, hence the `node_modules` path; it must come first because its `.autoPlace` rule has the same specificity as ours). Setting `el.style` from JS is not affected; `setAttribute('style')` and `<style>` would be.
 - **lil-gui theme:** `src/style.css` targeted `.lil-gui.root`, but lil-gui 0.21 sets `.lil-root`, so the brown theme had never applied (panel showed lil-gui's default #1f1f1f). Fixed to `.lil-gui.lil-root`.
 - **Checks** (README.md:205): CI jobs Site checks (html-validate), Build and browser smoke test (`npm run test:motion`, `npm run build`, `npm run test:smoke`), All checks passed, Publish the horse (Pages, `main` only). Ruleset 27807252 requires both "Build and browser smoke test" and "All checks passed"; admins can bypass it (`bypass_mode: always`), so "no direct push" holds only by practice (docs/research/devops.md "Current state").
-- **Smoke screenshots:** `tests/smoke.mjs` writes `smoke-screenshots/*.png` (cleared at start) with `animations: 'disabled'`; CI uploads the directory as the `smoke-screenshots` artifact on every run (`if: always()`, 14 days, `overwrite: true` for re-runs). The `github-pages` artifact is separate.
+- **Smoke screenshots** (#26): `tests/smoke.mjs` writes `smoke-screenshots/*.png` (cleared at start) with `animations: 'disabled'`; CI uploads the directory as the `smoke-screenshots` artifact on every run (`if: always()`, 14 days, `overwrite: true` for re-runs). The `github-pages` artifact is separate. The zip host (`*.blob.core.windows.net`) is not reachable from this environment: read the upload step's log instead.
 - **Motion check limits** (tools/motion-check.mjs:14) and plan (:27); it also fails if a left-turn canter is not on the left lead.
 - **Gait dropdown** (src/main.js:249, :314): bound to `gaitShown`, which `setGaitIndex` keeps current, with lil-gui `listen()`; it used to be bound to a throwaway `{ gait: 'Standing' }`, so keys, the demo tour and `?gait=` never showed in it. Keys pressed while the panel has focus are ignored by design (src/main.js:258).
 - **Measuring tools in the repo:** `npm run gait-timing` (footfalls, duty, airborne share, pitch and head phase, tracking-up); `preview.html` with `?gait=…&speed=…`, `window.__step(dt)`, `?nohair`, `?gp=key:value,…` (README.md:220).
@@ -71,49 +78,47 @@ continue with improvements
   - #19 improvement research (`docs/IMPROVEMENTS.md`, `docs/research/`); #20 grass keyed to the camera (ccf667a); #22 grass-popping research (0ee4ea8); #23 grass grows in and sinks instead of popping (f53445b)
   - #21 CI hardening (bfc7bfa): tested `dist/` deployed by a deploy-only Pages job; its first `main` run 46623984753 deployed on the first try
   - #25 CSP and referrer `<meta>`, lil-gui stylesheet as a file and its theme fixed, `stats.js` without `innerHTML`, `rolldownOptions` (0aea7ea)
+  - #28 motion quick wins: turn lean at the physical angle about the ground, gallop pitch with speed, speed steps with the stride, flatter gallop pastern (7fac9de)
+  - #26 smoke-test screenshots as a CI artifact
 
 ## Changes
 
-- `horse`, branch `smoke-screenshots` (from `main` 0aea7ea): `tests/smoke.mjs` (`SHOTS`, `shoot()`, `open`), `.gitignore`, `.github/workflows/ci.yml` (upload step after `npm run test:smoke`), README CI table, IMPROVEMENTS, devops.md §11 status.
-- Merged: #21 `ci-hardening` (bfc7bfa); #22 (0ee4ea8); #23 (f53445b); #25 `csp-hygiene` (0aea7ea).
+- `horse`, #28 `motion-quick-wins` (from `main` 0aea7ea, merged as 7fac9de):
+  - 3a5a076: turn lean at 95 % of the physical angle, rolled about the ground, outside hooves swing higher (`Locomotion.js`); gallop `pitchFast` 0.165 and `nodFast` 0.7 with `FAST_KEYS` (`gaits.js`); `speedGate` (P5).
+  - 4c1bb5b: gallop `fetlockExt` 0.65 → `fetlockExtFast` 0.9, canter 0.5, lerped by `sv` in `solveLeg`.
+  - Docs: MOTION-NOTES (trunk row, lean, speed steps, pitch and pastern ticks, the lift-off known gap), IMPROVEMENTS (P1, P2, P5, P9 rows; suggested PRs 3 and 4), `docs/research/motion.md` (Status lines, map), VIDEO-REFERENCE (gallop "Later"), this file.
+- `horse`, #26 `smoke-screenshots` (from `main` 0aea7ea, `main` merged in after #28): `tests/smoke.mjs` (`SHOTS`, `shoot()`, `open`), `.gitignore`, `.github/workflows/ci.yml` (upload step after `npm run test:smoke`), README CI table, IMPROVEMENTS, devops.md §11 status.
+- Merged: #25 `csp-hygiene` (0aea7ea); #21 `ci-hardening` (bfc7bfa); #22 (0ee4ea8); #23 (f53445b).
 - Shared GLSL in `src/world/World.js`: `FADE_FN`, `GROUND_FN`, `GRASS_LIGHT`, `CANOPY_LIGHT`, `HAZE_PARS`/`HAZE_FRAGMENT`, `CLOUD_FN`, `HILL_COLOR`; `applyExposure()` in `src/main.js` must follow `world.setTimeOfDay`.
 
 ## Verification
 
-- `smoke-screenshots`, locally: `npm run build`; `npm run test:smoke` passed in 24 s with `1-no-webgl2.png` (640×360, the loader's message), `2-computer.png` (640×360, the horse cantering, HUD "Canter · right lead"), `3-phone.png` (1082×2202, low quality, touch controls; HUD still says Walk because `?still` draws no frame after the tap). Without `animations: 'disabled'` the computer frame showed the loader fading over the horse. Forced failure (tap on a missing button): exit 1, `3-phone-failed.png` written. actionlint and zizmor (offline) clean on `ci.yml`.
-- PR #26, run 46771495120 (1a8f15a): every check green; the upload step logged "there will be 3 files uploaded", 2,607,762 B, artifact `smoke-screenshots` (ID 15552631435) expires 2026-12-15. Not downloaded here: the zip comes from `productionresultssa13.blob.core.windows.net`, which this environment's network does not allow; the owner can open it from the run's Summary page.
-- #25 on `main`: run 46770272577 green and deployed; https://mselin.github.io/horse/ serves the CSP and referrer `<meta>` tags with `main-DXwmfUJj.js` and `main-Cv2N3lTQ.css`.
-- Grass fade (#23): 0 pops in the model at 30/60 fps; real renders 495,043 → 22,592 popped px/s at a gallop chase; grass cost +2 % (medium), +7 % (low) in software WebGL. Not verified: GPU and phone frame time; the side-by-side gallop video watched in motion (the owner has it).
-- Not verified for the CSP: Firefox and Safari (CI runs Chromium only).
+- `motion-quick-wins`, `npm run test:motion`: gait IK max walk 7.0, trot 8.0, canter 9.2, gallop 13.9 cm; trunk accel 31.6; gallop slip 3.2 cm (`main`: 6.8, 8.1, 9.4, 12.8; 31.5; 4.0). Gait-timing: gallop pitch ±6.6/8.4/9.6° at 10/13.5/16 m/s, peak 0.78, head low 0.88 (`main` ±3.5°).
+- Robust harness (scratch `mq/robust.mjs`, 12 start phases, median/max): walk 6.8/7.0, trot 7.7/8.1, canter 9.3/14.7, gallop 13.4/14.7, trunk accel 31.6/46.6 (`main` 31.1/32.4; limit 60), gallop slip 3.3/3.3.
+- Turn probe (scratch `mq/turn.mjs`): lean 95 % of ideal; turn IK mean trot 4.72 → 1.32, canter 4.33 → 1.62, gallop 3.51 → 2.19 cm; gallop lateral slip 0.7 → 1.2 cm. Speed probe (`mq/speed.mjs`) and fetlock probe (`mq/fetlock.mjs`): figures in Plan steps 3–4. Captures: pastern stills at 16 m/s (`mq/cmp-pastern.jpg`), skin follows the sunk fetlock cleanly.
+- Not verified: the gallop seen in motion at full speed; a turn seen from behind or the front; frame time on a phone; withers silhouette against `seg03`. Lift-off reach shortfall at 16 m/s, 60 fps: one frame of up to 19 cm in four strides (14.5 cm on `main`), a known gap in MOTION-NOTES.
+- `smoke-screenshots`: local smoke run wrote `1-no-webgl2.png`, `2-computer.png` (the horse cantering) and `3-phone.png`; a forced failure exited 1 and left `3-phone-failed.png`. PR run 46771495120 uploaded the 3 PNGs (2.6 MB) as `smoke-screenshots`. The `low` near field in `3-phone.png` still reads as tufts on bare ground from the phone's orbit.
+- Earlier, still unverified: GPU and phone frame time for the grass fade; CSP in Firefox and Safari.
 
 ## Dead ends
 
-- Grass popping: a fade in threshold space (`clamp((r − thin·(1+δ) + δ)/δ)`) is about 1.25 m long where the smoothstep is steepest, so at 30 fps the gallop still pops (42,900/s at δ 0.35); interpolating in `thin` space has the same problem. A wrap fade B metres wide shrank blades beside the camera (side cover −21 %). Applying one fade three times cubed it (a sim bug, not a method failure). A one-sided fade (ending at today's switch) thins the near field.
-- Real-render pop check: the total of changed pixels between consecutive frames does not separate `main` from the fade (parallax changes most pixels anyway); per-instance pixel counts from an ID buffer do. In that patch the render-only `dcam` uses (width, 1 px minimum, light blend) must follow the render camera, not the cull camera, or every blade changes width between the two renders.
-- Grass evenness: tight 4–12 clumps across the whole field read as tufts on sand from 10–20 m; a ground gap coefficient of 0.55 left too much bare ground showing; an outer tile of 17 m with the edge at 26 m left the high orbit's mid band bare; dropping the combs only at 0.25–0.5 (height/distance) still showed them as stars from the steep orbit.
-- `low` near tile 6.5 m with 65 % of the blades: dense at the camera but visibly thin just behind the horse (thinning starts at 0.55 × the half-width from the tile centre).
-
-- Skyline fins: brush heights straight from the hills' brush mask made flat-topped walls like rock ledges; lumps at 0.4/m made spires; crowns at 0.2/m with a square-root profile read as bushes.
-- Far combs: lit with `GRASS_LIGHT` they came out darker than the ground (no bowl term, sun attenuated low in the clump), so their outer end showed as a dark ring; `CANOPY_LIGHT` with an up normal matches. A wide flat comb body (notches at 22–42 % of the height, base as wide as the comb) read as crowns on plinths, and its straight dark bottom edge against the lighter ground in front showed as flat slabs; a fan (narrow base) with a ground-coloured base fixed both.
-- Hills: contour benches (`sin(height · 0.6)`) aliased into dotted, saw-toothed crests seen edge-on; removed. The fold divided by 6 was too weak to show draws (p5 −0.37, p95 0.24); /2.5 works. Haze K 0.45 with 150–250 m scale height left the hills grey. Far wind waves at ±28 % looked like flicker; ±8 % reads as wind.
-
-- Refining the whole grid around the head doubled vertices and bake time; a separate head mesh stitched to the body replaced it.
-- Zipping head and body by shortest rung diverged at the throat; merging the two boundary loops by angle works.
-- A carved eyelid crease pitted the surface; removed.
-- The green-screen clips are AI-generated (legs merge and multiply, no stride period): never measure them.
-- Our captures face right and the footage faces left: mirror ours (`ffmpeg -vf hflip`) before `headbob.py`, or it measures the tail as the head.
-- The no-reload Vite server (watching off) keeps serving the old modules after an edit: restart it before capturing, or pass the change with `?gp=`.
-- The silhouette "head vs neck" measure swings with the face angle, so it is unreliable for tuning the canter nod; use the skeleton measure from `npm run gait-timing`. Its head window must exclude pixels below the chest, or a reaching fore hoof gets counted.
-- "Lower the hip joint": the hip height (1.27 m) and segment lengths agree with published hindlimb data; the real cause was the hock being fixed in stance.
-- In the smoke test's phone pass, a Playwright tap on the running page took 30–40 s: software WebGL renders the Pixel viewport at about 1.3 s a frame and every protocol call waits for the main thread. The pass loads `?still` (one frame) instead.
-- Vite's dev server hot-reloads open pages on every edit, which kills Playwright captures; capture from a server with `hmr: false` and file watching off.
-- Journal hosts (pmc.ncbi.nlm.nih.gov, research-portal.uu.nl, pub.epsilon.slu.se) cannot be fetched from this environment; papers are cited from search summaries and marked as such.
-- Gallop trunk pitch: the only side-on gallop is `seg03` (desert). `wha-45m36s…` (snow gums) is mostly hidden by branches and 3/4; `wha-46m32s…` (alpine plain) is a distant herd, horses overlapping. Neither separates trunk pitch from neck motion.
-- The footage-analysis scripts (colour tracking, stride period, silhouette heights, phase-aligned pairs) lived in a session scratchpad and are not in the repo; recreate them if a measurement pass needs them.
+- Speed gate without the fade-in from 1–3 m/s: a walk start from a standstill lurches (the loads are near zero before the first stance). A plain strength multiplier (k = 0.6) in place of the fade keeps the lurch and weakens the steps.
+- Gallop `bodyDrop` 0.135 with the deeper fetlock: halves the mid-stance reach error but raises the robust gallop median 13.4 → 13.8 cm and the 13.5 m/s max; kept 0.12.
+- Tuning from a single `test:motion` run: maxima move by several cm with the start phase; use the robust harness.
+- Grass popping: a fade in threshold space (`clamp((r − thin·(1+δ) + δ)/δ)`) is about 1.25 m long where the smoothstep is steepest, so at 30 fps the gallop still pops; a one-sided fade thins the near field. Real-render pop checks need per-instance pixel counts from an ID buffer, not frame differences.
+- Grass evenness: tight 4–12 clumps across the field read as tufts on sand from 10–20 m; far combs lit with `GRASS_LIGHT` showed a dark ring; hills' contour benches aliased.
+- Refining the whole grid around the head doubled bake time; a separate stitched head mesh replaced it. A carved eyelid crease pitted the surface.
+- The green-screen clips are AI-generated: never measure them. Mirror our captures (`ffmpeg -vf hflip`) before `headbob.py`.
+- The no-reload Vite server (watching off) keeps serving old modules after an edit: restart it before capturing, or pass the change with `?gp=`. Vite's hot reload kills Playwright captures; capture from a server with `hmr: false`.
+- The silhouette "head vs neck" measure swings with the face angle; use the skeleton measure from `npm run gait-timing`.
+- "Lower the hip joint": the real cause was the hock being fixed in stance.
+- Smoke test phone pass: taps on the running page take 30–40 s in software WebGL; it loads `?still`.
+- Journal hosts cannot be fetched from here; papers are cited from search summaries and marked as such.
+- Gallop trunk pitch from footage: only `seg03` is side-on; the other gallop clips cannot separate pitch from neck motion.
 
 ## Next
 
-Merge https://github.com/mselin/horse/pull/26 (merge commit, `gh api -X PUT repos/mselin/horse/pulls/26/merge -f merge_method=merge -f sha=<head>`) only when the owner says "merge it" and its checks are green; then confirm `main`'s run uploads the artifact too. Candidate next tasks: GPU and phone frame time for the grass fade; the `low` near field seen from the phone's orbit (3-phone.png) still reads as tufts on bare ground; suggested PR 4 (motion quick wins).
+Confirm that `main`'s run after #26 uploads the `smoke-screenshots` artifact. Candidate next tasks from `docs/IMPROVEMENTS.md`: motion P3 (gallop footfalls spread with speed) or P4 (acceleration and braking posture); the lift-off reach shortfall at 16 m/s (P10 reach model); suggested PR 5 (startup overlap, hair LOD); the `low` near field seen from the phone's orbit; GPU and phone frame time for the grass fade.
 
 ## Subagent files
 

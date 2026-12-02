@@ -85,6 +85,7 @@ Ranking weighs visible gain on the live page (the demo cycles through the gaits 
 
 #### P1. Gallop trunk pitch: larger, and growing with speed (High, S, risk Low–Medium)
 
+- **Status.** Done in `motion-quick-wins`: `pitch` 0.095 at the slow end, `pitchFast` 0.165 at the fast end, give ±6.6/8.4/9.6° at 10/13.5/16 m/s with the peak at 0.78. `nod` rises from 0.5 to `nodFast` 0.7 with speed, so the head keeps swinging ±19–20 cm against the base of the neck (it fell to ±17 cm at 16 m/s with the bigger pitch alone). The withers silhouette against `seg03` was not re-measured.
 - **Evidence.**
   - Ours is ±3.5° at 10 m/s (gait-timing), from `pitch: 0.055` rad (gaits.js:147). The spring gain is about 1.1.
   - The Wilson/Witte SICB abstract gives a trunk pitch range of 12.6° at 9 m/s rising to 19.8° at 17 m/s, that is ±6.3° to ±9.9° (https://sicb.org/?p=32717, search summary).
@@ -105,6 +106,7 @@ Ranking weighs visible gain on the live page (the demo cycles through the gaits 
 
 #### P2. Lean into turns at the physical angle, about a ground-level axis (High, S, risk Low–Medium)
 
+- **Status.** Done in `motion-quick-wins` as proposed (approach 1–4): the lean is 95 % of atan(v·ω/g) (12.2° against 12.8° on the trot circle, 19.7° against 20.7° at full steer) and the trunk rolls about the ground. Mean reach error on turns fell from 4.7 to 1.3 cm (trot), 4.3 to 1.6 (canter) and 3.5 to 2.2 (gallop); the abduction clamp is not reached. The outside hooves swing higher by their lateral offset × sin θ so the outside fore clears the ground. No capture from behind yet.
 - **Evidence.**
   - `leanT = -clamp(v·ω/g, ±0.5)·0.55` (Locomotion.js:448). It is linear in v·ω/g and scaled by 0.55.
   - Measured: 7.2° against an ideal of 12.8° at a 6.5 m trot circle, and 11.9° against 20.7° at a 6.7 m canter circle.
@@ -162,6 +164,7 @@ Ranking weighs visible gain on the live page (the demo cycles through the gaits 
 
 #### P5. Speed changes locked to the stride by leg loads (Medium, S, risk Low)
 
+- **Status.** Done in `motion-quick-wins`: `speedGate` is the previous frame's hind (speeding up) or fore (slowing) load over its stride mean, faded in from 1 to 3 m/s and by `gaitBlend`, because from a standstill and across a gait change the loads say little about the stride. At the gallop dv/dt runs 2–10 m/s² in hind stance and −6 in fore stance (flat 3 on `main`); time to a target speed is within 0.1–0.2 s of before; trunk acceleration median 31.6 (31.1), max 46.6 over 12 start phases (limit 60).
 - **Evidence.** docs/MOTION-NOTES.md:136: "Speed changes are not yet quantised to the stride cycle, as RDR2 does." RDR2 quantises because it blends clips: speed and gait changes are synced to the phase so the clips do not pop (GDC 2021, search summary). Here the legs are procedural, so the physical version is both simpler and truer: the hinds propel in their stance and the fores brake in theirs.
 - **Approach.** At Locomotion.js:253–254, multiply the per-frame speed step by a gate. When speeding up the gate is `loads.H / meanH`; when slowing down it is `loads.F / meanF`. Both use the previous frame's loads, since loads are computed later, at :389–422. The mean rate stays the same, but speed changes come in pulses within each stride, which reads strongly at canter and gallop. Keep the existing intra-stride `surge` (:367) separate.
 - **Risk.** Low. At the walk the gate is close to 1 all the time.
@@ -232,6 +235,7 @@ Ranking weighs visible gain on the live page (the demo cycles through the gaits 
 
 #### P9. Pastern near horizontal at the gallop (Medium, S, risk Low–Medium)
 
+- **Status.** Done in `motion-quick-wins`: gallop `fetlockExt` 0.65 at the slow end to `fetlockExtFast` 0.9 at the fast end, canter 0.5. Mid-stance dorsal fetlock angle 111/105/101° at 10/13.5/16 m/s (122° on `main`), fore pastern 23/16/9° from horizontal; canter 122° (129°). `bodyDrop` stays 0.12: 0.135 halved the mid-stance reach error but raised the gallop's robust maximum. The fetlock still follows the sin² shape, not `leg.load` (approach 4).
 - **Evidence.** In stance, the fetlock extends by `fetlockExt · sin²(πs)` (Locomotion.js:602–606), with 0.5 at the gallop (gaits.js:141). From the rig's rest pastern (about 59° from horizontal, rig.js:45–53), that leaves the pastern about 30° from horizontal at mid-stance. Published values:
   - fetlock dorsal angles of about 97–106° at the gallop (Butcher & Ashley-Ross 2002, via https://ask.extension.org/kb/faq.php?id=112660, search summary)
   - a distal limb spring compressing 127 mm, with force linear in fetlock angle (McGuigan & Wilson 2003, JEB 206:1325, https://pubmed.ncbi.nlm.nih.gov/12624168, search summary)
@@ -312,19 +316,19 @@ Ranking weighs visible gain on the live page (the demo cycles through the gaits 
 
 | docs/MOTION-NOTES.md | Status | Proposal |
 | --- | --- | --- |
-| :136 Speed changes not quantised to the stride | ✗ | P5 (and P4 for the limits) |
+| :136 Speed changes not quantised to the stride | ✓ (`motion-quick-wins`) | P5 (and P4 for the limits) |
 | :143 Walk and trot nod tuned by eye | ~ | No change proposed: amplitudes are plausible (nose 8.4 cm, poll 6.6 cm at walk; nose 10.4 cm, poll 8.7 cm at trot). Rhodin 2022 gives timing (https://www.ncbi.nlm.nih.gov/pmc/articles/PMC9657284/, search summary) but no centimetre values were found. See Open questions. |
-| :163 Pastern not near horizontal at the gallop | ~ | P9 |
+| :163 Pastern not near horizontal at the gallop | ✓ (`motion-quick-wins`) | P9 |
 | :175 No chewing, lips or licking | ✗ | P7 |
 | :177 No muscle bulging | ✗ | P13 |
 | :178 No skin twitches | ✗ | P6 |
-| :181 Lean "tan θ ≈ v·ω/g" ✓ | wrong (55%) | P2 |
+| :181 Lean "tan θ ≈ v·ω/g" ✓ | ✓ (`motion-quick-wins`, 95 %) | P2 |
 | :183 No pivot about the forefeet | ✗ | P8 |
 | :185 Hinds at the reach limit at the canter | ~ | P10 |
 | :187 Reach caps the fast duty | gap | P10, P3 |
 | :188 Gallop end-of-stance slide | gap | P12 |
 | :189 LBS volume loss | gap | P13 |
-| Not on the checklist: gallop pitch | gap | P1 |
+| Not on the checklist: gallop pitch | ✓ (`motion-quick-wins`) | P1 |
 | Not on the checklist: gallop aerial time | gap | P3 |
 | Not on the checklist: acceleration and braking posture | missing | P4 |
 
@@ -366,7 +370,7 @@ The project is GPL-3.0-or-later (LICENSE, package.json). Anything shipped in it 
 
 ## Changes
 
-None, research only.
+None, research only. Later, P1, P2, P5 and P9 were implemented in `motion-quick-wins` (see their Status lines).
 
 ## Verification
 
