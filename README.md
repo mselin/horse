@@ -80,7 +80,13 @@ steer. **Freeform** (E, the panel's checkbox, the touch button or `?free`)
 leaves the horse to itself: it grazes, rests, wanders, trots, canters laps
 with bucks and leaps in them, sprints now and then, kicks out and rears, as
 the mood takes it and as much as its energy allows; the HUD shows what it is
-up to. Riding (a gait key or steering) takes the reins back. The action keys
+up to. **Random gaits** (the panel's checkbox under Freeform, or
+`?gaitevery=10-30`) makes it change gait at random instead, every so often
+within the range you set on the two sliders (5 s to 1 min; one number, as in
+`?gaitevery=20`, for a fixed interval): each change goes to one of the other
+four gaits, standing included, whatever its energy, and it still grazes,
+bucks, kicks and rears where the gait allows. Ticking it turns freeform on.
+Riding (a gait key or steering) takes the reins back. The action keys
 work at any time, in freeform and the demo too; a request the horse cannot
 take yet (a buck before the canter is reached) waits a few seconds. The panel has
 coat colours, white markings, time of day, mesh detail, a skeleton view and a
@@ -244,8 +250,12 @@ browser and the quality in use.
      energy level that fast work drains and rest restores, and by how long
      each mood has not come up. Each mood sets a gait, steers a wandering
      route (laps circle one way, so the lead follows) and now and then asks
-     for an action. `node tools/freeform-check.mjs` leaves it to itself for
-     20 simulated minutes with a seeded random source.
+     for an action. With **random gaits** (`setGaitEvery([lo, hi])`) each
+     gait lasts a random lo–hi seconds and the next is one of the other four,
+     as likely each; the moods of that gait carry on (standing picks among
+     graze, rest, kick and rear). `node tools/freeform-check.mjs` leaves it
+     to itself for 20 simulated minutes with a seeded random source, then
+     again with random gaits every 5–60 s.
    - See [docs/MOTION-NOTES.md](docs/MOTION-NOTES.md) for the analysis,
      the reference footage, and a realism checklist.
 6. **Mane and tail** (`Hair.js`):
@@ -326,7 +336,7 @@ scripts run, on the Node version in `.nvmrc`:
 | Job | What it checks |
 | --- | --- |
 | Site checks | HTML against the standard, with html-validate (pinned in the lockfile); `npm audit signatures` checks every installed package's npm registry signature and, where published, its provenance |
-| Build and browser smoke test | `npm run test:motion`, then `npm run build`, `npm run test:size` and `npm run test:smoke`. **The size check** fails if the gzipped JavaScript or CSS outgrows the budget in `tools/size-check.mjs`; raise it on purpose in the pull request that needs it. **The motion check** drives the locomotion headless through every gait, turns and a halt, and fails on reach error, planted-hoof slip, trunk acceleration spikes, NaNs, a horse that doesn't settle, or a canter on a left turn that isn't on the left lead; then **the freeform check** leaves the horse in freeform for 20 simulated minutes (seeded) and fails on a NaN, a hoof over 30 cm from its target, or a mood or action that never came up. **The smoke test** loads the built site in headless Chromium with software WebGL three times: without WebGL 2, where the loader must say why; on a computer, where it bakes the horse, canters, renders a frame and checks that the Gait dropdown shows the canter and no touch controls are shown; and as a phone (Pixel 7), which must start at low quality with the on-screen controls, and a tap on faster must take over from the demo tour. It fails on any page or console error, on any Content-Security-Policy violation, and if the built page carries no policy. **Its screenshots**, one per pass (and one from a pass that failed), are kept with every run, pass or fail, as the `smoke-screenshots` artifact for 14 days: open the run's Summary page to see the frame a pull request renders |
+| Build and browser smoke test | `npm run test:motion`, then `npm run build`, `npm run test:size` and `npm run test:smoke`. **The size check** fails if the gzipped JavaScript or CSS outgrows the budget in `tools/size-check.mjs`; raise it on purpose in the pull request that needs it. **The motion check** drives the locomotion headless through every gait, turns and a halt, and fails on reach error, planted-hoof slip, trunk acceleration spikes, NaNs, a horse that doesn't settle, or a canter on a left turn that isn't on the left lead; then **the freeform check** leaves the horse in freeform for 20 simulated minutes (seeded) and fails on a NaN, a hoof over 30 cm from its target, or a mood or action that never came up, and runs again with random gaits every 5–60 s, where it fails on a gait that never came up or a gait change more than 0.5 s early or 10 s late. **The smoke test** loads the built site in headless Chromium with software WebGL three times: without WebGL 2, where the loader must say why; on a computer, where it bakes the horse, canters, renders a frame and checks that the Gait dropdown shows the canter and no touch controls are shown; and as a phone (Pixel 7), which must start at low quality with the on-screen controls, and a tap on faster must take over from the demo tour. It fails on any page or console error, on any Content-Security-Policy violation, and if the built page carries no policy. **Its screenshots**, one per pass (and one from a pass that failed), are kept with every run, pass or fail, as the `smoke-screenshots` artifact for 14 days: open the run's Summary page to see the frame a pull request renders |
 | All checks passed | Succeeds only if every job above did. Merging requires it, and the ruleset also still requires Build and browser smoke test by name |
 | Publish the horse | On `main` only, after all checks pass: deploys with GitHub Pages, to https://mselin.github.io/horse/, the very `dist/` the smoke test loaded. The job only deploys (no checkout, no npm), so no dependency code runs where a Pages token can be minted |
 
