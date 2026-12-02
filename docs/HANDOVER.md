@@ -14,11 +14,11 @@ continue with improvements
 
 ## Plan
 
-0. Baseline on `main` 6dd6a55 (scratch `render/load.mjs`, `render/breakdown.mjs`; results `p5/load-base.jsonl`, `p5/bd-base.txt`). **Done** (Verification). Re-run on `main` ca74e08 before comparing, since the muscle bake adds an attribute.
-1. P3 startup: one memoised `IDBDatabase` opened before the renderer is built; the bake worker starts at once when the key is not in the `localStorage` hint, else only after a cache miss; the worker writes the cache itself (no page-thread copies) and keeps the 3 most recently used meshes; `renderer.compileAsync` for the world while the mesh loads and for horse and hair before the first frame. Check: warm and cold first frame earlier than baseline at every quality; switching quality and back does not re-bake; smoke test passes. **In progress**: `cache.js`, `horse.worker.js` and `Horse.js` `loadHorseMesh`/`bakeInWorker` (hint first; otherwise bake and lookup race, an `AbortController` terminates the bake on a hit) done, untested; `main.js` next (resumed after the freeform-gait side PR #31 opened).
-2. P2a hair LOD: draw only the first k strands (`setDrawRange`), k from the horse's height on screen, coverage boost scaled by 1/k; full count above a screen height. Check: triangles fall in wide shots; no visible change in close-ups; k changes smoothly (no popping).
-3. P2b shadow hair: a second mesh per group sharing the attributes, about 1/3 of the strands, wider, `castShadow` only, on layer 1; the sun's shadow camera renders layer 1. Check: shadow-pass triangles down by about 200k at `low`; mane and tail shadows look the same in captures.
-4. Docs (IMPROVEMENTS, `docs/research/render-perf.md` status, README "How it works" if loading changes, this file), PR. Check: green; merge when the owner says "merge it".
+0. Baseline on `main` (scratch `render/load.mjs`, `render/breakdown.mjs`). **Done.**
+1. P3 startup: one memoised `IDBDatabase` opened before the renderer; the bake worker starts at once unless the `localStorage` hint lists the key; the worker writes the cache itself and keeps the 3 most recently used meshes; `compileScene()` (`renderer.compileAsync` with `composer.readBuffer` bound) while the mesh loads. Check: first frame no later than `main` warm, earlier cold; switching quality and back does not re-bake. **Done** (Verification).
+2. P2a hair LOD (`lodRange`, `Hair.lod`): first k strands drawn, k = strand px / `LOD_PX` 0.6, at least `LOD_MIN` 0.25; the kept strands widen by 1/k and keep their coverage; the last `FADE` 4 % (at least 24) narrow to a pixel and fade. `?nohairlod` turns it off; stats show "N strands of M". Check: fewer triangles in wide shots, no visible change. **Done.**
+3. P2b shadow hair in the same mesh: `onBeforeShadow`/`onAfterShadow` draw `SHADOW_SHARE` 0.35 of the strands, widened by the depth material's `uLod`. Check: shadow hair triangles down, shadows look the same. **Done.**
+4. Docs (README loading, hair LOD, `?nohairlod`; IMPROVEMENTS P2/P3 rows; `docs/research/render-perf.md` status notes), PR. Check: green; merge when the owner says "merge it". **In progress.**
 
 ## Established
 
@@ -81,21 +81,26 @@ continue with improvements
 
 ## Changes
 
-- `horse`, `startup-hair-lod`: 0645636 WIP `cache.js` (memoised connection, `used` store, KEEP 3, `cacheWarm`, `cacheReady`, `cachePut` resolving once put() has copied, `cacheLikely`/`cacheHint` in localStorage, `FIELDS` exported) and `horse.worker.js` (stores, then transfers `FIELDS`, then closes); merge of `main` ca74e08 (`FIELDS` gains `muscle`, cache `v` 7).
-- `horse`, `freeform-gaits` (side task, owner's request "Freeform mode should also have option to randomly change gait at selected intervals, say from 5s to 1m."): 172441b, PR #31 open, checks running; merge only on the owner's word. Touches `Freeform.js`, `main.js` (state, GUI after "Freeform (E)"), `tools/freeform-check.mjs`, `package.json`, README, MOTION-NOTES: expect a small merge in `main.js` here once it lands.
+- `horse`, `startup-hair-lod`: 0645636 WIP `cache.js` (memoised connection, `used` store, KEEP 3, `cacheWarm`, `cacheReady`, `cachePut`, `cacheLikely`/`cacheHint`, `FIELDS` exported) and `horse.worker.js`; merge of `main` ca74e08; 70a467c loader bakes and looks up the cache side by side; next commit: `src/main.js` (`meshP` early, `compileScene`, `hair.lodOn`, stats), `src/horse/Hair.js` (LOD and shadow LOD), `src/stats.js` (Hair row "N strands of M"), README, IMPROVEMENTS, render-perf.
+- `horse`, `freeform-gaits` (side task, owner's request "Freeform mode should also have option to randomly change gait at selected intervals, say from 5s to 1m."): 172441b, PR #31 green; merge only on the owner's word. Touches `main.js` too: expect a small merge here once it lands.
 - Merged: #30 back and muscles (ca74e08), #29 freeform (30cc18f), #28 motion quick wins (7fac9de), #26 smoke screenshots, #25 CSP (0aea7ea), #21 CI hardening (bfc7bfa), #22 (0ee4ea8), #23 (f53445b).
 - `video-snippets` 4903fd2: `video/README.md` labels the 14 `fast-racehorse-doing-laps` clips.
 - Shared GLSL in `src/world/World.js`: `FADE_FN`, `GROUND_FN`, `GRASS_LIGHT`, `CANOPY_LIGHT`, `HAZE_PARS`/`HAZE_FRAGMENT`, `CLOUD_FN`, `HILL_COLOR`; `applyExposure()` in `src/main.js` must follow `world.setTimeOfDay`.
 
 ## Verification
 
-- Baseline `main` 6dd6a55, headless Chromium, software WebGL, 1280×720 (`p5/load-base.jsonl`): first frame cold low 9.5 s, medium 12.9 s, high 15.1 s; warm medium 2.7 s, high 2.7 s, low 9.4 s (warm low baked again: the page-thread `cachePut` of copies was probably cut off when the page closed). Warm: "Loaded from cache" at about 1.3 s, ready +0.3 s, first frame +1.1 s (shader compile). Cold: IndexedDB opened at DCL, the worker script fetched at about 1.5 s.
-- Breakdown (`p5/bd-base.txt`, relative ms per frame in software GL): hair is 618k triangles at low (all 1.31 M), 988k at medium (2.29 M), 1.24 M at high (3.08 M); without hair the frame takes about 0.65 of the time. Shadow casters: horse body, hair groups 93.5k + 6.3k + 209k at low.
-- `muscle-motion` (#30) checks, for the record: `npm run test:motion` walk 0.45/7.2, trot 0.55/7.4, canter 1.19/9.2, gallop 1.72/13.9 cm; js 232.8 of 240 kB.
-- Not verified: anything on this branch's code yet.
+- Headless Chromium, software WebGL (SwiftShader, no parallel shader compile), 4 cores, 1280×720. Times are relative only.
+- P3 A/B, 2 rounds (`p5/load-ab.jsonl`, `render/load-sum.py`), first frame `main` → branch: cold low 9.3/10.2 → 9.5/9.1 s, medium 13.2/14.2 → 12.9/12.5 s, high 16.7/15.5 → 15.8/15.3 s; warm cache hits 2.7–3.0 s on both. Ready → first frame cold 1.0–1.15 s → 0.35–0.45 s. Worker start 1.3–1.6 s → 90 ms; IndexedDB open 210–340 → 75–95 ms. `main` missed its cache on 2 of 6 warm loads, the branch on none.
+- Quality switch (`render/load-seq.mjs`, one profile): low → medium → low → medium bakes only on the first visit to each; warm switch first frame 2.8 s (low), 3.2 s (medium). (`render/qswitch.mjs` showed 15 s: an artefact of no `&still` and rAF polling.)
+- Hair LOD at low (`render/hairlod.mjs`): full hair 617,600 triangles (colour 308,800, shadow 308,800); with the LOD the shadow is 112,468; default view (d 7.12 m) k 0.82/0.59/0.79, 8,005 of 10,100 strands, frame 1,309,299 → 1,048,561 triangles (−20 %), 2804 vs 3243 ms; 12 m 4,794 strands, 2324 vs 2639 ms; 20 m 2,919 strands, 2122 vs 2419 ms; close-up all strands, same time within noise. Medium and high: `p5/hairlod-mh.jsonl`.
+- Looks: close-up identical; default and 12 m match by eye (`tools/abcrop.py`, pixels off by > 10: 631 and 405 of 921,600); hair shadows from four sides in one page (`render/hairshadow.mjs`) differ by at most 77 pixels.
+- `npm run test:motion` passes (walk 0.45/7.2, trot 0.55/7.4, canter 1.19/9.2, gallop 1.72/13.9 cm; freeform unchanged); `npm run test:smoke` passes; build js 220.1 of 240 kB gzip, css 4.5 of 6.
+- Not verified: GPU and phone frame time and shader compile time; real-browser IndexedDB timing.
 
 ## Dead ends
 
+- Hair LOD that boosts `vHairCover` by count/k instead of widening: overlapping strands of one alpha share one alpha-to-coverage mask, so the tail and mane at 12 m read denser and more solid than without the LOD.
+- Comparing whole frames across page loads: film grain (`grade uTime`) differs; compare within one page.
 - Speed gate without the fade-in from 1–3 m/s: a walk start from a standstill lurches (the loads are near zero before the first stance). A plain strength multiplier (k = 0.6) in place of the fade keeps the lurch and weakens the steps.
 - Gallop `bodyDrop` 0.135 with the deeper fetlock: halves the mid-stance reach error but raises the robust gallop median 13.4 → 13.8 cm and the 13.5 m/s max; kept 0.12.
 - Tuning from a single `test:motion` run: maxima move by several cm with the start phase; use the robust harness.
@@ -112,7 +117,7 @@ continue with improvements
 
 ## Next
 
-Wire `src/main.js`: start `loadHorseMesh(cell, cb)` right after `Q`/`cell` are known (main.js:49, before the renderer at :55) with a `.catch(() => {})` guard, and await it at the loading section (:146); `renderer.compileAsync(scene, camera)` for the world while the mesh loads and again after horse and hair are added, before the hair settles (:587). three.js 0.187. Then re-run `render/load.mjs` against built `dist/` of `main` and of this branch.
+Commit by file name (`src/main.js`, `src/horse/Hair.js`, `src/stats.js`, README, `docs/IMPROVEMENTS.md`, `docs/research/render-perf.md`, this file), push, open the PR, wait for green; merge when the owner says "merge it". When #31 lands, merge `main` in (small `main.js` conflict). Candidate next tasks: P1 precomputed bake, P6 contact occlusion, P4 adaptive pixel ratio (`docs/IMPROVEMENTS.md`).
 
 ## Subagent files
 

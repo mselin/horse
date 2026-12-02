@@ -49,6 +49,16 @@ const quality = autoQuality ? defaultQuality(support) : params.get('quality');
 const Q = QUALITY[quality];
 const cell = Q.cell;
 
+// Start on the horse mesh at once: the cache lookup or the bake worker runs
+// while the renderer, the world and their shaders are set up below.
+const loadFill = document.getElementById('loadFill');
+const loadStage = document.getElementById('loadStage');
+const meshP = loadHorseMesh(cell, (p, label) => {
+  loadFill.style.width = `${Math.round(p * 100)}%`;
+  loadStage.textContent = `${label}…`;
+});
+meshP.catch(() => {}); // a failure is shown where it is awaited (Loading)
+
 // ---------------------------------------------------------------------------
 // Renderer & post-processing
 // ---------------------------------------------------------------------------
@@ -136,17 +146,26 @@ addEventListener('resize', () => {
   composer.setSize(innerWidth, innerHeight);
 });
 
+// Compiles the scene's shaders ahead of the first frame, off the page thread
+// where the browser has KHR_parallel_shader_compile. The scene is drawn into the
+// composer's target, and the target picks the variant (no tone mapping, linear
+// output), so it is bound while compiling. Shadow-pass shaders still compile
+// on the first frame.
+function compileScene() {
+  const prev = renderer.getRenderTarget();
+  renderer.setRenderTarget(composer.readBuffer);
+  const done = renderer.compileAsync(scene, camera);
+  renderer.setRenderTarget(prev);
+  return done;
+}
+
 // ---------------------------------------------------------------------------
 // Loading
 // ---------------------------------------------------------------------------
-const loadFill = document.getElementById('loadFill');
-const loadStage = document.getElementById('loadStage');
+compileScene(); // the world's shaders, while the mesh loads
 let baked;
 try {
-  baked = await loadHorseMesh(cell, (p, label) => {
-    loadFill.style.width = `${Math.round(p * 100)}%`;
-    loadStage.textContent = `${label}…`;
-  });
+  baked = await meshP;
 } catch (err) {
   const low = new URLSearchParams(params);
   low.set('quality', 'low');
@@ -193,6 +212,7 @@ scene.add(horse.group);
 const loco = new Locomotion(horse);
 const free = new Freeform(loco);
 const hair = new Hair(horse, { color: state.mane, density: Q.hair });
+hair.lodOn = !params.has('nohairlod'); // ?nohairlod draws every strand at any distance
 const facial = addFacialHairs(horse);
 scene.add(hair.group);
 const skeletonHelper = new THREE.SkeletonHelper(horse.mesh);
@@ -205,7 +225,8 @@ const perf = new PerfStats(renderer, {
     quality: autoQuality ? `${quality} (auto)` : quality,
     browser: `${support.browser}${touch.shown ? ' · touch' : ''}`,
     vertices: horse.geometry.attributes.position.count,
-    strands: state.hair ? hair.strandCount : 0,
+    strands: state.hair ? hair.strandsDrawn || hair.strandCount : 0, // drawn, after the level of detail
+    strandsAll: hair.strandCount,
     grass: Q.grass,
     sim: `${state.slowmo > 1 ? `${+state.slowmo.toFixed(1)}× slow · ` : ''}step ${(simDt * 1000).toFixed(2)} ms`,
   }),
@@ -584,6 +605,8 @@ const hudSpeed = document.getElementById('hudSpeed');
 const clock = new THREE.Timer();
 const vel = new THREE.Vector3();
 
+// the horse's and hair's shaders compile while the hair settles
+const compiled = compileScene();
 // settle hair before the first frame
 horse.group.updateMatrixWorld(true);
 for (let i = 0; i < 90; i++) hair.update(1 / 60, vel, world.sunDir.clone().negate());
@@ -619,6 +642,7 @@ if (params.has('capture')) {
     return renderer.domElement.toDataURL('image/jpeg', 0.88);
   };
 }
+await compiled;
 document.getElementById('loader').classList.add('done');
 hud.classList.remove('hidden');
 window.__ready = true;

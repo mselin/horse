@@ -29,8 +29,10 @@ npm run dev
 ```
 
 Open the printed URL. The first load bakes the mesh in a Web Worker (a few
-seconds). The result is cached in IndexedDB, so later loads are instant until
-the sculpt changes.
+seconds), which starts while the page is still building the scene; the shaders
+compile while the mesh loads. The worker caches the result in IndexedDB, keeping
+the three most recently used meshes, so later loads and switching quality back
+and forth skip the bake until the sculpt changes.
 
 `npm run build` produces a static site in `dist/`.
 
@@ -97,7 +99,8 @@ triangles, shader programs, geometries and textures, JavaScript memory
 (Chromium), and the horse's vertex, hair-strand and grass counts.
 
 URL options: `?quality=low|medium|high`, `?coat=bay`, `?cam=cinematic`, `?nodemo`, `?free`, `?slow=1..16`,
-`?dirt=0..1`, `?sweat=0..1`, `?stats`, `?touch=0|1`. Close-up camera shots: `?cam=cinematic&shot=5` (eye),
+`?dirt=0..1`, `?sweat=0..1`, `?stats`, `?touch=0|1`, `?nohairlod` (every hair
+strand at any distance). Close-up camera shots: `?cam=cinematic&shot=5` (eye),
 `6` (shoulder), `7` (fore legs), `8` (hindquarters), `9` (muzzle). The orbit
 camera zooms in to 30 cm.
 
@@ -264,6 +267,12 @@ browser and the quality in use.
    - Strands thinner than a pixel are drawn one pixel wide with matching
      coverage, so the hair stays silky at any distance instead of
      flickering.
+   - Level of detail: once a strand would be under 0.6 px wide, fewer,
+     wider strands are drawn with the same coverage, down to a quarter of
+     them; the last few fade out instead of popping. The shadow map draws
+     35 % of the strands, widened to match. At the default view on `low`
+     this draws about 8,000 of 10,100 strands and cuts the frame's
+     triangles by a fifth; close-ups draw them all.
 7. **World** (`src/world/World.js`):
    - physical sky with clouds and sky-based lighting
    - golden-hour sun with shadows following the horse
