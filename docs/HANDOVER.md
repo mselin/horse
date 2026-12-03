@@ -18,7 +18,7 @@ continue with improvements
 2. Shader: coat material replaces `skinning_vertex`/`skinnormal_vertex` with CoR (blended bone quaternions `uBoneQ`, sign-aligned, about p*); a body `customDepthMaterial` with the same skinning; `?lbs` (main and preview) switches back for A/B. Check: smoke passes, no NaN. **Done** (`src/horse/cor.js`, coat.js, Horse.js).
 3. Hair roots (`Hair.js` `skinRoots`) skinned the same way, so the mane stays on the crest. Check: roots on the skin in a gallop capture. **Done:** crest and dock close-ups at `gallop&t=2.0` show the roots on the skin.
 4. Verify: distance-to-bone ratio at the elbow and stifle (rest vs pose, LBS vs CoR), captures `legs|hindlegs|rq34|side` at `gallop&t=2.0`/`2.12`, `test:smoke`, `test:motion`, `test:size`. Check: ratio closer to 1, no new artefacts. **Done** (figures under Verification).
-5. Docs (README "How it works", IMPROVEMENTS row and PR 8, look.md status, MOTION-NOTES known gap), PR, checks green; merge on "merge it". **Docs done;** PR next.
+5. Docs (README "How it works", IMPROVEMENTS row and PR 8, look.md status, MOTION-NOTES known gap), PR, checks green; merge on "merge it". **Docs done; PR [#35](https://github.com/mselin/horse/pull/35) open,** checks running.
 
 ## Established
 
@@ -93,7 +93,7 @@ continue with improvements
 
 ## Changes
 
-- `horse`, `cor-skinning` (from `main` d3a07ca): ac556d0 bake (`centresOfRotation`, format 2, cache v9, `tools/bake.mjs` LIMIT `cor`); then `src/horse/cor.js` (new), `coat.js` (`JIGGLE`, `uBoneQ`/`uLbs`, `createCoatDepthMaterial`), `Horse.js` (`cor` attribute, `boneRot`, depth material, `setLbs`), `Hair.js` (`skinRoots`), `main.js`/`preview.js` (`?lbs`); README (bake section, URL options, preview params, file name `-2.bin`), IMPROVEMENTS (look-1 row, PR 8, interactions), look.md #1 status, MOTION-NOTES (table row, checklist ✓, gap removed), motion.md P13 map, render-perf.md file name. PR not yet opened.
+- `horse`, `cor-skinning` (from `main` d3a07ca): ac556d0 bake (`centresOfRotation`, format 2, cache v9, `tools/bake.mjs` LIMIT `cor`); then `src/horse/cor.js` (new), `coat.js` (`JIGGLE`, `uBoneQ`/`uLbs`, `createCoatDepthMaterial`), `Horse.js` (`cor` attribute, `boneRot`, depth material, `setLbs`), `Hair.js` (`skinRoots`), `main.js`/`preview.js` (`?lbs`); README (bake section, URL options, preview params, file name `-2.bin`), IMPROVEMENTS (look-1 row, PR 8, interactions), look.md #1 status, MOTION-NOTES (table row, checklist ✓, gap removed), motion.md P13 map, render-perf.md file name: 44f85e8. PR [#35](https://github.com/mselin/horse/pull/35).
 - Merged #34 `precomputed-bake` (d3a07ca): new `src/horse/bakefile.js` (codec, `fetchBake`) and `tools/bake.mjs` (build step, `npm run bake`); `horse.worker.js` (file first, lazy bake/anatomy/cache imports, 'nofile'), `Horse.js` and `main.js` (`meshSource`, `?bakefile=0`), `preview.js` (`?bakefile`), `cache.js` (`sculptKey` rounds to 9 digits), `tests/smoke.mjs` (asserts the source per pass), `tools/size-check.mjs` (JS 245 kB, `BAKE_BUDGET` 3.6 MB), `package.json` (`build` bakes first), `.gitignore` (`public/bake/`), ci.yml comments; README run/bake/preview/CI sections, `docs/IMPROVEMENTS.md` P1 row, CSP and JS-budget notes, PR 7 done; `docs/research/render-perf.md` P1 status. 
 - Merged: #33 look shaders (7c3cfea), #27 Dependabot (c5f05f6), #32 (e9d2ccd), #31 (8d7c602), #30 (ca74e08), #29 (30cc18f), #28 (7fac9de), #26, #25 (0aea7ea), #21 (bfc7bfa), #22 (0ee4ea8), #23 (f53445b).
 - `video-snippets` 4903fd2: `video/README.md` labels the 14 `fast-racehorse-doing-laps` clips.
@@ -132,7 +132,7 @@ continue with improvements
 
 ## Next
 
-Commit steps 2–5 on `cor-skinning`, push, open the PR (`gh api repos/mselin/horse/pulls`), watch its checks; merge only on the owner's "merge it". After that: sharp-SDF normals (look 2) and the screenshot baselines (rest of suggested PR 8).
+Watch the checks of PR [#35](https://github.com/mselin/horse/pull/35) (`cor-skinning`); fix on the branch if one fails; merge (merge commit) only on the owner's "merge it". After that: sharp-SDF normals (look 2) and the screenshot baselines (rest of suggested PR 8).
 
 ## Subagent files
 
