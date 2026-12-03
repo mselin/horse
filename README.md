@@ -28,13 +28,18 @@ npm install
 npm run dev
 ```
 
-Open the printed URL. The first load bakes the mesh in a Web Worker (a few
-seconds), which starts while the page is still building the scene; the shaders
-compile while the mesh loads. The worker caches the result in IndexedDB, keeping
+Open the printed URL. The page loads the horse's mesh in a Web Worker, which
+starts while the page is still building the scene; the shaders compile while
+the mesh loads. The worker first fetches the mesh baked for this sculpt and
+quality at build time (`bake/<sculpt key>-1.bin`, 1.4–3.0 MiB). Without one,
+as on the dev server until `npm run bake` has run, or after a sculpt change,
+it bakes the mesh itself (a few seconds) and caches it in IndexedDB, keeping
 the three most recently used meshes, so later loads and switching quality back
-and forth skip the bake until the sculpt changes.
+and forth skip the bake until the sculpt changes. `?bakefile=0` skips the file.
 
-`npm run build` produces a static site in `dist/`.
+`npm run build` bakes the mesh for every quality into `public/bake/`
+(`tools/bake.mjs`; about 20 s, and only again when the sculpt or the bake's
+code changes), then produces a static site in `dist/`.
 
 ### Controls
 
@@ -155,6 +160,13 @@ browser and the quality in use.
    tangents, ambient occlusion and curvature are baked from the distance
    field, and so is a muscle map: each vertex's muscle group (`muscles.js`)
    with a mask that rises over 6 cm from the group's edge and its slope.
+   The build runs the same bake in Node and ships it (`bakefile.js`): every
+   channel quantised to 16 bits over its own range, each vertex predicted
+   from the mean of its already written neighbours, the triangles coded
+   against the last 32 vertices used, and the result gzipped, which the
+   browser unpacks with `DecompressionStream` in about 0.2 s. The build
+   decodes each file again and fails if any channel drifts past its limit
+   (positions 40 µm, normals 0.09°).
 4. **Coat** (`coat.js`, `FacialHairs.js`): physical material with
    - colour presets based on coat genetics, black points and white markings
      painted on the rest-pose skin
@@ -362,7 +374,7 @@ scripts run, on the Node version in `.nvmrc`:
 | Job | What it checks |
 | --- | --- |
 | Site checks | HTML against the standard, with html-validate (pinned in the lockfile); `npm audit signatures` checks every installed package's npm registry signature and, where published, its provenance |
-| Build and browser smoke test | `npm run test:motion`, then `npm run build`, `npm run test:size` and `npm run test:smoke`. **The size check** fails if the gzipped JavaScript or CSS outgrows the budget in `tools/size-check.mjs`; raise it on purpose in the pull request that needs it. **The motion check** drives the locomotion headless through every gait, turns and a halt, and fails on reach error, planted-hoof slip, trunk acceleration spikes, NaNs, a horse that doesn't settle, or a canter on a left turn that isn't on the left lead; then **the freeform check** leaves the horse in freeform for 20 simulated minutes (seeded) and fails on a NaN, a hoof over 30 cm from its target, or a mood or action that never came up, and runs again with random gaits every 5–60 s, where it fails on a gait that never came up or a gait change more than 0.5 s early or 10 s late. **The smoke test** loads the built site in headless Chromium with software WebGL three times: without WebGL 2, where the loader must say why; on a computer, where it bakes the horse, canters, renders a frame and checks that the Gait dropdown shows the canter and no touch controls are shown; and as a phone (Pixel 7), which must start at low quality with the on-screen controls, and a tap on faster must take over from the demo tour. It fails on any page or console error, on any Content-Security-Policy violation, and if the built page carries no policy. **Its screenshots**, one per pass (and one from a pass that failed), are kept with every run, pass or fail, as the `smoke-screenshots` artifact for 14 days: open the run's Summary page to see the frame a pull request renders |
+| Build and browser smoke test | `npm run test:motion`, then `npm run build`, `npm run test:size` and `npm run test:smoke`. **The size check** fails if the gzipped JavaScript or CSS, or the largest baked mesh, outgrows the budget in `tools/size-check.mjs`; raise it on purpose in the pull request that needs it. **The motion check** drives the locomotion headless through every gait, turns and a halt, and fails on reach error, planted-hoof slip, trunk acceleration spikes, NaNs, a horse that doesn't settle, or a canter on a left turn that isn't on the left lead; then **the freeform check** leaves the horse in freeform for 20 simulated minutes (seeded) and fails on a NaN, a hoof over 30 cm from its target, or a mood or action that never came up, and runs again with random gaits every 5–60 s, where it fails on a gait that never came up or a gait change more than 0.5 s early or 10 s late. **The smoke test** loads the built site in headless Chromium with software WebGL three times: without WebGL 2, where the loader must say why; on a computer, where the horse must come from the baked file, canters, renders a frame and checks that the Gait dropdown shows the canter and no touch controls are shown; and as a phone (Pixel 7), which must start at low quality with the on-screen controls, and a tap on faster must take over from the demo tour; it bakes the horse in its worker (`?bakefile=0`), and a reload must load it from IndexedDB. It fails on any page or console error, on any Content-Security-Policy violation, and if the built page carries no policy. **Its screenshots**, one per pass (and one from a pass that failed), are kept with every run, pass or fail, as the `smoke-screenshots` artifact for 14 days: open the run's Summary page to see the frame a pull request renders |
 | All checks passed | Succeeds only if every job above did. Merging requires it, and the ruleset also still requires Build and browser smoke test by name |
 | Publish the horse | On `main` only, after all checks pass: deploys with GitHub Pages, to https://mselin.github.io/horse/, the very `dist/` the smoke test loaded. The job only deploys (no checkout, no npm), so no dependency code runs where a Pages token can be minted |
 
@@ -392,7 +404,8 @@ request). Security problems can be reported privately: see
 `?blink=0..1` to hold the lids part-closed, `?flare=0..1` to hold the nostrils
 flared, `?nohair` to leave out mane and tail, `?bulge=0.02` to set the
 muscle swelling in metres and `?bulge=0` to turn it off, `?blaze=0` to hide
-the blaze). `window.__preview.shot(view, variant)` renders any of the views,
+the blaze, `?bakefile` to load the mesh from the built file rather than
+bake it). `window.__preview.shot(view, variant)` renders any of the views,
 or a `[position, target]` pair, from one bake and returns a PNG data URL;
 the variants are `flip` (hair lay reversed) and `back` (sun behind the
 horse). With `?gait=…`,

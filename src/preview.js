@@ -1,10 +1,13 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 Mika Selin
 // Debug page: bakes the horse and renders it from fixed views (?view=side|front|back|top|q34|head|legs)
+// ?cell=0.009 (m), ?bakefile to load the baked file instead, ?wire
 import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 import { bakeInWorker, Horse } from './horse/Horse.js';
+import { bakeFile } from './horse/bakefile.js';
+import { sculptKey } from './horse/cache.js';
 import { Locomotion } from './horse/Locomotion.js';
 import { GAITS } from './horse/gaits.js';
 import { Hair } from './horse/Hair.js';
@@ -15,6 +18,8 @@ const params = new URLSearchParams(location.search);
 const view = params.get('view') || 'side';
 const cell = parseFloat(params.get('cell') || '0.009');
 const wire = params.has('wire');
+// ?bakefile: load the file the build baked (bakefile.js) instead of baking here
+const file = params.has('bakefile') ? new URL(bakeFile(sculptKey(cell)), document.baseURI).href : null;
 
 const renderer = new THREE.WebGLRenderer({ antialias: true, preserveDrawingBuffer: true });
 renderer.setPixelRatio(1);
@@ -78,8 +83,8 @@ const status = document.createElement('div');
 status.style.cssText = 'position:fixed;left:8px;top:8px;font:12px monospace;color:#000';
 document.body.appendChild(status);
 
-const baked = await bakeInWorker(cell, (p, l) => (status.textContent = `${l} ${(p * 100) | 0}%`));
-status.textContent = `verts ${baked.positions.length / 3}`;
+const baked = await bakeInWorker(cell, (p, l) => (status.textContent = `${l} ${(p * 100) | 0}%`), { file });
+status.textContent = `verts ${baked.positions.length / 3} (${baked.source})`;
 const horse = new Horse(baked, { coat: params.get('coat') || 'chestnut' });
 if (wire) horse.material.wireframe = true;
 scene.add(horse.group);

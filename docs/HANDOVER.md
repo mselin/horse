@@ -10,22 +10,23 @@ and "Known gaps" at the end of `docs/MOTION-NOTES.md`.
 
 continue with improvements
 
-(Picked: suggested PR 6 in `docs/IMPROVEMENTS.md`, the look shader batch: close-range coat strands (look 3), lay-aware coat specular (look 4), facial hairs as lit, tapered, coverage-faded strands (look 5), muzzle skin (look 8); details in `docs/research/look.md` §3, §4, §5, §8. Branch `look-shaders` from `main` e9d2ccd. Merge only when the owner says "merge it". Owner-only settings O1–O7 are reported, never changed from here; no branch deletion.)
+(Picked: suggested PR 7 in `docs/IMPROVEMENTS.md`, the precomputed bake (render P1), with our own gzip codec instead of meshopt, so no WebAssembly and no CSP change. Branch `precomputed-bake` from `main` c5f05f6. Merge only when the owner says "merge it". Owner-only settings are reported, never changed from here; no branch deletion.)
 
 ## Plan
 
-0. Preview hooks for captures: `window.__preview.shot(view, variant)` renders any view (or a `[position, target]` pair) from one bake (variants: `flip` = hair tangent negated, `back` = back-lit sun); `?blaze=0`. Baselines on `main` for chestnut, dapple grey and chestnut with blaze. **Done.**
-1. Look 3 strands (`coat.js` strandField and micro-detail): per-strand length, width, turn; gaps take light; a finest octave below about 0.3 mm/px. Check: eyeclose/hindlegs lose the wood grain; side and q34 near unchanged; a dolly-in shows no pop. **Done** (dolly-in 3 → 0.12 m on eye, hind legs, muzzle: no switch; pale grazing-angle chips below 0.2 m are on `main` too).
-2. Look 4 lay-aware specular (`RE_Direct_Coat`). Check: q34 vs q34 `flip` differ; front- and back-lit pairs plausible. **Done** (0.15 vs 0.05 on `main`; back-lit reviewed, no retune).
-3. Look 8 muzzle: wrap scatter by curvature, sparse short hairs, moist rim and lip line. Check: muzzle views for chestnut, grey, blaze. **Done**; mottling (d) left.
-4. Look 5 facial hairs (`FacialHairs.js` `strandMaterial`): Kajiya-Kay lit, root-to-tip shade, coverage alpha by pixel size, taper to 40 %. Check: eyeclose, muzzle, muzzleside, ear. **Done** (whiskers widened to 0.26–0.38 mm after the first pass read too faint side-on).
-5. Verify and ship: before/after sheets, frame time, `npm run build`, `test:size`, `test:smoke`, `test:motion`; README, IMPROVEMENTS rows, look.md status notes; PR. Check: green; merge when the owner says "merge it". Done: build, test:size, test:smoke and test:motion pass; PR open, waiting for checks.
+1. Codec `src/horse/bakefile.js` (quantise, predict from earlier neighbours, FIFO indices, gzip 9) and `tools/bake.mjs` (bake every quality in Node, decode and check against `LIMIT`, write `public/bake/<key>-1.bin`). Check: all qualities in limits, deterministic. **Done.**
+2. Page: the worker fetches the file first (`fetchBake`, DecompressionStream), falls back to its bake; `meshSource` 'file' / 'cache' / 'bake'; `?bakefile=0` on main, `?bakefile` on preview. Check: smoke asserts the source on each pass. **Done.**
+3. Build and budgets: `npm run build` bakes first; JS budget 245 kB (lazy bake/anatomy/cache chunks); largest `.bin` ≤ 3.6 MB. Check: `test:size` ok. **Done** (js 241.6, bake 2.99 MiB).
+4. Verify: `test:smoke`, `test:motion`, pixel compare file vs bake, cold-load timing. Check: pass, mean diff ≈ 0. **Done** (Verification).
+5. Docs (README, IMPROVEMENTS P1 row + PR 7 + CSP note, render-perf P1 status), PR, checks green; merge on "merge it". **PR open, waiting for the owner.**
 
 ## Established
 
 - **Project:** a procedurally sculpted, rigged and animated horse in three.js/WebGL2, built entirely in code. GPL-3.0-or-later. Live at https://mselin.github.io/horse/ (README.md:1, LICENSE).
 - **Pipeline** (README.md:73–197): rig on anatomical landmarks (`src/horse/rig.js`) → SDF sculpt (`anatomy.js`, `sdf.js`) → Surface Nets bake in a worker (`bake.js`, `mesher.js`), head meshed finer and zipped to the body (`stitch.js`; `HEAD_CUT_X` bake.js:17, `HEAD_CELL_SCALE` bake.js:20) → coat shader (`coat.js`) → locomotion (`gaits.js`, `Locomotion.js`) → hair (`Hair.js`) → world (`main.js`).
-- **Bake cache:** IndexedDB, keyed by the sculpt; bump `v` (src/horse/cache.js:16, now 8 on `look-shaders`) whenever bake output changes.
+- **Bake cache:** IndexedDB, keyed by the sculpt; bump `v` (src/horse/cache.js:21, 8) whenever bake output changes. `sculptKey` does not cover bake.js's code: `tools/bake.mjs` keeps a sha256 of bake.js, bakefile.js and their imports in `node_modules/.cache/horse-bake.json` and bakes every quality again when it changes.
+- **Baked file** (`src/horse/bakefile.js`, format 1, `bake/<key>-1.bin`): header "HBK1", V, T, counts, f64 lo/step per channel; triangles as FIFO-32 codes; channels quantised (u16) and predicted from the integer mean of earlier neighbours, split in low/high byte planes; gzip 9, inflated by `DecompressionStream`. Files 1.43 / 2.32 / 2.99 MiB (low/medium/high). Decode about 170 ms (high, Node). Worst errors: positions 1.9e-5 m, normals 1.0e-3, muscle gradient 1.5e-2; indices, skin indices, muscle groups exact.
+- **Mesh source** (`window.__app.meshSource`): 'file' (worker fetch, not stored in IndexedDB), 'cache', 'bake' (worker bake, stored). The worker imports bake.js and cache.js lazily, so a visit with the file loads main + worker only (about 224.6 kB gzip).
 - **Gaits:** parameter tables in `src/horse/gaits.js` (canter :84, gallop :132, thresholds :171). Duty falls from `duty` to `dutyFast` across each gait's speed range. Canter/gallop are defined for the right lead; `rockPeak`, `nodPeak`, `rockPivot`, `hindLag`, `headOpen`, `leadReach` drive the asymmetric gaits.
 - **Locomotion** (`src/horse/Locomotion.js`): per-leg cycles with catch-up in swing; leads via `role()` :204 (left lead = mirror table), strike-off anchor :283, flying change in a suspension :327, rocking pivot :470, hind follow-through :558, leg IK `solveLeg` :587 (hind hock opens with the stifle in stance).
 - **Turn lean** (Locomotion.js, `leanT`): `-atan(v·ω/g)·0.95`; the trunk rolls about the ground, shifted by H·sin θ and lowered by H(1 − cos θ), so the legs lean with it and their abduction stays near zero; positive lean is to the right (root z). Swing heights add the hoof's lateral offset × sin θ on the outside.
@@ -85,25 +86,26 @@ continue with improvements
   - #26 smoke-test screenshots as a CI artifact
   - #29 freeform mode: grazing, kicks, bucks at random (30cc18f); #30 back and muscles move with the legs (ca74e08)
   - #31 random freeform gait changes every 5 s–1 min (8d7c602); #32 startup overlap and mane/tail LOD (e9d2ccd)
+  - #33 look shaders: coat strands, muzzle, facial hairs (7c3cfea); #27 Dependabot html-validate 11.22.1, playwright 1.65.1 (c5f05f6)
 
 ## Changes
 
-- `horse`, `look-shaders` (from `main` e9d2ccd): coat.js (strands, `RE_Direct_Coat`, muzzle), bake.js (flow coherence in `tangent.w`), cache.js v8, FacialHairs.js (`strandMaterial`, coverage alpha), preview.js (`window.__preview.shot`, `?blaze=`); README coat and preview sections; `docs/IMPROVEMENTS.md` look rows and suggested PRs; `docs/research/look.md` status notes under §3, §4, §5, §8. PR: [mselin/horse#33](https://github.com/mselin/horse/pull/33).
-- Merged: #32 startup overlap and hair LOD (e9d2ccd), #31 random freeform gaits (8d7c602), #30 back and muscles (ca74e08), #29 freeform (30cc18f), #28 motion quick wins (7fac9de), #26 smoke screenshots, #25 CSP (0aea7ea), #21 CI hardening (bfc7bfa), #22 (0ee4ea8), #23 (f53445b).
+- `horse`, `precomputed-bake` (from `main` c5f05f6): new `src/horse/bakefile.js` (codec, `fetchBake`) and `tools/bake.mjs` (build step, `npm run bake`); `horse.worker.js` (file first, lazy bake/anatomy/cache imports, 'nofile'), `Horse.js` and `main.js` (`meshSource`, `?bakefile=0`), `preview.js` (`?bakefile`), `cache.js` (`sculptKey` rounds to 9 digits), `tests/smoke.mjs` (asserts the source per pass), `tools/size-check.mjs` (JS 245 kB, `BAKE_BUDGET` 3.6 MB), `package.json` (`build` bakes first), `.gitignore` (`public/bake/`), ci.yml comments; README run/bake/preview/CI sections, `docs/IMPROVEMENTS.md` P1 row, CSP and JS-budget notes, PR 7 done; `docs/research/render-perf.md` P1 status. PR: [mselin/horse#34](https://github.com/mselin/horse/pull/34).
+- Merged: #33 look shaders (7c3cfea), #27 Dependabot (c5f05f6), #32 (e9d2ccd), #31 (8d7c602), #30 (ca74e08), #29 (30cc18f), #28 (7fac9de), #26, #25 (0aea7ea), #21 (bfc7bfa), #22 (0ee4ea8), #23 (f53445b).
 - `video-snippets` 4903fd2: `video/README.md` labels the 14 `fast-racehorse-doing-laps` clips.
 - Shared GLSL in `src/world/World.js`: `FADE_FN`, `GROUND_FN`, `GRASS_LIGHT`, `CANOPY_LIGHT`, `HAZE_PARS`/`HAZE_FRAGMENT`, `CLOUD_FN`, `HILL_COLOR`; `applyExposure()` in `src/main.js` must follow `world.setTimeOfDay`.
 
 ## Verification
 
-- Headless Chromium, software WebGL (SwiftShader, no parallel shader compile), 4 cores. Times are relative only.
-- Captures (scratch `lk/cap.mjs`, `pair.py`; one bake per page, `window.__preview.shot`), mean pixel diff against `main`: eyeclose 5–9.5, muzzle 2.5–3.9, muzzleside 2–2.8, ear 1.6–3.3, side 0.7–1.4, q34 0.63–0.88, hindlegs 0.83–0.94; q34 vs q34 `flip` 0.15 (`main` 0.05). Chestnut, dapple grey, chestnut with blaze; back-lit pairs reviewed.
-- Dolly-in (scratch `lk/dolly.mjs`, 14 steps 3 → 0.12 m, eye, hind legs, muzzle): no visible switch in coat octaves or hair coverage. Below 0.2 m pale grazing-angle chips, same on `main` (rendered from a scratch worktree).
-- Frame time (scratch `lk/ftime.mjs`, 3 × 6 s): eyeclose 1,328 → 1,452 ms, q34 2,220 → 2,401 ms (+8–9 %).
-- `npm run build` ok; `test:size` js 238.0 of 240 kB gzip (+2.9 kB), css 4.5 of 6; `test:smoke` passes (computer: 88,740 verts, NaN 0; phone: low quality, touch controls); `test:motion` passes (both freeform runs, NaN 0).
-- Unverified: real-GPU cost; the look on a phone (`low` quality uses the same shaders).
+- Headless Chromium, software WebGL (SwiftShader), 4 cores. Times are relative only.
+- `npm run build` (bakes all three in about 20 s) ok; `test:size`: js 241.7 of 245 kB gzip, css 4.5 of 6, largest bake 2.99 of 3.43 MiB. `test:smoke` passes (computer 'file', 88,740 verts, NaN 0; phone 'bake' with `?bakefile=0`; reload 'cache'). `test:motion` passes.
+- Pixel compare, `preview.html?nohair`, file vs bake in one page each (scratch `pb/px`): mean diff side 0.01, q34 0.01, head 0.05, eyeclose 0.18, muzzle 0.05, hindlegs 0.02; bake vs bake 0.0. The eyeclose difference is scattered single-pixel speckle (≤ 250 of 540,000 px > 16), no shape.
+- Preview ready: file 2.5 s, bake 11.8–12.1 s. Cold first frame on the built site (scratch `pb/cold.mjs`, fresh profile, 640×360, 2 rounds, local server): file 4.1–4.5 s vs bake 10.7–10.9 s at `low`, 5.0–5.2 s vs 17.0–17.1 s at `high`.
+- Unverified: Firefox and Safari sculpt keys (a mismatch only means they bake as before); whether Pages adds `content-encoding` to `.bin` (`fetchBake` takes either); real devices.
 
 ## Dead ends
 
+- Sculpt key from unrounded numbers: `Math.pow(sin, 0.7)` in the eyelid radii (anatomy.js:636) differs in the last bit between Node 22 and Chromium, so the page asked for a file Node never baked (the smoke test caught it: computer pass 'bake'). `sculptKey` now rounds every number to 9 digits (cache.js); Node and Chromium agree on all three keys. Firefox and Safari are unchecked.
 - Coat lobes: fading by the interpolated tangent length did not remove the shoulder spot, nor did the coherence in `tangent.w` (it is ≈1 there); the cause was the lobe exponent (see Established).
 - Hair LOD that boosts `vHairCover` by count/k instead of widening: overlapping strands of one alpha share one alpha-to-coverage mask, so the tail and mane at 12 m read denser and more solid than without the LOD.
 - Comparing whole frames across page loads: film grain (`grade uTime`) differs; compare within one page.
@@ -123,7 +125,7 @@ continue with improvements
 
 ## Next
 
-Owner: review [mselin/horse#33](https://github.com/mselin/horse/pull/33) and say "merge it". Candidate next tasks: suggested PR 7 in `docs/IMPROVEMENTS.md` (precomputed bake, render P1, with `'wasm-unsafe-eval'` in the CSP), or the muzzle mottling left from look 8 (d), or the pale grazing-angle strand chips below 0.2 m (pre-existing, coat.js `strandsTri`).
+Owner: review [mselin/horse#34](https://github.com/mselin/horse/pull/34) and say "merge it". Candidate next tasks: suggested PR 8 in `docs/IMPROVEMENTS.md` (CoR skinning / sharp-SDF normals), the muzzle mottling left from look 8 (d), or the pale grazing-angle strand chips below 0.2 m (pre-existing, coat.js `strandsTri`).
 
 ## Subagent files
 

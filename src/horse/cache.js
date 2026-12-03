@@ -15,15 +15,21 @@ const KEEP = 3;
 const HINT = 'horse-bake-keys'; // localStorage: the keys the page has seen stored
 export const FIELDS = ['positions', 'normals', 'indices', 'skinIndex', 'skinWeight', 'tangent', 'mats', 'aoCurv', 'vein', 'muscle'];
 
+// Numbers are rounded to 9 digits: Math.pow and its kin can differ in the last
+// bit between JavaScript engines (Node's and Chromium's do, in the eyelid
+// radii), and the build bakes the file in Node for the page to find by this key.
 export function sculptKey(cell) {
-  const json = JSON.stringify({
-    cell,
-    v: 8, // bump whenever bake.js output changes
-    bones: BONE_DEFS,
-    nodes: HORSE_NODES.map((n) => [n.def, n.k, n.op, n.stage, n.mat, n.hair, n.wk, n.name]),
-    veins: VEINS,
-    whorl: WHORL,
-  });
+  const json = JSON.stringify(
+    {
+      cell,
+      v: 8, // bump whenever bake.js output changes
+      bones: BONE_DEFS,
+      nodes: HORSE_NODES.map((n) => [n.def, n.k, n.op, n.stage, n.mat, n.hair, n.wk, n.name]),
+      veins: VEINS,
+      whorl: WHORL,
+    },
+    (k, x) => (typeof x === 'number' ? +x.toPrecision(9) : x),
+  );
   // FNV-1a 32 bit, twice with different seeds
   let h1 = 0x811c9dc5, h2 = 0x01000193 ^ 0x5bd1e995;
   for (let i = 0; i < json.length; i++) {
