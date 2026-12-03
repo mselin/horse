@@ -3,3 +3,5 @@ dist/
 *.log
 .DS_Store
 smoke-screenshots/
+# baked by tools/bake.mjs before every build
+public/bake/

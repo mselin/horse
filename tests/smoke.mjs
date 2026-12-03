@@ -3,9 +3,11 @@
 // Browser smoke test: serves the production build and loads the page in
 // headless Chromium (software WebGL) three times:
 //   1. a browser without WebGL 2 gets the loader's message, not a blank page;
-//   2. a computer runs a short canter and renders one frame;
+//   2. a computer runs a short canter and renders one frame, with the horse
+//      mesh from the file the build baked (tools/bake.mjs);
 //   3. a phone starts at low quality with the on-screen controls, and a tap on
-//      "faster" takes over from the demo tour.
+//      "faster" takes over from the demo tour. It bakes the mesh in its worker
+//      (?bakefile=0), then a reload loads it from the cache (IndexedDB).
 // Fails on any page error, console error, Content-Security-Policy violation,
 // a missing policy, or if the horse never appears.
 // Each pass leaves a screenshot in smoke-screenshots/ (1-no-webgl2.png,
@@ -23,8 +25,8 @@ const BASE = `http://127.0.0.1:${PORT}/`;
 const ARGS = ['--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--ignore-gpu-blocklist'];
 // start vite directly (not via npx) so killing it really stops the server
 const server = spawn(process.execPath, ['node_modules/vite/bin/vite.js', 'preview', '--port', String(PORT), '--strictPort', '--host', '127.0.0.1'], { stdio: ['ignore', 'inherit', 'inherit'] });
-// passes 2 and 3 share a browser profile, so the phone loads the horse from
-// the bake cache (IndexedDB) instead of baking it again
+// passes 2 and 3 share a browser profile; the file the computer loads is not
+// stored, so the phone still bakes, and its reload finds that bake stored
 const profile = mkdtempSync(join(tmpdir(), 'horse-smoke-'));
 const SHOTS = 'smoke-screenshots';
 rmSync(SHOTS, { recursive: true, force: true });
@@ -92,7 +94,7 @@ try {
     const { horse, loco } = window.__app;
     let nan = 0;
     for (const b of horse.skeleton.bones) for (const e of b.matrixWorld.elements) if (!Number.isFinite(e)) nan++;
-    return { verts: horse.geometry.attributes.position.count, gait: loco.gaitName, speed: loco.speed, nan };
+    return { verts: horse.geometry.attributes.position.count, mesh: window.__app.meshSource, gait: loco.gaitName, speed: loco.speed, nan };
   });
   // the panel's Gait dropdown must show the gait the page runs (?gait=3);
   // lil-gui refreshes listened controllers on its own animation frame
@@ -113,6 +115,7 @@ try {
   if (policy.referrer !== 'strict-origin-when-cross-origin') errors.push(`computer: referrer policy "${policy.referrer}"`);
   console.log('smoke, computer:', JSON.stringify({ ...info, dropdown: shown, touchControls: touchShown }));
   if (info.verts < 20000) errors.push(`mesh too small: ${info.verts} vertices`);
+  if (info.mesh !== 'file') errors.push(`computer: the mesh came from ${info.mesh}, expected the baked file`);
   if (info.nan) errors.push(`${info.nan} non-finite bone matrix entries`);
   if (info.gait !== 'canter') errors.push(`expected canter, got ${info.gait}`);
   if (shown !== 'Canter') errors.push(`Gait dropdown shows ${shown}, expected Canter`);
@@ -130,9 +133,14 @@ try {
   const phone = await ctx.newPage();
   await watch(phone, 'phone');
   open = { page: phone, name: '3-phone' };
-  await phone.goto(`${BASE}?still`);
+  await phone.goto(`${BASE}?still&bakefile=0`);
   await phone.waitForFunction(() => window.__stillDone === true, null, { timeout: 240000 });
-  const before = await phone.evaluate(() => ({ quality: window.__app.quality, demo: window.__app.state.demo, targetSpeed: window.__app.loco.targetSpeed }));
+  const before = await phone.evaluate(() => ({
+    quality: window.__app.quality,
+    mesh: window.__app.meshSource,
+    demo: window.__app.state.demo,
+    targetSpeed: window.__app.loco.targetSpeed,
+  }));
   const controls = await phone.isVisible('#touch [data-hold="1"]');
   await phone.tap('#touch [data-act="faster"]');
   const after = await phone.evaluate(() => {
@@ -144,11 +152,20 @@ try {
   await shoot(phone, open.name); // after the tap: the HUD shows the touch hints
   open = null;
   if (before.quality !== 'low') errors.push(`phone: expected quality low, got ${before.quality}`);
+  if (before.mesh !== 'bake') errors.push(`phone: the mesh came from ${before.mesh}, expected a bake (?bakefile=0)`);
   if (!before.demo) errors.push('phone: the demo tour was not running');
   if (!controls) errors.push('phone: the on-screen controls are not shown');
   if (after.demo || !(after.targetSpeed > before.targetSpeed))
     errors.push(`phone: after a tap on faster, demo ${after.demo} and target speed ${before.targetSpeed} → ${after.targetSpeed}; expected the demo off and a faster gait`);
   if (after.keysHint || !after.touchHint) errors.push('phone: the HUD shows the keyboard hints, not the touch hints');
+  // the bake was stored: a reload takes it from the cache
+  open = { page: phone, name: '3-phone-reload' };
+  await phone.reload();
+  await phone.waitForFunction(() => window.__stillDone === true, null, { timeout: 240000 });
+  const again = await phone.evaluate(() => window.__app.meshSource);
+  console.log('smoke, phone reload:', JSON.stringify({ mesh: again }));
+  if (again !== 'cache') errors.push(`phone: after a reload the mesh came from ${again}, expected the cache`);
+  open = null;
 } catch (e) {
   errors.push(String(e));
   if (open) await shoot(open.page, `${open.name}-failed`);

@@ -58,13 +58,14 @@ jobs:
       # Locomotion on the real skeleton, headless: reach error, planted-hoof
       # slip, trunk acceleration, NaNs, settling after a halt.
       - run: npm run test:motion
+      # Bakes the horse for every quality first (tools/bake.mjs, public/bake/), then builds.
       - run: npm run build
       # The JavaScript and CSS a browser downloads must stay within the budget in tools/size-check.mjs.
       - run: npm run test:size
       - run: npx playwright install --with-deps chromium
-      # Loads the built site in headless Chromium (software WebGL): the mesh bakes in its worker, the horse
-      # canters for a moment and one frame renders. Any page or console error, or any
-      # Content-Security-Policy violation, fails the job.
+      # Loads the built site in headless Chromium (software WebGL): the mesh comes from the file the build
+      # baked (the phone pass bakes it in its worker), the horse canters for a moment and one frame renders.
+      # Any page or console error, or any Content-Security-Policy violation, fails the job.
       - run: npm run test:smoke
       # The frames the smoke test saw (one per pass, and one from a pass that failed), kept with every run,
       # pass or fail, so a broken shader or light that logs no error can still be seen in review.

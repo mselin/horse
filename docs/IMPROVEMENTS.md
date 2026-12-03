@@ -88,7 +88,7 @@ Each is a small PR. The order inside the tier is the suggested build order
 
 | Item | Area | Impact / Effort / Risk | Where | Why now, and what to watch |
 | --- | --- | --- | --- | --- |
-| **Ship a precomputed, quantised bake** per quality ([P1](research/render-perf.md#p1-ship-a-precomputed-quantised-bake-for-each-quality)): meshopt-encoded, 1.0 MiB (`low`) to 2.1 MiB (`high`) gzip, replaces the 6–12 s first-visit bake | render | High / M / Low–Med | new `scripts/bake.mjs` → `public/bake/`; `src/horse/Horse.js:12-42`; keep the worker bake as the fallback | Generate in CI, in the build job before the smoke test (see [interactions](#where-proposals-interact)). Pixel-compare against the worker bake |
+| **Ship a precomputed, quantised bake** per quality ([P1](research/render-perf.md#p1-ship-a-precomputed-quantised-bake-for-each-quality)) (done in `precomputed-bake`, with our own codec rather than meshopt: 16-bit channels predicted from earlier neighbours, gzip, 1.4 MiB `low` to 3.0 MiB `high`, no WebAssembly; `tools/bake.mjs`, `src/horse/bakefile.js`). Proposed: meshopt-encoded, 1.0 MiB (`low`) to 2.1 MiB (`high`) gzip, replaces the 6–12 s first-visit bake | render | High / M / Low–Med | new `scripts/bake.mjs` → `public/bake/`; `src/horse/Horse.js:12-42`; keep the worker bake as the fallback | Generate in CI, in the build job before the smoke test (see [interactions](#where-proposals-interact)). Pixel-compare against the worker bake |
 | **Centres-of-rotation skinning** ([look 1](research/look.md#1-optimized-centres-of-rotation-cor-skinning-high--m--risk-lowmed), Le & Hodgins 2016) instead of linear blend: no collapse at the elbow and stifle, no DQS bulge. Closes the MOTION-NOTES known gap on skinning | look, motion | High / M / Low–Med | `bake.js` after the weights (L328-382), `Horse.js:72-85`, `coat.js` L415-431, a body `customDepthMaterial`; bump `cache.js:16` | Elbow and stifle captures at `gallop&t=2.0`; distance-to-bone ratio by `applyBoneTransform` |
 | **Sharp-SDF normals plus load tension** ([look 2](research/look.md#2-sharper-muscle-and-tendon-shading-from-a-sharp-sdf-normal-bake-plus-load-tension-medhigh--sm--low)): a second SDF gradient per vertex with the muscle blend sharpened (smin k × 0.35) gives a shading normal and groove depth, like a baked normal map; a per-leg `uTension` from the stance phase raises the definition under load | look | Med–High / S–M / Low | `bake.js` around L161-189; `coat.js` `NORMAL_MAIN` L311-319 and AO L293-298; bump `cache.js:16` | The silhouette must stay pixel-identical; only shading changes |
 | **Acceleration and braking posture** ([P4](research/motion.md#p4-acceleration-and-braking-posture-with-a-speed-dependent-acceleration-limit-high-m-risk-medium)): acceleration limited by pitch at low speed and power at high speed, `a_up(v) = min(a0, Pm / max(v, 1))`; pitch with acceleration; hinds under and croup down when braking (Williams et al. 2009) | motion | High / M / Med | Locomotion.js:253, :445 | `npm run test:motion`; a standing-start capture |
@@ -125,7 +125,12 @@ Each is a small PR. The order inside the tier is the suggested build order
   needs instantiates WebAssembly (checked in
   `node_modules/three/examples/jsm/libs/meshopt_decoder.module.js`). With a CSP
   in place, `script-src` then needs `'wasm-unsafe-eval'`. This is expected
-  but not tested; the smoke test would catch it.
+  but not tested; the smoke test would catch it. Not needed after all: the
+  bake ships in our own format (`src/horse/bakefile.js`), inflated by the
+  browser's `DecompressionStream`, so the CSP is unchanged. The files are
+  about 40 % larger than meshopt's estimate (16 bits for every channel, where
+  the estimate had 8 for some); 16 bits keep mats, veins and AO free of
+  banding.
 - **CSS budget and a strict `style-src`.** One CSP option drops
   `'unsafe-inline'` for styles by loading lil-gui's stylesheet as a file
   (`injectStyles: false`). That file is 3,234 B gzip, which with today's
@@ -135,7 +140,11 @@ Each is a small PR. The order inside the tier is the suggested build order
   lil-gui 0.21 no longer sets (it is `.lil-root`), so the panel's brown theme
   had never applied; it does now.
 - **JS budget.** The meshopt decoder adds about 7.5 KiB; a lazy lil-gui saves
-  about 7.7 KiB. The 240,000 B budget has room for both.
+  about 7.7 KiB. The 240,000 B budget has room for both. In
+  `precomputed-bake` the decoder is 2.4 kB in the worker, and the worker
+  loads the bake, the anatomy and the cache code (17 kB) only when there is
+  no file; the budget counts all chunks, so it went to 245,000 B, while a
+  visit that gets the file downloads about 224.6 kB.
 - **Screenshots before look work.** Look changes are mostly shader changes,
   which pass CI unseen today. Land the smoke screenshots (tier 1) before the
   look batch, and the baseline compare before CoR skinning.
@@ -171,7 +180,8 @@ The grass-popping fix ([grass-popping](research/grass-popping.md)) is done
    (done, #32).
 6. Look shader batch: coat strands, lay-aware specular, facial hairs,
    muzzle (look 3, 4, 5, 8) (done in `look-shaders`; muzzle mottling left).
-7. Precomputed bake (render P1), with `'wasm-unsafe-eval'` in the CSP.
+7. Precomputed bake (render P1) (done in `precomputed-bake`, with our own
+   codec, so no `'wasm-unsafe-eval'`).
 8. CoR skinning and sharp-SDF normals (look 1, 2), with screenshot baselines.
 9. Acceleration and braking posture (motion P4), then gallop footfalls with
    the hind reach model (P3 with P10).

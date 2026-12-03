@@ -10,6 +10,7 @@ import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
 import GUI from 'lil-gui';
 
 import { loadHorseMesh, Horse } from './horse/Horse.js';
+import { CELL } from './horse/bakefile.js';
 import { Locomotion } from './horse/Locomotion.js';
 import { GAIT_SPEEDS } from './horse/gaits.js';
 import { Freeform } from './horse/Freeform.js';
@@ -39,9 +40,9 @@ if (support.missing.length) {
 // shadow map, max pixel ratio. Low keeps more of its fewer blades in smaller
 // tiles, so the grass in front of the camera looks as full as on medium.
 const QUALITY = {
-  low: { cell: 0.012, hair: 0.5, grass: 36000, nearShare: 0.6, nearTile: 7.5, farTile: 17, shadow: 2048, dpr: 1 },
-  medium: { cell: 0.009, hair: 0.8, grass: 76000, nearShare: 0.45, shadow: 4096, dpr: 1.5 },
-  high: { cell: 0.0075, hair: 1, grass: 115000, nearShare: 0.43, shadow: 4096, dpr: 2 },
+  low: { cell: CELL.low, hair: 0.5, grass: 36000, nearShare: 0.6, nearTile: 7.5, farTile: 17, shadow: 2048, dpr: 1 },
+  medium: { cell: CELL.medium, hair: 0.8, grass: 76000, nearShare: 0.45, shadow: 4096, dpr: 1.5 },
+  high: { cell: CELL.high, hair: 1, grass: 115000, nearShare: 0.43, shadow: 4096, dpr: 2 },
 };
 // ?quality wins; otherwise phones, tablets and small-memory devices start low
 const autoQuality = !QUALITY[params.get('quality')];
@@ -49,14 +50,19 @@ const quality = autoQuality ? defaultQuality(support) : params.get('quality');
 const Q = QUALITY[quality];
 const cell = Q.cell;
 
-// Start on the horse mesh at once: the cache lookup or the bake worker runs
-// while the renderer, the world and their shaders are set up below.
+// Start on the horse mesh at once: the cache lookup, or the worker that
+// downloads the baked file (or bakes, ?bakefile=0), runs while the renderer,
+// the world and their shaders are set up below.
 const loadFill = document.getElementById('loadFill');
 const loadStage = document.getElementById('loadStage');
-const meshP = loadHorseMesh(cell, (p, label) => {
-  loadFill.style.width = `${Math.round(p * 100)}%`;
-  loadStage.textContent = `${label}…`;
-});
+const meshP = loadHorseMesh(
+  cell,
+  (p, label) => {
+    loadFill.style.width = `${Math.round(p * 100)}%`;
+    loadStage.textContent = `${label}…`;
+  },
+  { useFile: params.get('bakefile') !== '0' },
+);
 meshP.catch(() => {}); // a failure is shown where it is awaited (Loading)
 
 // ---------------------------------------------------------------------------
@@ -684,7 +690,9 @@ await compiled;
 document.getElementById('loader').classList.add('done');
 hud.classList.remove('hidden');
 window.__ready = true;
+// meshSource: where the horse mesh came from, 'file', 'cache' or 'bake'
 window.__app = { horse, loco, free, act, hair, world, camera, state, renderer, scene, composer, support, touch, quality, applyExposure, LOOK };
+window.__app.meshSource = baked.source;
 
 const hudSlow = document.getElementById('hudSlow');
 const hudAct = document.getElementById('hudAct');

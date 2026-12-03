@@ -7,39 +7,45 @@ import { BONE_DEFS } from './rig.js';
 import { createCoatMaterial, COATS } from './coat.js';
 import { Eyes } from './Eyes.js';
 import { sculptKey, cacheGet, cacheWarm, cacheLikely, cacheHint } from './cache.js';
+import { bakeFile } from './bakefile.js';
 
-// The horse mesh: from the IndexedDB cache, or baked in a worker that also
+// The horse mesh: from the IndexedDB cache, or from a worker that downloads
+// the file the build baked (bakefile.js) or, failing that, bakes the mesh and
 // stores it. When this browser has probably stored it (a localStorage hint),
-// look it up first; otherwise start the bake at once and look it up alongside,
-// dropping the bake if the lookup finds it after all.
-export async function loadHorseMesh(cell, onProgress, { useCache = true } = {}) {
+// look it up first; otherwise start the worker at once and look it up
+// alongside, dropping the worker if the lookup finds it after all. The result's
+// source says which it was: 'cache', 'file' or 'bake'.
+export async function loadHorseMesh(cell, onProgress, { useCache = true, useFile = true } = {}) {
+  const file = useFile ? new URL(bakeFile(sculptKey(cell)), document.baseURI).href : null;
   const key = useCache ? sculptKey(cell) : null;
-  if (!key) return bakeInWorker(cell, onProgress);
+  if (!key) return bakeInWorker(cell, onProgress, { file });
   cacheWarm();
   const found = (hit) => {
     cacheHint(key, true);
     onProgress && onProgress(1, 'Loaded from cache');
+    hit.source = 'cache';
     return hit;
   };
   if (cacheLikely(key)) {
     const hit = await cacheGet(key);
     if (hit) return found(hit);
     cacheHint(key, false);
-    return bakeInWorker(cell, onProgress, key);
+    return bakeInWorker(cell, onProgress, { key, file });
   }
   const ctl = new AbortController();
-  const bake = bakeInWorker(cell, onProgress, key, ctl.signal);
+  const bake = bakeInWorker(cell, onProgress, { key, file, signal: ctl.signal });
   const hit = await cacheGet(key);
   if (!hit) return bake;
   ctl.abort();
-  bake.catch(() => {}); // the aborted bake rejects; nobody waits for it
+  bake.catch(() => {}); // the aborted worker rejects; nobody waits for it
   return found(hit);
 }
 
-// Bakes in a worker. With a key the worker also stores the mesh in the cache,
-// before it hands the arrays over, and closes once the write is done; the hint
-// then records whether it was.
-export function bakeInWorker(cell, onProgress, key = null, signal = null) {
+// Runs the mesh worker. With a file URL it downloads that first and bakes only
+// if it cannot. With a key a bake is also stored in the cache, before the
+// arrays are handed over, and the worker closes once the write is done; the
+// hint then records whether it was.
+export function bakeInWorker(cell, onProgress, { key = null, file = null, signal = null } = {}) {
   return new Promise((resolve, reject) => {
     const worker = new Worker(new URL('./horse.worker.js', import.meta.url), { type: 'module' });
     signal?.addEventListener('abort', () => {
@@ -49,14 +55,15 @@ export function bakeInWorker(cell, onProgress, key = null, signal = null) {
     worker.onmessage = (e) => {
       const d = e.data;
       if (d.type === 'progress') onProgress && onProgress(d.p, d.label);
-      else if (d.type === 'done') resolve(d.result);
+      else if (d.type === 'nofile') console.info(`No baked horse file, baking it here (${d.reason})`);
+      else if (d.type === 'done') resolve(Object.assign(d.result, { source: d.source }));
       else if (d.type === 'stored' && key) cacheHint(key, d.ok);
     };
     worker.onerror = (err) => {
       worker.terminate();
       reject(err);
     };
-    worker.postMessage({ cell, key });
+    worker.postMessage({ cell, key, file });
   });
 }
 
