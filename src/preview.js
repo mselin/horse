@@ -99,6 +99,8 @@ if (params.has('blaze')) horse.material.userData.uniforms.uBlaze.value = parseFl
 if (params.has('flare')) horse.material.userData.uniforms.uFlare.value = parseFloat(params.get('flare'));
 // ?bulge=metres sets the muscle swelling at full activation (0: off)
 if (params.has('bulge')) horse.material.userData.uniforms.uBulge.value = parseFloat(params.get('bulge'));
+// ?lbs skins the body linearly (no centres of rotation), for comparison
+if (params.has('lbs')) horse.setLbs(true);
 // ?blink=0..1 holds the upper lids part-closed (0 open, 1 closed)
 if (params.has('blink')) {
   const b = parseFloat(params.get('blink'));

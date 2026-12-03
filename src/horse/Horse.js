@@ -4,7 +4,8 @@
 
 import * as THREE from 'three';
 import { BONE_DEFS } from './rig.js';
-import { createCoatMaterial, COATS } from './coat.js';
+import { createCoatMaterial, createCoatDepthMaterial, COATS } from './coat.js';
+import { BoneRotations } from './cor.js';
 import { Eyes } from './Eyes.js';
 import { sculptKey, cacheGet, cacheWarm, cacheLikely, cacheHint } from './cache.js';
 import { bakeFile } from './bakefile.js';
@@ -101,6 +102,7 @@ export class Horse {
     g.setAttribute('vein', new THREE.BufferAttribute(baked.vein, 4));
     g.setAttribute('muscle', new THREE.BufferAttribute(baked.muscle, 4));
     g.setAttribute('restPos', new THREE.BufferAttribute(baked.positions.slice(), 3));
+    g.setAttribute('cor', new THREE.BufferAttribute(baked.cor, 3));
     g.setIndex(new THREE.BufferAttribute(baked.indices, 1));
     g.computeBoundingSphere();
     g.boundingSphere.radius += 1.5; // room for animation
@@ -117,11 +119,24 @@ export class Horse {
     mesh.frustumCulled = false;
     mesh.add(bones[0]);
     mesh.bind(skeleton);
+    // centres-of-rotation skinning (cor.js): the bones' rotations, taken
+    // from the world matrices of this frame before the horse and its shadow
+    // are drawn
+    this.boneRot = new BoneRotations(skeleton);
+    this.material.userData.uniforms.uBoneQ.value = this.boneRot.q;
+    mesh.customDepthMaterial = createCoatDepthMaterial(this.material);
+    mesh.onBeforeRender = mesh.onBeforeShadow = () => this.boneRot.update();
     this.mesh = mesh;
     this.group.add(mesh);
 
     this.eyes = new Eyes(this);
     this.setCoatColors(coat);
+  }
+
+  // linear blend skinning instead of centres of rotation, for comparison (?lbs)
+  setLbs(on) {
+    this.boneRot.lbs = on;
+    this.material.userData.uniforms.uLbs.value = on ? 1 : 0;
   }
 
   // colours of the parts drawn outside the coat shader (the blinking lids)

@@ -31,7 +31,7 @@ npm run dev
 Open the printed URL. The page loads the horse's mesh in a Web Worker, which
 starts while the page is still building the scene; the shaders compile while
 the mesh loads. The worker first fetches the mesh baked for this sculpt and
-quality at build time (`bake/<sculpt key>-1.bin`, 1.4–3.0 MiB). Without one,
+quality at build time (`bake/<sculpt key>-2.bin`, 1.5–3.2 MiB). Without one,
 as on the dev server until `npm run bake` has run, or after a sculpt change,
 it bakes the mesh itself (a few seconds) and caches it in IndexedDB, keeping
 the three most recently used meshes, so later loads and switching quality back
@@ -111,9 +111,10 @@ triangles, shader programs, geometries and textures, JavaScript memory
 
 URL options: `?quality=low|medium|high`, `?coat=bay`, `?cam=cinematic`, `?nodemo`, `?free`, `?slow=1..16`,
 `?dirt=0..1`, `?sweat=0..1`, `?stats`, `?touch=0|1`, `?nohairlod` (every hair
-strand at any distance). Close-up camera shots: `?cam=cinematic&shot=5` (eye),
-`6` (shoulder), `7` (fore legs), `8` (hindquarters), `9` (muzzle). The orbit
-camera zooms in to 30 cm.
+strand at any distance), `?lbs` (plain linear blend skinning, to compare).
+Close-up camera shots: `?cam=cinematic&shot=5` (eye), `6` (shoulder), `7`
+(fore legs), `8` (hindquarters), `9` (muzzle). The orbit camera zooms in to
+30 cm.
 
 ### Browsers and devices
 
@@ -156,7 +157,15 @@ browser and the quality in use.
    to the body across the upper neck into one watertight mesh. Skin weights
    come from how much each anatomical form contributes at a vertex, then
    diffused across the whole-body mesh; the head's finer vertices take theirs
-   from it, so every joint bends the same at any quality level. Hair-flow
+   from it, so every joint bends the same at any quality level. Each vertex
+   also gets a centre of rotation: the mean of the surface around it,
+   weighted by how alike its skin weights are (Le & Hodgins 2016). At run
+   time (`cor.js`) the vertex turns rigidly about that centre by the blended
+   rotation of its bones, and only the centre follows the blended bone
+   matrices. Linear blend skinning averages the matrices instead, which
+   pinches the carpus, elbow, fetlocks and ear bases when they bend; with the
+   centres they keep their volume. The shadow pass and the mane and tail
+   roots skin the same way. Hair-flow
    tangents, ambient occlusion and curvature are baked from the distance
    field, and so is a muscle map: each vertex's muscle group (`muscles.js`)
    with a mask that rises over 6 cm from the group's edge and its slope.
@@ -405,8 +414,9 @@ request). Security problems can be reported privately: see
 flared, `?nohair` to leave out mane and tail, `?bulge=0.02` to set the
 muscle swelling in metres and `?bulge=0` to turn it off, `?blaze=0` to hide
 the blaze, `?bakefile` to load the mesh from the built file rather than
-bake it). `window.__preview.shot(view, variant)` renders any of the views,
-or a `[position, target]` pair, from one bake and returns a PNG data URL;
+bake it, `?lbs` to skin with plain linear blend skinning for comparison).
+`window.__preview.shot(view, variant)` renders any of the views, or a
+`[position, target]` pair, from one bake and returns a PNG data URL;
 the variants are `flip` (hair lay reversed) and `back` (sun behind the
 horse). With `?gait=…`,
 `window.__step(dt)` advances the animation one frame and returns the image and

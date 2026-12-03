@@ -223,6 +223,7 @@ applyExposure();
 const SLOWMO_STEPS = [1, 2, 4, 8, 16];
 
 const horse = new Horse(baked, { coat: state.coat });
+if (params.has('lbs')) horse.setLbs(true); // ?lbs: linear blend skinning, for comparison
 scene.add(horse.group);
 const loco = new Locomotion(horse);
 const free = new Freeform(loco);

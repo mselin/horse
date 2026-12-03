@@ -15,10 +15,10 @@ continue with improvements
 ## Plan
 
 1. Bake: a centre of rotation p* per vertex from the final top-4 weights (similarity-weighted mean of surface points, weights clustered for speed); `cor` in the bake result, the file format (bump `FORMAT`) and the cache (`v`). Check: `npm run bake` in limits, bake time reported. **Done:** CoR 0.9 s (low) / 2.1 s (high) of the bake; files 1.52 / 2.45 / 3.15 MiB; `cor` error 1.8e-3 m.
-2. Shader: coat material replaces `skinning_vertex`/`skinnormal_vertex` with CoR (blended bone quaternions `uBoneQ`, sign-aligned, about p*); a body `customDepthMaterial` with the same skinning; `?lbs` (main and preview) switches back for A/B. Check: smoke passes, no NaN.
-3. Hair roots (`Hair.js` `skinRoots`) skinned the same way, so the mane stays on the crest. Check: roots on the skin in a gallop capture.
-4. Verify: distance-to-bone ratio at the elbow and stifle (rest vs pose, LBS vs CoR), captures `legs|hindlegs|rq34|side` at `gallop&t=2.0`/`2.12`, `test:smoke`, `test:motion`, `test:size`. Check: ratio closer to 1, no new artefacts.
-5. Docs (README "How it works", IMPROVEMENTS row and PR 8, look.md status, MOTION-NOTES known gap), PR, checks green; merge on "merge it".
+2. Shader: coat material replaces `skinning_vertex`/`skinnormal_vertex` with CoR (blended bone quaternions `uBoneQ`, sign-aligned, about p*); a body `customDepthMaterial` with the same skinning; `?lbs` (main and preview) switches back for A/B. Check: smoke passes, no NaN. **Done** (`src/horse/cor.js`, coat.js, Horse.js).
+3. Hair roots (`Hair.js` `skinRoots`) skinned the same way, so the mane stays on the crest. Check: roots on the skin in a gallop capture. **Done:** crest and dock close-ups at `gallop&t=2.0` show the roots on the skin.
+4. Verify: distance-to-bone ratio at the elbow and stifle (rest vs pose, LBS vs CoR), captures `legs|hindlegs|rq34|side` at `gallop&t=2.0`/`2.12`, `test:smoke`, `test:motion`, `test:size`. Check: ratio closer to 1, no new artefacts. **Done** (figures under Verification).
+5. Docs (README "How it works", IMPROVEMENTS row and PR 8, look.md status, MOTION-NOTES known gap), PR, checks green; merge on "merge it". **Docs done;** PR next.
 
 ## Established
 
@@ -27,6 +27,7 @@ continue with improvements
 - **Bake cache:** IndexedDB, keyed by the sculpt; bump `v` (src/horse/cache.js:25, 9) whenever bake output changes. `sculptKey` does not cover bake.js's code: `tools/bake.mjs` keeps a sha256 of bake.js, bakefile.js and their imports in `node_modules/.cache/horse-bake.json` and bakes every quality again when it changes.
 - **Baked file** (`src/horse/bakefile.js`, format 2, `bake/<key>-2.bin`): header "HBK1", V, T, counts, f64 lo/step per channel; triangles as FIFO-32 codes; channels quantised (u16) and predicted from the integer mean of earlier neighbours, split in low/high byte planes; gzip 9, inflated by `DecompressionStream`. Files 1.52 / 2.45 / 3.15 MiB (low/medium/high; 1.43 / 2.32 / 2.99 before `cor`). Decode about 170 ms (high, Node). Worst errors: positions 1.9e-5 m, normals 1.0e-3, muscle gradient 1.5e-2; indices, skin indices, muscle groups exact.
 - **CoR centres** (`centresOfRotation`, bake.js after the top-4 weights): clusters of like weights (1/40 steps), merged per bone pair by their weights on the pair; exp cut at 12σ². 66,616 of 88,740 vertices (low) move, mean offset 0.157 m, max 0.47 m. p* follows the ring of skin around a joint, so it changes between neighbours as fast as the position (median |Δp*|/|Δpos| 0.65 on edges): 12-bit offsets cost 444 KiB on high, 8-bit 163 KiB. An error δ in p* moves the skin by (Σw·R − q)·δ: ≤ 0.29 δ at a 90° bend, about 0 for one dominant bone.
+- **CoR skinning at run time** (`src/horse/cor.js`): `corShader()` replaces three's `skinbase` (blended, sign-aligned, normalised quaternion → `corR`), `skinnormal` (normal and tangent by `corR` in bind space) and `skinning` (blended matrices move p*, `corR` turns v − p*) chunks; jiggle kept after it (`JIGGLE` in coat.js). Quaternions come from the CPU: `BoneRotations.update()` decomposes `bone.matrixWorld × boneInverse` into `uBoneQ` (41 × vec4), called from `mesh.onBeforeRender` and `onBeforeShadow` (a GLSL matrix-to-quaternion loses the sign near a half turn). The body has `customDepthMaterial = createCoatDepthMaterial(coat)` (three's default depth material would shadow an LBS surface). `Hair.skinRoots` uses `boneRot.skinPoint`. `horse.setLbs(true)` / `?lbs` (main and preview) switch to LBS. Coat program key `horse-coat-v6`, depth `horse-coat-depth-v1`. three r187: the depth shader has `skinbase` and `skinning` but `skinnormal` only with a displacement map, so `corR` is built in the `skinbase` replacement.
 - **Mesh source** (`window.__app.meshSource`): 'file' (worker fetch, not stored in IndexedDB), 'cache', 'bake' (worker bake, stored). The worker imports bake.js and cache.js lazily, so a visit with the file loads main + worker only (about 224.6 kB gzip).
 - **Gaits:** parameter tables in `src/horse/gaits.js` (canter :84, gallop :132, thresholds :171). Duty falls from `duty` to `dutyFast` across each gait's speed range. Canter/gallop are defined for the right lead; `rockPeak`, `nodPeak`, `rockPivot`, `hindLag`, `headOpen`, `leadReach` drive the asymmetric gaits.
 - **Locomotion** (`src/horse/Locomotion.js`): per-leg cycles with catch-up in swing; leads via `role()` :204 (left lead = mirror table), strike-off anchor :283, flying change in a suspension :327, rocking pivot :470, hind follow-through :558, leg IK `solveLeg` :587 (hind hock opens with the stifle in stance).
@@ -92,7 +93,7 @@ continue with improvements
 
 ## Changes
 
-- `horse`, `cor-skinning` (from `main` d3a07ca): in progress.
+- `horse`, `cor-skinning` (from `main` d3a07ca): ac556d0 bake (`centresOfRotation`, format 2, cache v9, `tools/bake.mjs` LIMIT `cor`); then `src/horse/cor.js` (new), `coat.js` (`JIGGLE`, `uBoneQ`/`uLbs`, `createCoatDepthMaterial`), `Horse.js` (`cor` attribute, `boneRot`, depth material, `setLbs`), `Hair.js` (`skinRoots`), `main.js`/`preview.js` (`?lbs`); README (bake section, URL options, preview params, file name `-2.bin`), IMPROVEMENTS (look-1 row, PR 8, interactions), look.md #1 status, MOTION-NOTES (table row, checklist ✓, gap removed), motion.md P13 map, render-perf.md file name. PR not yet opened.
 - Merged #34 `precomputed-bake` (d3a07ca): new `src/horse/bakefile.js` (codec, `fetchBake`) and `tools/bake.mjs` (build step, `npm run bake`); `horse.worker.js` (file first, lazy bake/anatomy/cache imports, 'nofile'), `Horse.js` and `main.js` (`meshSource`, `?bakefile=0`), `preview.js` (`?bakefile`), `cache.js` (`sculptKey` rounds to 9 digits), `tests/smoke.mjs` (asserts the source per pass), `tools/size-check.mjs` (JS 245 kB, `BAKE_BUDGET` 3.6 MB), `package.json` (`build` bakes first), `.gitignore` (`public/bake/`), ci.yml comments; README run/bake/preview/CI sections, `docs/IMPROVEMENTS.md` P1 row, CSP and JS-budget notes, PR 7 done; `docs/research/render-perf.md` P1 status. 
 - Merged: #33 look shaders (7c3cfea), #27 Dependabot (c5f05f6), #32 (e9d2ccd), #31 (8d7c602), #30 (ca74e08), #29 (30cc18f), #28 (7fac9de), #26, #25 (0aea7ea), #21 (bfc7bfa), #22 (0ee4ea8), #23 (f53445b).
 - `video-snippets` 4903fd2: `video/README.md` labels the 14 `fast-racehorse-doing-laps` clips.
@@ -101,7 +102,10 @@ continue with improvements
 ## Verification
 
 - Headless Chromium, software WebGL (SwiftShader), 4 cores. Times are relative only.
-- `npm run build` (bakes all three in about 20 s) ok; `test:size`: js 241.7 of 245 kB gzip, css 4.5 of 6, largest bake 2.99 of 3.43 MiB. `test:smoke` passes (computer 'file', 88,740 verts, NaN 0; phone 'bake' with `?bakefile=0`; reload 'cache'). `test:motion` passes.
+- `cor-skinning`: `npm run build` ok; `test:size` js 243.6 of 245 kB gzip (241.7 on main), css 4.5 of 6, bake 1.52 / 3.15 MiB (largest 3.15 of 3.43); `test:smoke` passes (computer 'file', 88,740 verts, NaN 0; phone 'bake'; reload 'cache'); `test:motion` passes.
+- Joint ratio (posed/rest distance of vertices shared by parent and child bone to the joint; median, LBS → CoR; scratch `cor/ratio.mjs`): gallop t=2.0 carpus 79° 0.885 → 0.994 (under 0.85: 37 % → 0 %), elbow 56° 0.942 → 0.990 (15.3 → 5.5 %; p5 0.715 → 0.840), fpastern 55° 0.923 → 0.965, ear 54° 0.852 → 1.024, poll 64° 0.921 → 0.970; t=2.12 hind fetlock 69° 0.879 → 0.943 (25 → 0 %), hip 59° 0.906 → 1.007, poll 58° 0.936 → 0.975. Radius rows show p5 0.5–0.65 with either skinning even at 2°: the measure, not the skinning.
+- Captures (scratch `cor/shots.mjs`, LBS and CoR in one page; `fore.jpg`, `hind.jpg`, `other.jpg`, `hair.jpg`, `crest.jpg`): carpus round instead of pinched, smaller elbow crease, fuller hind fetlock; shadows follow; mane and tail roots on the skin; whole-body views otherwise unchanged.
+- Unverified: frame time on a real phone (one 4-quaternion blend per vertex, a 41-vec4 upload per draw); Firefox and Safari.
 - Pixel compare, `preview.html?nohair`, file vs bake in one page each (scratch `pb/px`): mean diff side 0.01, q34 0.01, head 0.05, eyeclose 0.18, muzzle 0.05, hindlegs 0.02; bake vs bake 0.0. The eyeclose difference is scattered single-pixel speckle (≤ 250 of 540,000 px > 16), no shape.
 - Preview ready: file 2.5 s, bake 11.8–12.1 s. Cold first frame on the built site (scratch `pb/cold.mjs`, fresh profile, 640×360, 2 rounds, local server): file 4.1–4.5 s vs bake 10.7–10.9 s at `low`, 5.0–5.2 s vs 17.0–17.1 s at `high`.
 - Unverified: Firefox and Safari sculpt keys (a mismatch only means they bake as before); whether Pages adds `content-encoding` to `.bin` (`fetchBake` takes either); real devices.
@@ -128,7 +132,7 @@ continue with improvements
 
 ## Next
 
-Plan step 2: in `src/horse/coat.js` `onBeforeCompile`, replace `skinbase_vertex` (blend `uBoneQ[int(skinIndex.*)]`, sign-aligned to the first, normalised; three r187 depth shaders have no `skinnormal`), `skinnormal_vertex` (normal and tangent: `mat3(bindMatrixInverse)·R·mat3(bindMatrix)`), `skinning_vertex` (CoR position in bind space, keep the jiggle); `uBoneQ` (vec4[41]) filled from `skeleton.boneMatrices` in `Horse.js` `onBeforeRender`/`onBeforeShadow`; a body `customDepthMaterial`; `?lbs`.
+Commit steps 2–5 on `cor-skinning`, push, open the PR (`gh api repos/mselin/horse/pulls`), watch its checks; merge only on the owner's "merge it". After that: sharp-SDF normals (look 2) and the screenshot baselines (rest of suggested PR 8).
 
 ## Subagent files
 

@@ -136,6 +136,19 @@ Ranking is impact on realism first, then cost. "Phone" means `low` quality: a 12
 
 #### 1. Optimized-centres-of-rotation (CoR) skinning (High / M / risk Low–Med)
 
+**Status: done in `cor-skinning`.** The bake (`centresOfRotation` in `bake.js`, after the top-4 weights) takes p\* as the paper's similarity-weighted mean of the surface, with vertex areas in place of triangles (σ = 0.1). For speed, vertices are first clustered by their weights in steps of 1/40, and clusters are merged per bone pair by their weights on that pair. This takes 0.9 s (`low`) to 2.1 s (`high`) of the bake. 66,616 of 88,740 vertices (`low`) get a centre away from themselves. The file stores p\* as an 8-bit offset from the vertex (format 2, +0.09 to +0.16 MiB; error 1.8 mm, which moves the skin by at most 0.29 × that at a 90° bend). At run time `src/horse/cor.js` replaces three's `skinbase`, `skinnormal` and `skinning` chunks, with the coat's jiggle kept after it. The bone quaternions come from the CPU (`BoneRotations`, 41 × vec4 `uBoneQ`, updated in `onBeforeRender` and `onBeforeShadow`), because a branch-free matrix-to-quaternion in the shader loses its sign near a half turn. The body has a `customDepthMaterial` with the same skinning, and the mane and tail roots (`Hair.skinRoots`) are skinned the same way on the CPU. `?lbs` (main page and preview) switches back to plain linear blend skinning for A/B in one page.
+
+Measured as the posed/rest distance between vertices shared by a parent and child bone and the joint (median; vertices under 0.85), at `gallop&t=2.0` and `2.12`, LBS → CoR:
+- carpus, 79° bend: 0.885 → 0.994 (37 % → 0 %)
+- elbow, 56°: 0.942 → 0.990 (15 % → 5.5 %)
+- fore pastern, 55°: 0.923 → 0.965
+- hind fetlock, 69°: 0.879 → 0.943 (25 % → 0 %)
+- hip, 59°: 0.906 → 1.007
+- poll, 58–64°: 0.92–0.94 → 0.97–0.98
+- ear base, 54°: 0.852 → 1.024 (49 % → 11 %)
+
+In the captures (`legs`, `hindlegs`, `rq34`, close-ups on each joint, LBS and CoR from one page), the carpus is round where LBS pinched it, the elbow crease is smaller and the hind fetlock fuller; the shadows follow the skin, the mane roots stay on the crest, and the whole-body views are otherwise unchanged. At the elbow the lowest 5 % read 0.72 with LBS and 0.84 with CoR. On a radius bent only 2° they read 0.5–0.65 with either skinning, so part of that tail is the measure (vertices very close to the joint), not the skinning. Frame time on a phone is unmeasured; the cost is a 4-quaternion blend per vertex and a 41-vec4 upload per draw.
+
 **What.** Replace LBS with the skinning of Le & Hodgins (2016).
 - Each vertex gets a precomputed centre of rotation p\*.
 - At run time: v' = q(v − p\*) + LBS(p\*), where q is the normalised, sign-aligned blend of the bone rotation quaternions.
@@ -457,7 +470,7 @@ This is the "film-to-realtime" route that tools like Ziva RT take (with ML-train
 
 ## Changes
 
-Research only at first. Proposals #3, #4, #5 and #8 (all but the mottling) were later done in `look-shaders`; see the status notes under each.
+Research only at first. Proposals #3, #4, #5 and #8 (all but the mottling) were later done in `look-shaders`, and #1 in `cor-skinning`; see the status notes under each.
 
 ## Verification
 
