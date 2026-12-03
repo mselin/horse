@@ -15,13 +15,19 @@
 //
 // Precision: positions 16 bits over the bounding box (under 0.04 mm), normals
 // octahedral 2 × 12 bits (under 0.06°), the hair flow one 12-bit angle about
-// the decoded normal, skin weights 16 bits, the rest 10 to 12 bits.
+// the decoded normal, skin weights 16 bits, the rest 10 to 12 bits. The
+// centre of rotation (bake.js) is stored as its offset from the position in 8
+// bits (under 2 mm): it follows the ring of skin around a joint, so it changes
+// from vertex to vertex as fast as the position does and would cost 0.4 MiB at
+// 12 bits, while an error in it moves the skin only by the difference between
+// the blended rotation and the blended matrix, under a third of it at a right
+// angle.
 
 // The mesh cell size of each quality (m): one baked file each. src/main.js
 // picks the quality.
 export const CELL = { low: 0.012, medium: 0.009, high: 0.0075 };
 
-const FORMAT = 1; // bump whenever the layout below changes
+const FORMAT = 2; // bump whenever the layout below changes
 export const bakeFile = (key) => `bake/${key}-${FORMAT}.bin`;
 
 const PI = Math.PI;
@@ -56,6 +62,9 @@ const CH = [
   [12],
   [12],
   [12], // muscle: group, mask, gradient
+  [8],
+  [8],
+  [8], // centre of rotation - position
 ];
 const HEAD = 24 + CH.length * 16;
 const FIFO = 32;
@@ -187,6 +196,7 @@ export function encodeBake(r) {
   add(col(mu, 4, 0, Math.floor));
   add(col(mu, 4, 0, (x) => (x - Math.floor(x)) / 0.999));
   for (let k = 1; k < 4; k++) add(col(mu, 4, k));
+  for (let k = 0; k < 3; k++) add(col(r.cor, 3, k, (x, v) => x - P[k][v]));
   if (Q.length !== CH.length) throw new Error('bakefile: channel count');
 
   // triangles
@@ -320,7 +330,7 @@ export function decodeBake(buf) {
   const positions = new Float32Array(V * 3), normals = new Float32Array(V * 3);
   const skinIndex = new Uint16Array(V * 4), skinWeight = new Float32Array(V * 4);
   const tangent = new Float32Array(V * 4), mats = new Float32Array(V * 4), aoCurv = new Float32Array(V * 2);
-  const vein = new Float32Array(V * 4), muscle = new Float32Array(V * 4);
+  const vein = new Float32Array(V * 4), muscle = new Float32Array(V * 4), cor = new Float32Array(V * 3);
   const x = new Float64Array(C); // one vertex, dequantised
   for (let v = 0, row = 0; v < V; v++, row += C) {
     for (let c = 0; c < C; c++) x[c] = lo[c] + Q[row + c] * st[c];
@@ -360,6 +370,9 @@ export function decodeBake(buf) {
     muscle[v4 + 1] = x[26];
     muscle[v4 + 2] = x[27];
     muscle[v4 + 3] = x[28];
+    cor[v3] = px + x[29];
+    cor[v3 + 1] = py + x[30];
+    cor[v3 + 2] = pz + x[31];
   }
   return {
     positions,
@@ -372,6 +385,7 @@ export function decodeBake(buf) {
     aoCurv,
     vein,
     muscle,
+    cor,
   };
 }
 

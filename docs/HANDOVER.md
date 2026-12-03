@@ -10,22 +10,23 @@ and "Known gaps" at the end of `docs/MOTION-NOTES.md`.
 
 continue with improvements
 
-(Picked: suggested PR 7 in `docs/IMPROVEMENTS.md`, the precomputed bake (render P1), with our own gzip codec instead of meshopt, so no WebAssembly and no CSP change. Branch `precomputed-bake` from `main` c5f05f6. Merge only when the owner says "merge it". Owner-only settings are reported, never changed from here; no branch deletion.)
+(Picked: suggested PR 8 in `docs/IMPROVEMENTS.md`, first half: centres-of-rotation skinning (look 1, Le & Hodgins 2016) instead of linear blend skinning. Sharp-SDF normals (look 2) and the screenshot baselines are left for later PRs. Branch `cor-skinning` from `main` d3a07ca. Merge only when the owner says "merge it". Owner-only settings are reported, never changed from here; no branch deletion.)
 
 ## Plan
 
-1. Codec `src/horse/bakefile.js` (quantise, predict from earlier neighbours, FIFO indices, gzip 9) and `tools/bake.mjs` (bake every quality in Node, decode and check against `LIMIT`, write `public/bake/<key>-1.bin`). Check: all qualities in limits, deterministic. **Done.**
-2. Page: the worker fetches the file first (`fetchBake`, DecompressionStream), falls back to its bake; `meshSource` 'file' / 'cache' / 'bake'; `?bakefile=0` on main, `?bakefile` on preview. Check: smoke asserts the source on each pass. **Done.**
-3. Build and budgets: `npm run build` bakes first; JS budget 245 kB (lazy bake/anatomy/cache chunks); largest `.bin` ≤ 3.6 MB. Check: `test:size` ok. **Done** (js 241.6, bake 2.99 MiB).
-4. Verify: `test:smoke`, `test:motion`, pixel compare file vs bake, cold-load timing. Check: pass, mean diff ≈ 0. **Done** (Verification).
-5. Docs (README, IMPROVEMENTS P1 row + PR 7 + CSP note, render-perf P1 status), PR, checks green; merge on "merge it". **PR open, waiting for the owner.**
+1. Bake: a centre of rotation p* per vertex from the final top-4 weights (similarity-weighted mean of surface points, weights clustered for speed); `cor` in the bake result, the file format (bump `FORMAT`) and the cache (`v`). Check: `npm run bake` in limits, bake time reported. **Done:** CoR 0.9 s (low) / 2.1 s (high) of the bake; files 1.52 / 2.45 / 3.15 MiB; `cor` error 1.8e-3 m.
+2. Shader: coat material replaces `skinning_vertex`/`skinnormal_vertex` with CoR (blended bone quaternions `uBoneQ`, sign-aligned, about p*); a body `customDepthMaterial` with the same skinning; `?lbs` (main and preview) switches back for A/B. Check: smoke passes, no NaN.
+3. Hair roots (`Hair.js` `skinRoots`) skinned the same way, so the mane stays on the crest. Check: roots on the skin in a gallop capture.
+4. Verify: distance-to-bone ratio at the elbow and stifle (rest vs pose, LBS vs CoR), captures `legs|hindlegs|rq34|side` at `gallop&t=2.0`/`2.12`, `test:smoke`, `test:motion`, `test:size`. Check: ratio closer to 1, no new artefacts.
+5. Docs (README "How it works", IMPROVEMENTS row and PR 8, look.md status, MOTION-NOTES known gap), PR, checks green; merge on "merge it".
 
 ## Established
 
 - **Project:** a procedurally sculpted, rigged and animated horse in three.js/WebGL2, built entirely in code. GPL-3.0-or-later. Live at https://mselin.github.io/horse/ (README.md:1, LICENSE).
 - **Pipeline** (README.md:73–197): rig on anatomical landmarks (`src/horse/rig.js`) → SDF sculpt (`anatomy.js`, `sdf.js`) → Surface Nets bake in a worker (`bake.js`, `mesher.js`), head meshed finer and zipped to the body (`stitch.js`; `HEAD_CUT_X` bake.js:17, `HEAD_CELL_SCALE` bake.js:20) → coat shader (`coat.js`) → locomotion (`gaits.js`, `Locomotion.js`) → hair (`Hair.js`) → world (`main.js`).
-- **Bake cache:** IndexedDB, keyed by the sculpt; bump `v` (src/horse/cache.js:21, 8) whenever bake output changes. `sculptKey` does not cover bake.js's code: `tools/bake.mjs` keeps a sha256 of bake.js, bakefile.js and their imports in `node_modules/.cache/horse-bake.json` and bakes every quality again when it changes.
-- **Baked file** (`src/horse/bakefile.js`, format 1, `bake/<key>-1.bin`): header "HBK1", V, T, counts, f64 lo/step per channel; triangles as FIFO-32 codes; channels quantised (u16) and predicted from the integer mean of earlier neighbours, split in low/high byte planes; gzip 9, inflated by `DecompressionStream`. Files 1.43 / 2.32 / 2.99 MiB (low/medium/high). Decode about 170 ms (high, Node). Worst errors: positions 1.9e-5 m, normals 1.0e-3, muscle gradient 1.5e-2; indices, skin indices, muscle groups exact.
+- **Bake cache:** IndexedDB, keyed by the sculpt; bump `v` (src/horse/cache.js:25, 9) whenever bake output changes. `sculptKey` does not cover bake.js's code: `tools/bake.mjs` keeps a sha256 of bake.js, bakefile.js and their imports in `node_modules/.cache/horse-bake.json` and bakes every quality again when it changes.
+- **Baked file** (`src/horse/bakefile.js`, format 2, `bake/<key>-2.bin`): header "HBK1", V, T, counts, f64 lo/step per channel; triangles as FIFO-32 codes; channels quantised (u16) and predicted from the integer mean of earlier neighbours, split in low/high byte planes; gzip 9, inflated by `DecompressionStream`. Files 1.52 / 2.45 / 3.15 MiB (low/medium/high; 1.43 / 2.32 / 2.99 before `cor`). Decode about 170 ms (high, Node). Worst errors: positions 1.9e-5 m, normals 1.0e-3, muscle gradient 1.5e-2; indices, skin indices, muscle groups exact.
+- **CoR centres** (`centresOfRotation`, bake.js after the top-4 weights): clusters of like weights (1/40 steps), merged per bone pair by their weights on the pair; exp cut at 12σ². 66,616 of 88,740 vertices (low) move, mean offset 0.157 m, max 0.47 m. p* follows the ring of skin around a joint, so it changes between neighbours as fast as the position (median |Δp*|/|Δpos| 0.65 on edges): 12-bit offsets cost 444 KiB on high, 8-bit 163 KiB. An error δ in p* moves the skin by (Σw·R − q)·δ: ≤ 0.29 δ at a 90° bend, about 0 for one dominant bone.
 - **Mesh source** (`window.__app.meshSource`): 'file' (worker fetch, not stored in IndexedDB), 'cache', 'bake' (worker bake, stored). The worker imports bake.js and cache.js lazily, so a visit with the file loads main + worker only (about 224.6 kB gzip).
 - **Gaits:** parameter tables in `src/horse/gaits.js` (canter :84, gallop :132, thresholds :171). Duty falls from `duty` to `dutyFast` across each gait's speed range. Canter/gallop are defined for the right lead; `rockPeak`, `nodPeak`, `rockPivot`, `hindLag`, `headOpen`, `leadReach` drive the asymmetric gaits.
 - **Locomotion** (`src/horse/Locomotion.js`): per-leg cycles with catch-up in swing; leads via `role()` :204 (left lead = mirror table), strike-off anchor :283, flying change in a suspension :327, rocking pivot :470, hind follow-through :558, leg IK `solveLeg` :587 (hind hock opens with the stifle in stance).
@@ -87,10 +88,12 @@ continue with improvements
   - #29 freeform mode: grazing, kicks, bucks at random (30cc18f); #30 back and muscles move with the legs (ca74e08)
   - #31 random freeform gait changes every 5 s–1 min (8d7c602); #32 startup overlap and mane/tail LOD (e9d2ccd)
   - #33 look shaders: coat strands, muzzle, facial hairs (7c3cfea); #27 Dependabot html-validate 11.22.1, playwright 1.65.1 (c5f05f6)
+  - #34 precomputed bake per quality, own codec (d3a07ca)
 
 ## Changes
 
-- `horse`, `precomputed-bake` (from `main` c5f05f6): new `src/horse/bakefile.js` (codec, `fetchBake`) and `tools/bake.mjs` (build step, `npm run bake`); `horse.worker.js` (file first, lazy bake/anatomy/cache imports, 'nofile'), `Horse.js` and `main.js` (`meshSource`, `?bakefile=0`), `preview.js` (`?bakefile`), `cache.js` (`sculptKey` rounds to 9 digits), `tests/smoke.mjs` (asserts the source per pass), `tools/size-check.mjs` (JS 245 kB, `BAKE_BUDGET` 3.6 MB), `package.json` (`build` bakes first), `.gitignore` (`public/bake/`), ci.yml comments; README run/bake/preview/CI sections, `docs/IMPROVEMENTS.md` P1 row, CSP and JS-budget notes, PR 7 done; `docs/research/render-perf.md` P1 status. PR: [mselin/horse#34](https://github.com/mselin/horse/pull/34).
+- `horse`, `cor-skinning` (from `main` d3a07ca): in progress.
+- Merged #34 `precomputed-bake` (d3a07ca): new `src/horse/bakefile.js` (codec, `fetchBake`) and `tools/bake.mjs` (build step, `npm run bake`); `horse.worker.js` (file first, lazy bake/anatomy/cache imports, 'nofile'), `Horse.js` and `main.js` (`meshSource`, `?bakefile=0`), `preview.js` (`?bakefile`), `cache.js` (`sculptKey` rounds to 9 digits), `tests/smoke.mjs` (asserts the source per pass), `tools/size-check.mjs` (JS 245 kB, `BAKE_BUDGET` 3.6 MB), `package.json` (`build` bakes first), `.gitignore` (`public/bake/`), ci.yml comments; README run/bake/preview/CI sections, `docs/IMPROVEMENTS.md` P1 row, CSP and JS-budget notes, PR 7 done; `docs/research/render-perf.md` P1 status. 
 - Merged: #33 look shaders (7c3cfea), #27 Dependabot (c5f05f6), #32 (e9d2ccd), #31 (8d7c602), #30 (ca74e08), #29 (30cc18f), #28 (7fac9de), #26, #25 (0aea7ea), #21 (bfc7bfa), #22 (0ee4ea8), #23 (f53445b).
 - `video-snippets` 4903fd2: `video/README.md` labels the 14 `fast-racehorse-doing-laps` clips.
 - Shared GLSL in `src/world/World.js`: `FADE_FN`, `GROUND_FN`, `GRASS_LIGHT`, `CANOPY_LIGHT`, `HAZE_PARS`/`HAZE_FRAGMENT`, `CLOUD_FN`, `HILL_COLOR`; `applyExposure()` in `src/main.js` must follow `world.setTimeOfDay`.
@@ -125,7 +128,7 @@ continue with improvements
 
 ## Next
 
-Owner: review [mselin/horse#34](https://github.com/mselin/horse/pull/34) and say "merge it". Candidate next tasks: suggested PR 8 in `docs/IMPROVEMENTS.md` (CoR skinning / sharp-SDF normals), the muzzle mottling left from look 8 (d), or the pale grazing-angle strand chips below 0.2 m (pre-existing, coat.js `strandsTri`).
+Plan step 2: in `src/horse/coat.js` `onBeforeCompile`, replace `skinbase_vertex` (blend `uBoneQ[int(skinIndex.*)]`, sign-aligned to the first, normalised; three r187 depth shaders have no `skinnormal`), `skinnormal_vertex` (normal and tangent: `mat3(bindMatrixInverse)·R·mat3(bindMatrix)`), `skinning_vertex` (CoR position in bind space, keep the jiggle); `uBoneQ` (vec4[41]) filled from `skeleton.boneMatrices` in `Horse.js` `onBeforeRender`/`onBeforeShadow`; a body `customDepthMaterial`; `?lbs`.
 
 ## Subagent files
 

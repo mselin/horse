@@ -150,6 +150,8 @@ export function bakeHorse({ cell = 0.0075, onProgress, headCell = Math.max(0.003
     }
   }
 
+  const cor = centresOfRotation(P, mesh.indices, skinIndex, skinWeight, V);
+
   // ---- hair-flow tangents (projected into the tangent plane) ----
   const tangent = new Float32Array(V * 4);
   for (let v = 0; v < V; v++) {
@@ -232,8 +234,127 @@ export function bakeHorse({ cell = 0.0075, onProgress, headCell = Math.max(0.003
     aoCurv,
     vein,
     muscle,
+    cor,
     stats: { ...mesh.stats, meshMs: Math.round(t1 - t0), attrMs: Math.round(t2 - t1) },
   };
+}
+
+// ---- centres of rotation (Le & Hodgins 2016) ----
+// coat.js turns each vertex about its own centre p* with the blended rotation
+// of its bones and moves p* by linear blending: v' = q(v - p*) + LBS(p*).
+// Blending the bones' matrices instead (linear blend skinning) shrinks the
+// limb where it bends, at the elbow and the stifle. p* is the mean of the
+// surface weighted by how alike its skin weights are to the vertex's,
+//   s(a, b) = sum over bone pairs j < k of a_j a_k b_j b_k exp(-(a_j b_k - a_k b_j)^2 / sigma^2),
+// sigma 0.1, so a vertex on a joint takes the middle of the ring of skin that
+// shares its blend. The surface is lumped by vertex area into clusters of like
+// weights (steps of 1/40 on each bone), and s is a sum over bone pairs, so each
+// vertex visits only the clusters that carry each of its pairs. A vertex with
+// one bone keeps p* at its position (any p* gives it the same result).
+export function centresOfRotation(P, I, SI, SW, V) {
+  const STEP = 40, SIG2 = 0.01, CUT = 12 * SIG2, MIN = 1e-4;
+  const area = new Float64Array(V);
+  for (let t = 0; t < I.length; t += 3) {
+    const a = I[t] * 3, b = I[t + 1] * 3, c = I[t + 2] * 3;
+    const ux = P[b] - P[a], uy = P[b + 1] - P[a + 1], uz = P[b + 2] - P[a + 2];
+    const wx = P[c] - P[a], wy = P[c + 1] - P[a + 1], wz = P[c + 2] - P[a + 2];
+    const A = Math.hypot(uy * wz - uz * wy, uz * wx - ux * wz, ux * wy - uy * wx) / 6;
+    area[I[t]] += A;
+    area[I[t + 1]] += A;
+    area[I[t + 2]] += A;
+  }
+  // clusters of vertices whose quantised weights match: area, area-weighted
+  // position and weights, on the bones the key names
+  const byKey = new Map(), clusters = [];
+  for (let v = 0; v < V; v++) {
+    const ent = [];
+    for (let j = 0; j < 4; j++) {
+      const q = Math.round(SW[v * 4 + j] * STEP);
+      if (q > 0) ent.push([SI[v * 4 + j], q, j]);
+    }
+    if (ent.length < 2) continue;
+    ent.sort((x, y) => x[0] - y[0]);
+    const key = ent.map((e) => e[0] * 64 + e[1]).join(',');
+    let c = byKey.get(key);
+    if (!c) {
+      c = { bones: ent.map((e) => e[0]), w: new Float64Array(ent.length), m: 0, x: 0, y: 0, z: 0 };
+      byKey.set(key, c);
+      clusters.push(c);
+    }
+    const m = area[v];
+    c.m += m;
+    c.x += m * P[v * 3];
+    c.y += m * P[v * 3 + 1];
+    c.z += m * P[v * 3 + 2];
+    ent.forEach((e, i) => (c.w[i] += m * SW[v * 4 + e[2]]));
+  }
+  // per bone pair (j < k): the clusters carrying both, merged again where their
+  // weights on the pair match (they differ only on other bones), as flat arrays
+  const bins = new Map();
+  for (const c of clusters) {
+    if (!(c.m > 0)) continue;
+    const n = c.bones.length;
+    for (let i = 0; i < n; i++)
+      for (let k = i + 1; k < n; k++) {
+        const key = c.bones[i] * 64 + c.bones[k];
+        let p = bins.get(key);
+        if (!p) bins.set(key, (p = new Map()));
+        const bin = Math.round((c.w[i] / c.m) * STEP) * 64 + Math.round((c.w[k] / c.m) * STEP);
+        let e = p.get(bin);
+        if (!e) p.set(bin, (e = [0, 0, 0, 0, 0, 0]));
+        e[0] += c.w[i];
+        e[1] += c.w[k];
+        e[2] += c.m;
+        e[3] += c.x;
+        e[4] += c.y;
+        e[5] += c.z;
+      }
+  }
+  const pairs = new Map();
+  for (const [key, p] of bins) {
+    const L = new Float64Array(p.size * 6);
+    let o = 0;
+    for (const e of p.values()) {
+      const m = e[2];
+      L.set([e[0] / m, e[1] / m, m, e[3] / m, e[4] / m, e[5] / m], o);
+      o += 6;
+    }
+    pairs.set(key, L);
+  }
+
+  const cor = new Float32Array(V * 3);
+  const b = [0, 0, 0, 0], w = [0, 0, 0, 0];
+  for (let v = 0; v < V; v++) {
+    cor[v * 3] = P[v * 3];
+    cor[v * 3 + 1] = P[v * 3 + 1];
+    cor[v * 3 + 2] = P[v * 3 + 2];
+    let n = 0;
+    for (let j = 0; j < 4; j++) if (SW[v * 4 + j] > MIN) ((b[n] = SI[v * 4 + j]), (w[n] = SW[v * 4 + j]), n++);
+    if (n < 2) continue;
+    let S = 0, X = 0, Y = 0, Z = 0;
+    for (let i = 0; i < n; i++)
+      for (let k = 0; k < n; k++) {
+        if (b[i] >= b[k]) continue;
+        const L = pairs.get(b[i] * 64 + b[k]);
+        if (!L) continue;
+        const ai = w[i], ak = w[k], aa = ai * ak;
+        for (let o = 0; o < L.length; o += 6) {
+          const ci = L[o], ck = L[o + 1], d = ai * ck - ak * ci, dd = d * d;
+          if (dd > CUT) continue; // exp(-12): nothing
+          const s = aa * ci * ck * Math.exp(-dd / SIG2) * L[o + 2];
+          S += s;
+          X += s * L[o + 3];
+          Y += s * L[o + 4];
+          Z += s * L[o + 5];
+        }
+      }
+    if (S > 1e-30) {
+      cor[v * 3] = X / S;
+      cor[v * 3 + 1] = Y / S;
+      cor[v * 3 + 2] = Z / S;
+    }
+  }
+  return cor;
 }
 
 function now() {
