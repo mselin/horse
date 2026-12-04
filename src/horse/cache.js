@@ -13,7 +13,7 @@ const STORE = 'meshes';
 const USED = 'used'; // key → when it was last loaded or stored
 const KEEP = 3;
 const HINT = 'horse-bake-keys'; // localStorage: the keys the page has seen stored
-export const FIELDS = ['positions', 'normals', 'indices', 'skinIndex', 'skinWeight', 'tangent', 'mats', 'aoCurv', 'vein', 'muscle', 'cor'];
+export const FIELDS = ['positions', 'normals', 'indices', 'skinIndex', 'skinWeight', 'tangent', 'mats', 'aoCurv', 'vein', 'muscle', 'cor', 'sharp'];
 
 // Numbers are rounded to 9 digits: Math.pow and its kin can differ in the last
 // bit between JavaScript engines (Node's and Chromium's do, in the eyelid
@@ -22,7 +22,7 @@ export function sculptKey(cell) {
   const json = JSON.stringify(
     {
       cell,
-      v: 9, // bump whenever bake.js output changes
+      v: 10, // bump whenever bake.js output changes
       bones: BONE_DEFS,
       nodes: HORSE_NODES.map((n) => [n.def, n.k, n.op, n.stage, n.mat, n.hair, n.wk, n.name]),
       veins: VEINS,

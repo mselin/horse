@@ -54,6 +54,8 @@ const LIMIT = {
   'muscle mask': 3e-4,
   'muscle gradient': 0.03,
   cor: 2.5e-3,
+  'sharp tilt': 5e-3,
+  groove: 1e-4,
 };
 
 function check(r, d) {
@@ -85,6 +87,8 @@ function check(r, d) {
     note('muscle mask', Math.abs(r.muscle[v * 4] - d.muscle[v * 4]));
     for (let k = 1; k < 4; k++) note('muscle gradient', Math.abs(r.muscle[v * 4 + k] - d.muscle[v * 4 + k]));
     for (let k = 0; k < 3; k++) note('cor', Math.abs(r.cor[v * 3 + k] - d.cor[v * 3 + k]));
+    for (let k = 0; k < 2; k++) note('sharp tilt', Math.abs(r.sharp[v * 3 + k] - d.sharp[v * 3 + k]));
+    note('groove', Math.abs(r.sharp[v * 3 + 2] - d.sharp[v * 3 + 2]));
   }
   for (const [f, e] of Object.entries(worst)) if (!(e <= LIMIT[f])) bad.push(`${f}: off by ${e.toExponential(2)}, limit ${LIMIT[f]}`);
   return bad.length ? bad : worst;

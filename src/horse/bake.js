@@ -223,6 +223,8 @@ export function bakeHorse({ cell = 0.0075, onProgress, headCell = Math.max(0.003
   smoothAttr(aoCurv, 2, adj, 2, 0.5);
 
   const t2 = now();
+  const sharp = sharpNormals(field, P, N, tangent, adj, V);
+  const t3 = now();
   return {
     positions: P,
     normals: N,
@@ -235,8 +237,49 @@ export function bakeHorse({ cell = 0.0075, onProgress, headCell = Math.max(0.003
     vein,
     muscle,
     cor,
-    stats: { ...mesh.stats, meshMs: Math.round(t1 - t0), attrMs: Math.round(t2 - t1) },
+    sharp,
+    stats: { ...mesh.stats, meshMs: Math.round(t1 - t0), attrMs: Math.round(t2 - t1), sharpMs: Math.round(t3 - t2) },
   };
+}
+
+// ---- sharp normals and grooves (docs/research/look.md #2) ----
+// The meshed surface blends each muscle into its neighbours over its node's k,
+// which reads as a soft, untrained horse. The same sculpt with those blends cut
+// to SHARP of their k lies deeper where two muscles meet. Per vertex: how its
+// normal turns from the smooth field's (the gradients' difference, smoothed a
+// little over the surface, in the flow frame T, B = N x T) and how far the
+// meshed surface lies above the sharp one (the groove, m). coat.js tilts the
+// shading normal by the first and shades the groove darker, more under load;
+// the geometry and so the silhouette stay as they are. A smaller blend only
+// makes the field larger, so the smooth field's acceleration lists (built with
+// a margin of 2.6 block radii) still hold every node the sharp field needs.
+const SHARP = 0.35;
+const SHARP_NODES = new Set(
+  'longissimus gluteal bicepsFemoris semitendinosus tensorFascia quadriceps gaskin gastrocnemius shoulder serratusCervicis pectoral deepPectoral arm triceps forearm extensorCarpi forearmFlexors brachiocephalicus splenius'.split(' '),
+);
+function sharpNormals(field, P, N, T, adj, V) {
+  const nodes = field.nodes, sharp = new Field(nodes.map((n) => (SHARP_NODES.has(n.name) ? { ...n, k: n.k * SHARP } : n)), field);
+  sharp.accel = field.accel;
+  const touched = nodes.map((n) => SHARP_NODES.has(n.name)), D = new Float32Array(V * 4), e = 0.003, gs = [0, 0, 0], gf = [0, 0, 0];
+  for (let v = 0; v < V; v++) {
+    const x = P[v * 3], y = P[v * 3 + 1], z = P[v * 3 + 2], list = field.listAt(x, y, z);
+    // blocks with no sharpened node near them: both fields are the same there
+    if (list && !list.some((i) => touched[i])) continue;
+    sharp.gradient(x, y, z, e, gs);
+    field.gradient(x, y, z, e, gf);
+    for (let k = 0; k < 3; k++) D[v * 4 + k] = gs[k] - gf[k];
+    D[v * 4 + 3] = Math.max(0, sharp.eval(x, y, z) - field.eval(x, y, z));
+  }
+  smoothAttr(D, 4, adj, 2, 0.5);
+  const out = new Float32Array(V * 3);
+  for (let v = 0; v < V; v++) {
+    const nx = N[v * 3], ny = N[v * 3 + 1], nz = N[v * 3 + 2], tx = T[v * 4], ty = T[v * 4 + 1], tz = T[v * 4 + 2];
+    const dx = D[v * 4], dy = D[v * 4 + 1], dz = D[v * 4 + 2];
+    out[v * 3] = dx * tx + dy * ty + dz * tz;
+    out[v * 3 + 1] = dx * (ny * tz - nz * ty) + dy * (nz * tx - nx * tz) + dz * (nx * ty - ny * tx);
+    out[v * 3 + 2] = D[v * 4 + 3];
+  }
+  return out;
 }
 
 // ---- centres of rotation (Le & Hodgins 2016) ----

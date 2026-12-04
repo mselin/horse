@@ -21,13 +21,15 @@
 // from vertex to vertex as fast as the position does and would cost 0.4 MiB at
 // 12 bits, while an error in it moves the skin only by the difference between
 // the blended rotation and the blended matrix, under a third of it at a right
-// angle.
+// angle. The sharp-normal tilt (bake.js sharpNormals) is 8 bits over -1..1
+// (under 0.25°) and the groove 8 bits over its range (under 0.1 mm): both only
+// shade, and 10 bits cost 0.13 MiB more on high.
 
 // The mesh cell size of each quality (m): one baked file each. src/main.js
 // picks the quality.
 export const CELL = { low: 0.012, medium: 0.009, high: 0.0075 };
 
-const FORMAT = 2; // bump whenever the layout below changes
+const FORMAT = 3; // bump whenever the layout below changes
 export const bakeFile = (key) => `bake/${key}-${FORMAT}.bin`;
 
 const PI = Math.PI;
@@ -65,6 +67,9 @@ const CH = [
   [8],
   [8],
   [8], // centre of rotation - position
+  [8, -1, 1],
+  [8, -1, 1],
+  [8], // sharp normal: tilt along T and B, groove
 ];
 const HEAD = 24 + CH.length * 16;
 const FIFO = 32;
@@ -197,6 +202,7 @@ export function encodeBake(r) {
   add(col(mu, 4, 0, (x) => (x - Math.floor(x)) / 0.999));
   for (let k = 1; k < 4; k++) add(col(mu, 4, k));
   for (let k = 0; k < 3; k++) add(col(r.cor, 3, k, (x, v) => x - P[k][v]));
+  for (let k = 0; k < 3; k++) add(col(r.sharp, 3, k));
   if (Q.length !== CH.length) throw new Error('bakefile: channel count');
 
   // triangles
@@ -330,7 +336,7 @@ export function decodeBake(buf) {
   const positions = new Float32Array(V * 3), normals = new Float32Array(V * 3);
   const skinIndex = new Uint16Array(V * 4), skinWeight = new Float32Array(V * 4);
   const tangent = new Float32Array(V * 4), mats = new Float32Array(V * 4), aoCurv = new Float32Array(V * 2);
-  const vein = new Float32Array(V * 4), muscle = new Float32Array(V * 4), cor = new Float32Array(V * 3);
+  const vein = new Float32Array(V * 4), muscle = new Float32Array(V * 4), cor = new Float32Array(V * 3), sharp = new Float32Array(V * 3);
   const x = new Float64Array(C); // one vertex, dequantised
   for (let v = 0, row = 0; v < V; v++, row += C) {
     for (let c = 0; c < C; c++) x[c] = lo[c] + Q[row + c] * st[c];
@@ -373,6 +379,9 @@ export function decodeBake(buf) {
     cor[v3] = px + x[29];
     cor[v3 + 1] = py + x[30];
     cor[v3 + 2] = pz + x[31];
+    sharp[v3] = x[32];
+    sharp[v3 + 1] = x[33];
+    sharp[v3 + 2] = x[34];
   }
   return {
     positions,
@@ -386,6 +395,7 @@ export function decodeBake(buf) {
     vein,
     muscle,
     cor,
+    sharp,
   };
 }
 
