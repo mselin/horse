@@ -820,7 +820,20 @@ if (over) process.exit(1);
 repository root: `1-no-webgl2.png`, `2-computer.png`, `3-phone.png`, and `<pass>-failed.png` from a pass
 that throws. They are taken with `animations: 'disabled'`, because otherwise the computer frame catches the
 loader's 0.8 s fade-out over the horse. A failed screenshot is logged, not a failed test. The upload step
-has `overwrite: true`, so re-running the job does not fail on the artifact name. Step 2 is still open.
+has `overwrite: true`, so re-running the job does not fail on the artifact name.
+
+Step 2 done in `screenshot-baselines`, without a new dependency: `tests/baseline.mjs` reads and writes PNG
+with `node:zlib`, averages 4×4 pixel blocks (phone 8×8), and compares with `tests/baselines/2-computer.png`
+(160×90) and `3-phone.png` (135×275). The HUD, panel and touch controls are hidden for that frame (by
+`el.style`, which the CSP allows), since their text depends on the machine's fonts; the no-WebGL 2 page,
+only text, has no baseline. Limits: mean difference ≤ 2 of 255, ≤ 2 % of cells over 8, ≤ 0.5 % over 24.
+Between local runs the computer frame has 0.3 % of cells over 8 and 0.1 % over 24 (film grain, an ear
+flick, grass in the wind), mean 0.5; the phone frame about none. A chestnut coat 12 levels lighter (a
+deliberate change) put 7.8 % of the computer frame's cells and 6.8 % of the phone frame's over 8, and the
+test failed. A frame that fails leaves `<name>-candidate.png` and `<name>-diff.png` in
+`smoke-screenshots/` and prints the candidate as base64 to the log; `tools/baselines-from-log.mjs` turns a
+CI log back into baselines, so they come from the CI image, as asked below. `UPDATE_BASELINES=1` writes them
+from a local run.
 
 - **Impact:** Medium. A broken material or lighting change currently passes CI if no console error
   appears.

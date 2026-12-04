@@ -65,10 +65,13 @@ jobs:
       - run: npx playwright install --with-deps chromium
       # Loads the built site in headless Chromium (software WebGL): the mesh comes from the file the build
       # baked (the phone pass bakes it in its worker), the horse canters for a moment and one frame renders.
-      # Any page or console error, or any Content-Security-Policy violation, fails the job.
+      # Any page or console error, or any Content-Security-Policy violation, fails the job, and so does a
+      # computer or phone frame that differs from its baseline in tests/baselines/.
       - run: npm run test:smoke
       # The frames the smoke test saw (one per pass, and one from a pass that failed), kept with every run,
-      # pass or fail, so a broken shader or light that logs no error can still be seen in review.
+      # pass or fail, so a broken shader or light that logs no error can still be seen in review. A frame
+      # that differs from its baseline adds <name>-candidate.png (a new baseline, if the change is meant)
+      # and <name>-diff.png.
       - name: Keep the smoke test's screenshots
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2

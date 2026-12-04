@@ -98,7 +98,7 @@ Each is a small PR. The order inside the tier is the suggested build order
 | **Mane and tail self-shadowing** ([look 6](research/look.md#6-mane-and-tail-self-shadowing-analytic-first-then-an-opacity-map-medhigh--s-then-m--low-then-med)): analytic first, then an opacity map | look | Med–High / S then M / Low then Med | Hair.js L329-336, L637-660 | Mane captures front- and back-lit |
 | **Mane and tail volume**, flyaways and colour along the strand ([look 11](research/look.md#11-mane-and-tail-volume-flyaways-colour-along-the-strand-medium--s--low)) | look | Medium / S / Low | Hair.js:445-448, :687-691 | Mane and tail captures |
 | **Eye**: iris parallax and refraction, wet lid line, pigmented margin ([look 7](research/look.md#7-eye-iris-parallax-and-refraction-wet-lid-line-pigmented-margin-medium--sm--low)) | look | Medium / S–M / Low | `src/horse/Eyes.js:36-62` | `view=eyeclose` from three angles |
-| **Visual regression, step 2** ([devops 11](research/devops.md#11-visual-regression-keep-a-screenshot-of-every-run-first-then-compare)): compare the smoke screenshots against stored baselines with a tolerance | devops | Medium / M / Low–Med | `tests/smoke.mjs` | Deliberately change a colour on a branch: CI must fail |
+| **Visual regression, step 2** ([devops 11](research/devops.md#11-visual-regression-keep-a-screenshot-of-every-run-first-then-compare)): compare the smoke screenshots against stored baselines with a tolerance (done in `screenshot-baselines`: the computer and phone frames without overlays, 4×4 and 8×8 block averages, against `tests/baselines/`; a coat 12 levels lighter fails, film grain and an ear flick do not; candidates go to the artifact and, as base64, to the log, and `tools/baselines-from-log.mjs` makes baselines from a CI log) | devops | Medium / M / Low–Med | `tests/smoke.mjs` | Deliberately change a colour on a branch: CI must fail |
 | **Chunked grass with frustum culling** and a cheaper far blade ([P5](research/render-perf.md#p5-grass-chunked-outer-tile-with-frustum-culling-and-a-cheaper-far-blade)). Partly done in `grass-evenness`: the tiles sit ahead of the camera and each blade outside the view leaves the vertex shader at its first test; chunks would also skip those vertex invocations | render | Medium / M / Low–Med | `src/world/World.js` `buildGrass` | Triangles and frame time looking away from the horse |
 
 ## Tier 3: large or later
@@ -148,7 +148,8 @@ Each is a small PR. The order inside the tier is the suggested build order
 - **Screenshots before look work.** Look changes are mostly shader changes,
   which pass CI unseen today. Land the smoke screenshots (tier 1) before the
   look batch, and the baseline compare before CoR skinning (CoR was compared
-  with `?lbs` in one page instead, so a committed baseline is still to do).
+  with `?lbs` in one page instead; the committed baselines came after it, in
+  `screenshot-baselines`).
 - **Bake in CI.** The precomputed bake belongs in the build job, before the
   smoke test and the upload that the CI hardening PR introduces, generated
   rather than committed. Every bake-changing item (CoR skinning, sharp-SDF
@@ -186,7 +187,8 @@ The grass-popping fix ([grass-popping](research/grass-popping.md)) is done
 8. CoR skinning and sharp-SDF normals (look 1, 2), with screenshot baselines
    (CoR done in `cor-skinning`, compared against `?lbs` in one page; the
    normals and load tension done in `sdf-normals`, compared against `main`
-   with the silhouette pixel-identical; the baselines remain).
+   with the silhouette pixel-identical; the baselines done in
+   `screenshot-baselines`).
 9. Acceleration and braking posture (motion P4), then gallop footfalls with
    the hind reach model (P3 with P10).
 10. Standing life (motion P6) and contact occlusion (render P6).

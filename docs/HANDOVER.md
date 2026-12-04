@@ -8,17 +8,17 @@ and "Known gaps" at the end of `docs/MOTION-NOTES.md`.
 
 ## Task
 
-continue with improvements
+Improve and merge
 
-(Picked: the rest of suggested PR 8 in `docs/IMPROVEMENTS.md`: sharp-SDF normals plus load tension (look 2, `docs/research/look.md` #2). The screenshot baselines are left for a later PR. Branch `sdf-normals` from `main` de5fed6. Merge only when the owner says "merge it". Owner-only settings are reported, never changed from here; no branch deletion.)
+(Picked: the rest of suggested PR 8 in `docs/IMPROVEMENTS.md`: screenshot baselines, devops #11 step 2 (`docs/research/devops.md` "11. Visual regression"). Branch `screenshot-baselines` from `main` e9ddb10. "Improve and merge" authorizes merging this PR (merge commit) once every check is green; owner-only settings are reported, never changed from here; no branch deletion.)
 
 ## Plan
 
-1. Bake: a second `Field` over the nodes with the muscle nodes' blend k × 0.35, sharing the body pass's acceleration grid; per vertex its gradient (the "sharp" normal) as a tilt in the flow frame (T, B = N × T) and the groove (sharp minus smooth distance). New `sharp` field (3 values) in the bake result, the file (format 3), the cache (`v` 10) and `tools/bake.mjs` LIMIT/check. Check: `npm run bake` within limits; bake time before and after. **Status:** Done: `npm run bake` within limits (tilt 3.9e-3, groove 6.6e-5); bake +1.0–1.5 s.
-2. Load tension: `loco.muscle` grows to 20 floats, the last 4 the eased per-leg load (LF, RF, LH, RH); `uMuscle` vec4[5], so main.js and preview.js need no change. Check: values follow the stance in a gallop. **Status:** Done.
-3. Shader: vertex shader works out a tension per vertex (its limb's load, or its muscle group's activation, whichever is higher); the shading normal tilts toward the sharp normal by 0.55 + 0.45 × tension and the groove darkens the baked AO. Check: smoke passes, no NaN. **Status:** Done: smoke passes, NaN 0.
-4. Verify: captures `side|q34|hindlegs`, standing and `gallop&t=2.0`, before/after; silhouette (alpha/edge mask) identical; `test:size` (JS ≤ 245 kB), `test:smoke`, `test:motion`. Check: figures under Verification. **Status:** Done: figures under Verification.
-5. Docs (README "How it works", IMPROVEMENTS row and PR 8, look.md #2 status), PR, checks green; merge on "merge it". **Status:** Docs done; PR open, checks pending; merge on "merge it".
+1. Measure run-to-run variation of the smoke frames (computer, phone) locally, full size and block-averaged, overlays hidden. Check: numbers under Verification; tolerance picked. **Status:** Done.
+2. `tests/baseline.mjs` (decode filters 0–4, encode, node:zlib, no new dependency) and the compare in `tests/smoke.mjs`: overlays hidden by `el.style`, canvas frame block-averaged, compared to `tests/baselines/*.png`; on a mismatch a candidate and a diff in `smoke-screenshots/` and the candidate as base64 in the log; `UPDATE_BASELINES=1` writes the baselines. Check: smoke passes on an unchanged tree, twice. **Status:** Done (limits: ≤ 2 % of cells over 8, ≤ 0.5 % over 24, mean ≤ 2).
+3. Baselines generated; a deliberate colour change fails, reverted. Check: fail output shown under Verification. **Status:** Done locally; CI baselines in step 5.
+4. Docs: README checks section, devops.md #11 status, IMPROVEMENTS rows and PR 8. Check: grep. **Status:** Done.
+5. PR, CI green (if CI renders differently beyond tolerance, rebuild the baselines from the CI log, as devops #11 asks: "on the CI image itself"); merge; watch `main` CI and the deploy. Check: merge commit, deploy success. **Status:** in progress.
 
 ## Established
 
@@ -90,11 +90,12 @@ continue with improvements
   - #29 freeform mode: grazing, kicks, bucks at random (30cc18f); #30 back and muscles move with the legs (ca74e08)
   - #31 random freeform gait changes every 5 s–1 min (8d7c602); #32 startup overlap and mane/tail LOD (e9d2ccd)
   - #33 look shaders: coat strands, muzzle, facial hairs (7c3cfea); #27 Dependabot html-validate 11.22.1, playwright 1.65.1 (c5f05f6)
-  - #34 precomputed bake per quality, own codec (d3a07ca)
+  - #34 precomputed bake per quality, own codec (d3a07ca); #35 CoR skinning (de5fed6); #36 sharp-SDF normals and load tension (e9ddb10)
 
 ## Changes
 
-- `horse`, `sdf-normals` (from `main` de5fed6): bake.js `sharpNormals`/`SHARP_NODES`, bakefile.js format 3 (8-bit `sharp` channels), cache.js `v` 10 and `sharp` in `FIELDS`, Horse.js `sharp` attribute, tools/bake.mjs limits, Locomotion.js `muscle` 20 values (leg loads), coat.js tension/tilt/groove (`horse-coat-v7`); README bake and coat sections, IMPROVEMENTS PR 8, look.md #2 status.
+- `horse`, `screenshot-baselines` (from `main` e9ddb10): new `tests/baseline.mjs` (PNG read/write with node:zlib, block shrink, compare), `tests/baselines/2-computer.png` 160×90 and `3-phone.png` 135×275 (local renders so far), `tests/smoke.mjs` `checkFrame` (overlays hidden by `el.style`, `LIMITS`/`MAX_MEAN`, `UPDATE_BASELINES=1`, candidate and diff files, base64 `baseline-candidate` log lines), new `tools/baselines-from-log.mjs`; ci.yml comments; README checks section; devops.md #11 status; IMPROVEMENTS row 101, "Screenshots before look work", PR 8.
+- Merged #36 `sdf-normals` (e9ddb10; main CI and Pages deploy green): bake.js `sharpNormals`/`SHARP_NODES`, bakefile.js format 3 (8-bit `sharp` channels), cache.js `v` 10 and `sharp` in `FIELDS`, Horse.js `sharp` attribute, tools/bake.mjs limits, Locomotion.js `muscle` 20 values (leg loads), coat.js tension/tilt/groove (`horse-coat-v7`); README bake and coat sections, IMPROVEMENTS PR 8, look.md #2 status.
 - Merged #35 `cor-skinning` (de5fed6; main CI and Pages deploy green): bake `centresOfRotation` (format 2, cache v9), `src/horse/cor.js`, coat.js (`JIGGLE`, `uBoneQ`/`uLbs`, `createCoatDepthMaterial`), Horse.js (`cor`, `boneRot`, depth material, `setLbs`), Hair.js `skinRoots`, `?lbs`; docs.
 - Merged #34 `precomputed-bake` (d3a07ca): new `src/horse/bakefile.js` (codec, `fetchBake`) and `tools/bake.mjs` (build step, `npm run bake`); `horse.worker.js` (file first, lazy bake/anatomy/cache imports, 'nofile'), `Horse.js` and `main.js` (`meshSource`, `?bakefile=0`), `preview.js` (`?bakefile`), `cache.js` (`sculptKey` rounds to 9 digits), `tests/smoke.mjs` (asserts the source per pass), `tools/size-check.mjs` (JS 245 kB, `BAKE_BUDGET` 3.6 MB), `package.json` (`build` bakes first), `.gitignore` (`public/bake/`), ci.yml comments; README run/bake/preview/CI sections, `docs/IMPROVEMENTS.md` P1 row, CSP and JS-budget notes, PR 7 done; `docs/research/render-perf.md` P1 status. 
 - Merged: #33 look shaders (7c3cfea), #27 Dependabot (c5f05f6), #32 (e9d2ccd), #31 (8d7c602), #30 (ca74e08), #29 (30cc18f), #28 (7fac9de), #26, #25 (0aea7ea), #21 (bfc7bfa), #22 (0ee4ea8), #23 (f53445b).
@@ -103,6 +104,7 @@ continue with improvements
 
 ## Verification
 
+- `screenshot-baselines`, local (Playwright 1.63.0 here; CI installs 1.65.1 from the lockfile, so its render may differ): run-to-run noise (scratch `bl/measure.mjs`, `bl/cmp.py`, 3 runs): computer 4×4 blocks mean 0.5, cells over 8 0.2–0.3 %, over 24 0.03–0.14 % (ear flicks, a few grass blades, grain); phone 8×8 mean 0.47, over 8 ≤ 0.01 %, max 11. Chestnut body `#86401f` → `#924c2a`: computer mean 1.25, over 8 7.82 %; phone 1.16 / 6.76 % → both DIFFER, exit 1 (an over-24-only limit had passed it). `tools/baselines-from-log.mjs` on that log with timestamp prefixes and CR line ends wrote files byte-identical to the candidates. Final tree: build ok, `test:size` js 244.3 of 245 kB (no app code changed), smoke passes (computer over 8 0.20 %, phone 0.00 %).
 - Headless Chromium, software WebGL (SwiftShader), 4 cores. Times are relative only.
 - `sdf-normals`: `test:motion` passes (NaN 0); `npm run build` ok; `test:size` js 244.3 of 245 kB gzip (headroom now 0.7 kB), css 4.5 of 6, largest bake 3.29 of 3.43 MiB; `test:smoke` passes (computer 'file', phone 'bake', reload 'cache'). Captures vs `main` (scratch `sharp/shots.mjs`, `side`, `q34`, `hindlegs`, shoulder close-up; standing and gallop t 2.0): horse mask identical in all 8, nothing outside changes, mean diff inside 0.6–4.6 of 255 (p99 11–37). Bake (Node, single): medium 10.7 → 11.7 s, high 12.7 → 14.2 s. Unverified: real phones (one extra vec3 attribute, a few ALU ops per vertex), Firefox and Safari.
 - `cor-skinning`: `npm run build` ok; `test:size` js 243.6 of 245 kB gzip (241.7 on main), css 4.5 of 6, bake 1.52 / 3.15 MiB (largest 3.15 of 3.43); `test:smoke` passes (computer 'file', 88,740 verts, NaN 0; phone 'bake'; reload 'cache'); `test:motion` passes.
@@ -135,7 +137,7 @@ continue with improvements
 
 ## Next
 
-Wait for the `sdf-normals` PR checks; merge on the owner's "merge it", then watch `main` CI and the Pages deploy. Candidate next task: the screenshot baselines (rest of PR 8 in `docs/IMPROVEMENTS.md`); note the JS budget has only 0.7 kB left.
+Plan step 5: read the smoke job's log on the PR. If a frame DIFFERS (CI's Chromium is newer), save the job log (`gh api repos/mselin/horse/actions/jobs/<id>/logs > ci.log`), run `node tools/baselines-from-log.mjs ci.log`, look at the new baselines, commit, push, and read the next run's "smoke, baseline … matches" lines for margin. Merge when every check is green.
 
 ## Subagent files
 
