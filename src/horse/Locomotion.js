@@ -199,9 +199,10 @@ export class Locomotion {
     this.prevBodyVy = 0;
     this.bodyAy = 0;
     this.jiggle = new Spring(); // soft tissue (belly, flanks) bouncing after footfalls
-    // muscle activation per group and side (muscles.js; coat.js uMuscle)
-    this.muscle = new Float32Array(16);
-    this.muscleTarget = new Float32Array(16);
+    // muscle activation per group and side (muscles.js), then the load on each
+    // leg in LEGS order (coat.js uMuscle and tension)
+    this.muscle = new Float32Array(20);
+    this.muscleTarget = new Float32Array(20);
     this.effort = new Float32Array(8); // an action's, per group (Actions.js)
     this.back = { bend: 0, ext: 0 };
     this.headLook = { yaw: 0, pitch: 0, tYaw: 0, tPitch: 0, timer: 2 };
@@ -599,8 +600,14 @@ export class Locomotion {
     ef[6] = o.mNeck;
     ef[7] = 0.7 * o.mFore;
     for (let i = 0; i < 16; i++) this.muscleTarget[i] = Math.max(this.muscleTarget[i], ef[i & 7]);
+    // a leg's muscles tense while it carries the horse: its stance load, at a
+    // stand a share of the weight (less on a cocked hind), none while lifted
+    for (let i = 0; i < 4; i++) {
+      const leg = this.legs[i], rest = 0.4 * (1 - mv) * (1 - (leg.name === this.cockLeg ? this.cock : 0));
+      this.muscleTarget[16 + i] = Math.max(leg.load, rest) * (1 - leg.air);
+    }
     const ease = Math.min(1, dt * 25);
-    for (let i = 0; i < 16; i++) this.muscle[i] += (this.muscleTarget[i] - this.muscle[i]) * ease;
+    for (let i = 0; i < 20; i++) this.muscle[i] += (this.muscleTarget[i] - this.muscle[i]) * ease;
 
     // ---- neck & head: spring cascade (a wave runs down the neck) ----
     this.updateHeadLook(dt, v);

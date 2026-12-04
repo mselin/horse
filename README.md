@@ -169,6 +169,11 @@ browser and the quality in use.
    tangents, ambient occlusion and curvature are baked from the distance
    field, and so is a muscle map: each vertex's muscle group (`muscles.js`)
    with a mask that rises over 6 cm from the group's edge and its slope.
+   A second gradient of the field, with the blends between the big muscles
+   made about three times tighter, gives a sharper normal and the depth of
+   the groove between them, much like a normal map baked from a detailed
+   model onto a smoother one; the mesh itself, and so the silhouette, stays
+   that of the smooth field.
    The build runs the same bake in Node and ships it (`bakefile.js`): every
    channel quantised to 16 bits over its own range, each vertex predicted
    from the mean of its already written neighbours, the triangles coded
@@ -220,6 +225,11 @@ browser and the quality in use.
      hamstrings, quadriceps, triceps, shoulder, neck base and pectorals)
      swell by up to 15 mm in the vertex shader as they work, and the normal
      tilts with the swelling so the shading moves with it
+   - **muscle definition**: the shading normal leans toward the baked sharp
+     normal, more while the muscle works or its leg carries weight, and the
+     grooves between muscles darken the occlusion, so the edges of the
+     shoulder, forearm, stifle and gaskin show up under load and soften in
+     the air
    - anisotropic highlights across the hair, sheen, baked occlusion and
      curvature
 5. **Locomotion** (`gaits.js`, `Locomotion.js`):

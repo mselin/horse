@@ -103,6 +103,7 @@ export class Horse {
     g.setAttribute('muscle', new THREE.BufferAttribute(baked.muscle, 4));
     g.setAttribute('restPos', new THREE.BufferAttribute(baked.positions.slice(), 3));
     g.setAttribute('cor', new THREE.BufferAttribute(baked.cor, 3));
+    g.setAttribute('sharp', new THREE.BufferAttribute(baked.sharp, 3));
     g.setIndex(new THREE.BufferAttribute(baked.indices, 1));
     g.computeBoundingSphere();
     g.boundingSphere.radius += 1.5; // room for animation

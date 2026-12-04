@@ -45,12 +45,13 @@ const VERT_PARS = /* glsl */ `
 uniform vec3 uJiggle;
 uniform float uFlare;
 uniform vec3 uNosO, uNosN, uNosL, uNosW;
-uniform vec4 uMuscle[4];
+uniform vec4 uMuscle[5]; // 0-15 muscle groups, 16-19 load on LF RF LH RH (Locomotion.js)
 uniform float uBulge;
 attribute vec4 mats;
 attribute vec4 muscle;
 attribute vec2 aoCurv;
 attribute vec3 restPos;
+attribute vec3 sharp;
 attribute vec4 vein;
 varying vec4 vMats;
 varying vec2 vAoCurv;
@@ -65,8 +66,14 @@ varying vec4 vVein;
 // 0-7, right 8-15, blended across the midline), and the baked gradient of the
 // group's mask tilts the normal so the swelling shades. Runs before the
 // normal is skinned; the position follows in VERT_MAIN.
+// Then the sharp normal (bake.js sharpNormals): the normal tilts toward that of
+// the sculpt with crisp muscle boundaries, by 0.55 and up to 1 with the tension
+// (the muscle group's activation or the load on the leg, whichever is higher),
+// so definition comes and goes with the stride; the groove darkens the AO
+// (VERT_MAIN). Tilting here, before skinning, keeps the hair frame (tangent)
+// square to the shading normal.
 const NORMAL_BULGE = /* glsl */ `
-float muscleLift = 0.0;
+float muscleLift = 0.0, tension = 0.0;
 {
   float m = fract(muscle.x) * 1.001;
   if (m > 0.001) {
@@ -76,7 +83,19 @@ float muscleLift = 0.0;
     float h = a * uBulge;
     objectNormal = normalize(objectNormal - h * muscle.yzw);
     muscleLift = h * m;
+    tension = a;
   }
+}
+{
+  vec4 ld = uMuscle[4];
+  float sd = smoothstep(-0.03, 0.03, position.z), x = position.x;
+  float fore = mix(ld.x, ld.y, sd) * smoothstep(0.1, 0.3, x) * (1.0 - smoothstep(1.3, 1.5, position.y));
+  tension = max(tension, max(fore, mix(ld.z, ld.w, sd) * (1.0 - smoothstep(-0.45, -0.25, x))));
+#ifdef USE_TANGENT
+  vec3 T = tangent.xyz;
+  objectNormal = normalize(objectNormal + (0.55 + 0.45 * tension) * (sharp.x * T + sharp.y * cross(normal, T)));
+  objectTangent = normalize(T - objectNormal * dot(T, objectNormal));
+#endif
 }
 `;
 
@@ -96,7 +115,7 @@ if (uFlare > 0.001) {
   transformed += uFlare * ring * (L * dir.x * 0.004 + W * dir.y * 0.0055 + N * 0.0015);
 }
 vMats = mats;
-vAoCurv = aoCurv;
+vAoCurv = vec2(aoCurv.x * (1.0 - (0.15 + 0.15 * tension) * smoothstep(0.004, 0.03, sharp.z)), aoCurv.y);
 vRest = restPos;
 vRestN = normal;
 vVein = vein;
@@ -554,7 +573,7 @@ export function createCoatMaterial(coatName = 'chestnut') {
     uVeins: { value: 0.5 },
     uJiggle: { value: new THREE.Vector3() },
     uFlare: { value: 0 },
-    uMuscle: { value: new Float32Array(16) }, // activation per muscle group and side (muscles.js)
+    uMuscle: { value: new Float32Array(20) }, // activation per muscle group and side (muscles.js), load per leg
     uBulge: { value: 0.015 }, // metres of swelling at full activation
     uBoneQ: { value: new Float32Array(BONE_DEFS.length * 4) }, // bone rotations (cor.js; Horse fills them)
     uLbs: { value: 0 }, // 1: linear blend skinning instead of centres of rotation (?lbs)
@@ -588,7 +607,7 @@ export function createCoatMaterial(coatName = 'chestnut') {
       .replace('#include <lights_physical_pars_fragment>', '#include <lights_physical_pars_fragment>\n' + COAT_LIGHT)
       .replace('#include <aomap_fragment>', AO_MAIN);
   };
-  mat.customProgramCacheKey = () => 'horse-coat-v6';
+  mat.customProgramCacheKey = () => 'horse-coat-v7';
   return mat;
 }
 

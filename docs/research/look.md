@@ -180,6 +180,8 @@ In the captures (`legs`, `hindlegs`, `rq34`, close-ups on each joint, LBS and Co
 
 #### 2. Sharper muscle and tendon shading from a "sharp SDF" normal bake, plus load tension (Med–High / S–M / Low)
 
+**Status: done in `sdf-normals`.** `sharpNormals` in `bake.js` (after the AO and curvature) copies the field with the blend k × 0.35 on the muscle nodes (`SHARP_NODES`: the back, quarters, thigh, gaskin, shoulder, arm, forearm, chest and neck muscles). The copy shares the whole-body acceleration grid, which is safe because a smaller k only raises the field (worst difference against a full evaluation 1.3e-5 m). Vertices whose cell lists none of those nodes are skipped (47,990 of 88,740 on `low` are not). Each vertex stores the difference of the two unit gradients in its hair frame (T, B = N × T) and the groove, smoothed twice over the mesh. Tilt median 0.007, p99 0.36, max 0.78; groove p90 16 mm, max 34 mm, between the hamstrings at the midline. The file keeps both at 8 bits (format 3, +0.06 / +0.10 / +0.14 MiB on low / medium / high; 10 bits cost 0.13 MiB more on high for no visible gain). The bake takes 1.1 s more on `low` (single bake in Node: medium 10.7 → 11.7 s, high 12.7 → 14.2 s), at build time or when the file cannot be fetched. Unlike the plan, the tilt is applied in the vertex shader before skinning (`NORMAL_BULGE` in `coat.js`), not in `NORMAL_MAIN`: per-vertex is what the bake has anyway, and tilting there keeps the hair tangent square to the shading normal. There is no separate `uTension`: `Locomotion.muscle` grows to 20 values, and the last four (`uMuscle[4]`) are each leg's load, `sin²(πs)` in stance when moving, 0.4 a leg at a stand (less on a cocked hind) and none while an action lifts the leg, eased like the groups. A vertex's tension is its muscle group's activation or its limb's load, whichever is higher (fore from x 0.1–0.3 m below the withers, hind behind x −0.45 to −0.25 m). The normal leans 0.55 of the way toward the sharp normal, up to all of it under full tension, and the groove takes up to 15–30 % off the baked AO (`smoothstep(4 mm, 30 mm)`). Captures against `main` (`side`, `q34`, `hindlegs` and a shoulder close-up, standing and at a gallop t 2.0, same random seed): the horse's pixel mask is identical in all 8, nothing outside it changes, and the mean difference inside is 0.6–4.6 of 255 (p99 11–37). The edges of the triceps, the point of the shoulder, the forearm, the stifle and the gaskin read more clearly.
+
 **What.** This is the procedural equivalent of baking a high-poly normal map onto a low-poly mesh.
 - Keep the meshed geometry from the smooth SDF, so silhouettes and skinning are unchanged.
 - At each vertex, evaluate the SDF gradient a second time with the muscle-to-muscle smin k scaled down (for example ×0.35). This gives a "sharp" normal and a groove depth (sharp minus smooth distance).
@@ -470,7 +472,7 @@ This is the "film-to-realtime" route that tools like Ziva RT take (with ML-train
 
 ## Changes
 
-Research only at first. Proposals #3, #4, #5 and #8 (all but the mottling) were later done in `look-shaders`, and #1 in `cor-skinning`; see the status notes under each.
+Research only at first. Proposals #3, #4, #5 and #8 (all but the mottling) were later done in `look-shaders`, #1 in `cor-skinning` and #2 in `sdf-normals`; see the status notes under each.
 
 ## Verification
 
