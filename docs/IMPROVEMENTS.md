@@ -89,7 +89,7 @@ Each is a small PR. The order inside the tier is the suggested build order
 | Item | Area | Impact / Effort / Risk | Where | Why now, and what to watch |
 | --- | --- | --- | --- | --- |
 | **Ship a precomputed, quantised bake** per quality ([P1](research/render-perf.md#p1-ship-a-precomputed-quantised-bake-for-each-quality)) (done in `precomputed-bake`, with our own codec rather than meshopt: 16-bit channels predicted from earlier neighbours, gzip, 1.4 MiB `low` to 3.0 MiB `high`, no WebAssembly; `tools/bake.mjs`, `src/horse/bakefile.js`). Proposed: meshopt-encoded, 1.0 MiB (`low`) to 2.1 MiB (`high`) gzip, replaces the 6–12 s first-visit bake | render | High / M / Low–Med | new `scripts/bake.mjs` → `public/bake/`; `src/horse/Horse.js:12-42`; keep the worker bake as the fallback | Generate in CI, in the build job before the smoke test (see [interactions](#where-proposals-interact)). Pixel-compare against the worker bake |
-| **Centres-of-rotation skinning** ([look 1](research/look.md#1-optimized-centres-of-rotation-cor-skinning-high--m--risk-lowmed), Le & Hodgins 2016) instead of linear blend: no collapse at the elbow and stifle, no DQS bulge. Closes the MOTION-NOTES known gap on skinning | look, motion | High / M / Low–Med | `bake.js` after the weights (L328-382), `Horse.js:72-85`, `coat.js` L415-431, a body `customDepthMaterial`; bump `cache.js:16` | Elbow and stifle captures at `gallop&t=2.0`; distance-to-bone ratio by `applyBoneTransform` |
+| **Centres-of-rotation skinning** ([look 1](research/look.md#1-optimized-centres-of-rotation-cor-skinning-high--m--risk-lowmed), Le & Hodgins 2016) instead of linear blend: no collapse at the elbow and stifle, no DQS bulge. Closes the MOTION-NOTES known gap on skinning (done in `cor-skinning`: `src/horse/cor.js`, p\* baked as an 8-bit offset, `?lbs` for A/B in one page; carpus at a 79° bend 0.885 → 0.994 of its rest distance, hind fetlock 0.879 → 0.943) | look, motion | High / M / Low–Med | `bake.js` after the weights (L328-382), `Horse.js:72-85`, `coat.js` L415-431, a body `customDepthMaterial`; bump `cache.js:16` | Elbow and stifle captures at `gallop&t=2.0`; distance-to-bone ratio by `applyBoneTransform` |
 | **Sharp-SDF normals plus load tension** ([look 2](research/look.md#2-sharper-muscle-and-tendon-shading-from-a-sharp-sdf-normal-bake-plus-load-tension-medhigh--sm--low)): a second SDF gradient per vertex with the muscle blend sharpened (smin k × 0.35) gives a shading normal and groove depth, like a baked normal map; a per-leg `uTension` from the stance phase raises the definition under load | look | Med–High / S–M / Low | `bake.js` around L161-189; `coat.js` `NORMAL_MAIN` L311-319 and AO L293-298; bump `cache.js:16` | The silhouette must stay pixel-identical; only shading changes |
 | **Acceleration and braking posture** ([P4](research/motion.md#p4-acceleration-and-braking-posture-with-a-speed-dependent-acceleration-limit-high-m-risk-medium)): acceleration limited by pitch at low speed and power at high speed, `a_up(v) = min(a0, Pm / max(v, 1))`; pitch with acceleration; hinds under and croup down when braking (Williams et al. 2009) | motion | High / M / Med | Locomotion.js:253, :445 | `npm run test:motion`; a standing-start capture |
 | **Gallop footfalls spread with speed** ([P3](research/motion.md#p3-gallop-footfalls-spread-with-speed-constant-aerial-time-overlaps-reaching-zero-high-sm-risk-medium)): constant aerial time (about 0.116 s, Witte, Hirst & Wilson 2006), `phaseFast` ≈ {LH 0, RH 0.14, LF 0.35, RF 0.54}. Needs the hind half of the reach model (P10) for hind duty 0.21 | motion | High / S–M / Med | gaits.js:137, :185; Locomotion.js:352 | `npm run gait-timing` (aerial time flat with speed) |
@@ -147,7 +147,8 @@ Each is a small PR. The order inside the tier is the suggested build order
   visit that gets the file downloads about 224.6 kB.
 - **Screenshots before look work.** Look changes are mostly shader changes,
   which pass CI unseen today. Land the smoke screenshots (tier 1) before the
-  look batch, and the baseline compare before CoR skinning.
+  look batch, and the baseline compare before CoR skinning (CoR was compared
+  with `?lbs` in one page instead, so a committed baseline is still to do).
 - **Bake in CI.** The precomputed bake belongs in the build job, before the
   smoke test and the upload that the CI hardening PR introduces, generated
   rather than committed. Every bake-changing item (CoR skinning, sharp-SDF
@@ -158,7 +159,7 @@ Each is a small PR. The order inside the tier is the suggested build order
   build on. Do render P2 first. Adaptive DPR (render P4) can use the hair LOD
   factor as a second knob.
 - **One muscle item.** Look 10 and motion P13 are the same work; CoR
-  skinning (look 1) also closes the skinning known gap in MOTION-NOTES. The
+  skinning (look 1, done) closed the skinning known gap in MOTION-NOTES. The
   bulge itself is built (a baked muscle map driven per stride, see
   [research/muscles.md](research/muscles.md)); the pose correctives remain.
 - **Gallop timing.** Motion P3 needs the hind half of P10. P1 (pitch) changes
@@ -182,7 +183,9 @@ The grass-popping fix ([grass-popping](research/grass-popping.md)) is done
    muzzle (look 3, 4, 5, 8) (done in `look-shaders`; muzzle mottling left).
 7. Precomputed bake (render P1) (done in `precomputed-bake`, with our own
    codec, so no `'wasm-unsafe-eval'`).
-8. CoR skinning and sharp-SDF normals (look 1, 2), with screenshot baselines.
+8. CoR skinning and sharp-SDF normals (look 1, 2), with screenshot baselines
+   (CoR done in `cor-skinning`, compared against `?lbs` in one page; the
+   normals and the baselines remain).
 9. Acceleration and braking posture (motion P4), then gallop footfalls with
    the hind reach model (P3 with P10).
 10. Standing life (motion P6) and contact occlusion (render P6).

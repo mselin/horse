@@ -19,6 +19,7 @@ reference material to compare it against.
 | Neck and head | `Locomotion.js` | Five neck segments form a cascade of springs: each follows the one before with a little more lag, so a wave travels down the neck. The neck reacts to the trunk's vertical acceleration. The head is stabilised: it counter-rotates most of the neck and trunk pitch. At canter and gallop the neck is carried low with the face opened, and it swings down as the forehand rises |
 | Tail | `Locomotion.js` | A cascade of springs in pitch and yaw: carried higher with speed, kicked by trunk bounce, swaying with the walk, swishing at rest |
 | Soft tissue | `coat.js` (vertex shader) | The belly and flanks lag the trunk's vertical motion through a fast underdamped spring |
+| Skinning | `cor.js`, `bake.js` | Each vertex turns rigidly about its own baked centre of rotation by the blended rotation of its bones, and only the centre follows the blended bone matrices (Le & Hodgins 2016), so bent joints keep their volume. The shadow pass and the mane and tail roots skin the same way; `?lbs` shows plain linear blend skinning |
 | Breathing | `Locomotion.js` | Free at rest and at slow gaits; at canter and gallop, locked to one breath per stride |
 | Nostrils | `coat.js` (vertex shader), `main.js` | Each breath in flares the nostrils: the rim moves out round the opening. A little at rest; fully at the gallop and while the horse is blowing after work |
 | Eyes | `Eyes.js` | Upper-lid blinks: full and half blinks a few seconds apart (relaxed horses make about 8–9 full blinks a minute), an extra blink on large gaze shifts, lids drooping a little at a long rest. Fast close (~85 ms), slower opening (~200 ms). The eyes make small saccades and lead the head into turns |
@@ -183,6 +184,7 @@ could not be fetched from the build environment.
 - ✓ The nostrils flare with each breath, more with effort.
 - ✗ No chewing, lip movement or licking.
 - ✓ The belly and flanks jiggle after footfalls.
+- ✓ The joints keep their volume as they bend (centres-of-rotation skinning): at a gallop the carpus keeps 0.99 of its rest distance across the joint, against 0.89 with linear blend skinning, the elbow 0.99 (0.94) and the hind fetlock 0.94 (0.88); the ear bases no longer pinch. Muscles still do not slide over the bones (pose correctives, look 10 in [IMPROVEMENTS.md](IMPROVEMENTS.md)).
 - ✓ The muscles swell as they work, each in its window of its own leg's stride: the hamstrings and gluteals through the hind's push, the triceps and shoulder through the fore's stance, the longissimus on the concave side of the back. A kick or a rear works the hindquarters and back at a stand.
 - ~ The swelling is a bulge only: muscles do not shorten, the skin does not crease at their ends (the flank fold, the crease behind the elbow), and shadows leave it out. The pectoral, neck and quadriceps windows are reasoned, not taken from EMG.
 - ✗ No skin twitches at rest.
@@ -206,7 +208,6 @@ could not be fetched from the build environment.
 **Known gaps**
 - Leg reach still caps the duty factor at the fast end of the canter and gallop a little below the published values. The rig's proportions are not the cause. Its hip joint height (1.27 m) and segment lengths agree with published hindlimb measurements: hindlimb length / hip-socket height = 108%, against 105% in a worked reference. What remains is the simplified forelimb (a straight column in stance) and the absence of a moving pelvis in the reach model.
 - Planted hooves can still slide a few centimetres at the very end of stance at a full gallop, where the leg reaches its limit. At 16 m/s and 60 fps the leading fore's target is also out of reach for one frame just after lift-off (up to about 19 cm; 15 cm before the gallop pitch grew with speed): the leg straightens for that frame, and the hoof does not jump.
-- Linear-blend skinning still loses some volume at the stifle and elbow in deep flexion. Centres-of-rotation skinning (look 1 in [IMPROVEMENTS.md](IMPROVEMENTS.md)) is the recommended fix; dual-quaternion skinning bulges at the deep flexion the hocks and stifles reach at the gallop.
 
 - The thorax does not sink between the shoulder blades in fore stance (the thoracic sling), and the belly does not sway sideways: both are cheap next steps in [research/muscles.md](research/muscles.md).
 

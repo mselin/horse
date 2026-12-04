@@ -17,8 +17,9 @@
 //     moist nostril rims and lip line
 
 import * as THREE from 'three';
-import { HEAD, headPt } from './rig.js';
+import { HEAD, headPt, BONE_DEFS } from './rig.js';
 import { NOSTRIL } from './anatomy.js';
+import { corShader } from './cor.js';
 
 export const COATS = {
   bay: { body: '#6a3317', dark: '#3a190b', points: '#0f0b0a', sheen: '#c08a6a', dapple: 0.25, skin: '#1d1918', hoof: '#2a2522' },
@@ -104,6 +105,18 @@ vRestT = tangent;
 #else
 vRestT = vec4(-1.0, 0.0, 0.0, 1.0);
 #endif
+`;
+
+// soft tissue, after skinning: belly and flanks lag the trunk's vertical
+// motion (main.js sets uJiggle from Locomotion); the shadow does the same
+const JIGGLE = /* glsl */ `
+{
+  vec3 rp = restPos;
+  float belly = smoothstep(1.12, 0.9, rp.y) * smoothstep(0.42, 0.1, abs(rp.x + 0.05)) * smoothstep(0.05, -0.4, normal.y);
+  float flank = smoothstep(1.3, 1.0, rp.y) * smoothstep(-0.75, -0.45, rp.x) * smoothstep(-0.2, -0.35, rp.x) * 0.5;
+  float quarter = smoothstep(1.25, 1.05, rp.y) * smoothstep(-0.6, -0.8, rp.x) * smoothstep(0.3, 0.05, abs(rp.y - 1.1)) * 0.25;
+  transformed += uJiggle * max(belly, max(flank, quarter));
+}
 `;
 
 const FRAG_PARS = /* glsl */ `
@@ -543,6 +556,8 @@ export function createCoatMaterial(coatName = 'chestnut') {
     uFlare: { value: 0 },
     uMuscle: { value: new Float32Array(16) }, // activation per muscle group and side (muscles.js)
     uBulge: { value: 0.015 }, // metres of swelling at full activation
+    uBoneQ: { value: new Float32Array(BONE_DEFS.length * 4) }, // bone rotations (cor.js; Horse fills them)
+    uLbs: { value: 0 }, // 1: linear blend skinning instead of centres of rotation (?lbs)
     uNosO: { value: new THREE.Vector3(...NOSTRIL.O) },
     uNosN: { value: new THREE.Vector3(...NOSTRIL.n) },
     uNosL: { value: new THREE.Vector3(...NOSTRIL.L) },
@@ -556,22 +571,14 @@ export function createCoatMaterial(coatName = 'chestnut') {
 
   mat.onBeforeCompile = (shader) => {
     Object.assign(shader.uniforms, u);
-    shader.vertexShader = shader.vertexShader
-      .replace('#include <common>', '#include <common>\n' + VERT_PARS)
-      .replace('#include <beginnormal_vertex>', '#include <beginnormal_vertex>\n' + NORMAL_BULGE)
-      .replace('#include <begin_vertex>', '#include <begin_vertex>\n' + VERT_MAIN)
-      .replace(
-        '#include <skinning_vertex>',
-        `#include <skinning_vertex>
-        {
-          // soft tissue: belly and flanks lag the trunk's vertical motion
-          vec3 rp = restPos;
-          float belly = smoothstep(1.12, 0.9, rp.y) * smoothstep(0.42, 0.1, abs(rp.x + 0.05)) * smoothstep(0.05, -0.4, normal.y);
-          float flank = smoothstep(1.3, 1.0, rp.y) * smoothstep(-0.75, -0.45, rp.x) * smoothstep(-0.2, -0.35, rp.x) * 0.5;
-          float quarter = smoothstep(1.25, 1.05, rp.y) * smoothstep(-0.6, -0.8, rp.x) * smoothstep(0.3, 0.05, abs(rp.y - 1.1)) * 0.25;
-          transformed += uJiggle * max(belly, max(flank, quarter));
-        }`
-      );
+    shader.vertexShader = corShader(
+      shader.vertexShader
+        .replace('#include <common>', '#include <common>\n' + VERT_PARS)
+        .replace('#include <beginnormal_vertex>', '#include <beginnormal_vertex>\n' + NORMAL_BULGE)
+        .replace('#include <begin_vertex>', '#include <begin_vertex>\n' + VERT_MAIN)
+        .replace('#include <skinning_vertex>', '#include <skinning_vertex>\n' + JIGGLE),
+      BONE_DEFS.length,
+    );
     shader.fragmentShader = shader.fragmentShader
       .replace('#include <common>', '#include <common>\n' + FRAG_PARS)
       .replace('#include <color_fragment>', '#include <color_fragment>\n' + COLOR_MAIN)
@@ -581,7 +588,27 @@ export function createCoatMaterial(coatName = 'chestnut') {
       .replace('#include <lights_physical_pars_fragment>', '#include <lights_physical_pars_fragment>\n' + COAT_LIGHT)
       .replace('#include <aomap_fragment>', AO_MAIN);
   };
-  mat.customProgramCacheKey = () => 'horse-coat-v5';
+  mat.customProgramCacheKey = () => 'horse-coat-v6';
+  return mat;
+}
+
+// The horse's shadow: three's depth material with the coat's skinning (centres
+// of rotation) and jiggle, sharing its uniforms, so the shadow map holds the
+// surface the coat draws (the default depth material skins linearly, and
+// self-shadowing at the joints would then miss by up to a few centimetres).
+export function createCoatDepthMaterial(coat) {
+  const u = coat.userData.uniforms;
+  const mat = new THREE.MeshDepthMaterial();
+  mat.onBeforeCompile = (shader) => {
+    Object.assign(shader.uniforms, { uJiggle: u.uJiggle, uBoneQ: u.uBoneQ, uLbs: u.uLbs });
+    shader.vertexShader = corShader(
+      shader.vertexShader
+        .replace('#include <common>', '#include <common>\nuniform vec3 uJiggle;\nattribute vec3 restPos;')
+        .replace('#include <skinning_vertex>', '#include <skinning_vertex>\n' + JIGGLE),
+      BONE_DEFS.length,
+    );
+  };
+  mat.customProgramCacheKey = () => 'horse-coat-depth-v1';
   return mat;
 }
 

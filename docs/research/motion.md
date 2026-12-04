@@ -327,7 +327,7 @@ Ranking weighs visible gain on the live page (the demo cycles through the gaits 
 | :185 Hinds at the reach limit at the canter | ~ | P10 |
 | :187 Reach caps the fast duty | gap | P10, P3 |
 | :188 Gallop end-of-stance slide | gap | P12 |
-| :189 LBS volume loss | gap | P13 |
+| :189 LBS volume loss | closed by CoR skinning (`cor-skinning`, look 1) | P13 |
 | Not on the checklist: gallop pitch | ✓ (`motion-quick-wins`) | P1 |
 | Not on the checklist: gallop aerial time | gap | P3 |
 | Not on the checklist: acceleration and braking posture | missing | P4 |

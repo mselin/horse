@@ -17,7 +17,6 @@ import * as THREE from 'three';
 import { HEAD, SPINE } from './rig.js';
 
 const tmpV = new THREE.Vector3();
-const tmpM = new THREE.Matrix4();
 const tmpQ = new THREE.Quaternion();
 
 function rng(seed) {
@@ -70,26 +69,15 @@ class GuideGroup {
     this.initialised = false;
   }
 
+  // the roots ride on the skin, skinned like their vertex (cor.js)
   skinRoots() {
-    const geo = this.horse.geometry;
-    const si = geo.attributes.skinIndex.array, sw = geo.attributes.skinWeight.array;
-    const bones = this.horse.skeleton.bones, inv = this.horse.skeleton.boneInverses;
+    const geo = this.horse.geometry, a = geo.attributes;
+    const si = a.skinIndex.array, sw = a.skinWeight.array, cor = a.cor.array;
+    const rot = this.horse.boneRot.update();
     for (let g = 0; g < this.G; g++) {
       const r = this.roots[g];
-      let x = 0, y = 0, z = 0;
-      for (let j = 0; j < 4; j++) {
-        const w = sw[r.v * 4 + j];
-        if (w < 1e-4) continue;
-        const b = si[r.v * 4 + j];
-        tmpM.multiplyMatrices(bones[b].matrixWorld, inv[b]);
-        tmpV.copy(r.pos).applyMatrix4(tmpM);
-        x += tmpV.x * w;
-        y += tmpV.y * w;
-        z += tmpV.z * w;
-      }
-      this.rootWorld[g * 3] = x;
-      this.rootWorld[g * 3 + 1] = y;
-      this.rootWorld[g * 3 + 2] = z;
+      rot.skinPoint(r.pos, r.v, si, sw, cor, tmpV);
+      tmpV.toArray(this.rootWorld, g * 3);
     }
   }
 
