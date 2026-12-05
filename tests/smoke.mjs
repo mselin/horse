@@ -13,12 +13,19 @@
 // Each pass leaves a screenshot in smoke-screenshots/ (1-no-webgl2.png,
 // 2-computer.png, 3-phone.png; a pass that throws leaves <name>-failed.png).
 // CI keeps them as the run's "smoke-screenshots" artifact.
+// The rendered frames of passes 2 and 3 (without the page's overlays) are
+// compared with tests/baselines/*.png, shrunk by block averaging; a frame that
+// differs too much fails the test and leaves <name>-candidate.png and
+// <name>-diff.png next to the screenshots, and the candidate goes into the log
+// as base64 (tools/baselines-from-log.mjs turns a CI log back into baselines).
+// UPDATE_BASELINES=1 writes the baselines instead of comparing.
 import { chromium, devices } from 'playwright';
 import { spawn } from 'node:child_process';
-import { mkdirSync, mkdtempSync, rmSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { setTimeout as sleep } from 'node:timers/promises';
+import { compare, decodePng, encodePng, shrink } from './baseline.mjs';
 
 const PORT = 4173;
 const BASE = `http://127.0.0.1:${PORT}/`;
@@ -43,6 +50,61 @@ async function shoot(page, name) {
   } catch (e) {
     console.log(`smoke: no screenshot ${name}: ${e.message.split('\n')[0]}`);
   }
+}
+// A frame fails when more than `share` of its cells differ by more than
+// `level` (of 255) in a channel, for either limit, or when the mean difference
+// is above MAX_MEAN. Between local runs (film grain, an ear flick, grass in
+// the wind) 0.3 % of the computer frame's cells differ by more than 8 and
+// 0.1 % by more than 24, with a mean of 0.5; the phone frame about none.
+// A chestnut coat 12 levels lighter moves 7.6 % of the computer frame's cells
+// by more than 8 (mean 1.2).
+const BASELINES = 'tests/baselines';
+const LIMITS = [
+  { level: 8, share: 0.02 }, // a shift of colour or light over a larger area
+  { level: 24, share: 0.005 }, // a change of shape in a small one
+];
+const MAX_MEAN = 2;
+const UPDATE = process.env.UPDATE_BASELINES === '1';
+// the HUD, the panel and the touch controls are hidden for the frame: their
+// text depends on the machine's fonts
+const OVERLAYS = '#hud, .lil-root, #touch';
+async function checkFrame(page, name, block) {
+  const show = (v) => page.evaluate(([sel, v]) => document.querySelectorAll(sel).forEach((e) => (e.style.visibility = v)), [OVERLAYS, v]);
+  await show('hidden');
+  let png;
+  try {
+    png = await page.screenshot({ animations: 'disabled', timeout: 60000 });
+  } finally {
+    await show('');
+  }
+  const frame = shrink(decodePng(png), block);
+  const file = join(BASELINES, `${name}.png`);
+  if (UPDATE) {
+    mkdirSync(BASELINES, { recursive: true });
+    writeFileSync(file, encodePng(frame));
+    console.log(`smoke, baseline ${name}: written to ${file} (${frame.width}×${frame.height})`);
+    return;
+  }
+  const levels = LIMITS.map((l) => l.level);
+  const r = existsSync(file) ? compare(decodePng(readFileSync(file)), frame, levels) : { size: `no baseline ${file}` };
+  const stats =
+    r.size ??
+    [
+      `mean ${r.mean.toFixed(2)} (limit ${MAX_MEAN})`,
+      ...LIMITS.map((l, j) => `${(r.over[j] * 100).toFixed(2)} % of cells over ${l.level} (limit ${l.share * 100} %)`),
+      `max ${r.max}`,
+    ].join(', ');
+  const fails = r.size || r.mean > MAX_MEAN || LIMITS.some((l, j) => r.over[j] > l.share);
+  console.log(`smoke, baseline ${name}: ${fails ? 'DIFFERS' : 'matches'}: ${stats}`);
+  if (!fails) return;
+  errors.push(`${name}: the frame does not match its baseline: ${stats}; see smoke-screenshots/${name}-candidate.png and -diff.png`);
+  const candidate = encodePng(frame);
+  writeFileSync(join(SHOTS, `${name}-candidate.png`), candidate);
+  if (r.diff) writeFileSync(join(SHOTS, `${name}-diff.png`), encodePng(r.diff));
+  // the run's artifact holds the same file; the log is for readers without it
+  const b64 = candidate.toString('base64');
+  const lines = b64.match(/.{1,4000}/g);
+  lines.forEach((l, i) => console.log(`baseline-candidate ${name} ${i + 1}/${lines.length} ${l}`));
 }
 async function watch(page, pass) {
   page.on('pageerror', (e) => errors.push(`${pass}: pageerror: ${e.message}`));
@@ -120,6 +182,7 @@ try {
   if (info.gait !== 'canter') errors.push(`expected canter, got ${info.gait}`);
   if (shown !== 'Canter') errors.push(`Gait dropdown shows ${shown}, expected Canter`);
   if (touchShown) errors.push('computer: the on-screen touch controls are shown');
+  await checkFrame(page, open.name, 4);
   await shoot(page, open.name); // after the checks: the HUD names the canter
   open = null;
   await ctx.close();
@@ -142,6 +205,7 @@ try {
     targetSpeed: window.__app.loco.targetSpeed,
   }));
   const controls = await phone.isVisible('#touch [data-hold="1"]');
+  await checkFrame(phone, open.name, 8);
   await phone.tap('#touch [data-act="faster"]');
   const after = await phone.evaluate(() => {
     const { state, loco } = window.__app;
