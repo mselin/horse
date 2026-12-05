@@ -8,17 +8,14 @@ and "Known gaps" at the end of `docs/MOTION-NOTES.md`.
 
 ## Task
 
-Improve and merge
+And merge
 
-(Picked: the rest of suggested PR 8 in `docs/IMPROVEMENTS.md`: screenshot baselines, devops #11 step 2 (`docs/research/devops.md` "11. Visual regression"). Branch `screenshot-baselines` from `main` e9ddb10. "Improve and merge" authorizes merging this PR (merge commit) once every check is green; owner-only settings are reported, never changed from here; no branch deletion.)
+(Said after the screenshot-baselines write-up. No pull request was open, so this is the change the write-up names as next: this file after #37 (plan status, CI numbers, Next). Branch `handover-refresh` from `main` add3ea9; merge commit once every check is green; no branch deletion, no settings changes.)
 
 ## Plan
 
-1. Measure run-to-run variation of the smoke frames (computer, phone) locally, full size and block-averaged, overlays hidden. Check: numbers under Verification; tolerance picked. **Status:** Done.
-2. `tests/baseline.mjs` (decode filters 0–4, encode, node:zlib, no new dependency) and the compare in `tests/smoke.mjs`: overlays hidden by `el.style`, canvas frame block-averaged, compared to `tests/baselines/*.png`; on a mismatch a candidate and a diff in `smoke-screenshots/` and the candidate as base64 in the log; `UPDATE_BASELINES=1` writes the baselines. Check: smoke passes on an unchanged tree, twice. **Status:** Done (limits: ≤ 2 % of cells over 8, ≤ 0.5 % over 24, mean ≤ 2).
-3. Baselines generated; a deliberate colour change fails, reverted. Check: fail output shown under Verification. **Status:** Done locally; CI baselines in step 5.
-4. Docs: README checks section, devops.md #11 status, IMPROVEMENTS rows and PR 8. Check: grep. **Status:** Done.
-5. PR, CI green (if CI renders differently beyond tolerance, rebuild the baselines from the CI log, as devops #11 asks: "on the CI image itself"); merge; watch `main` CI and the deploy. Check: merge commit, deploy success. **Status:** in progress.
+1. Rewrite this file for the finished state after #37: Task, Plan, Changes (#37 merged), Verification (CI numbers from the PR and `main` runs), Next (candidate tasks). Check: no step's status is left unfinished on `main`. **Status:** Done.
+2. PR, every check green, merge (merge commit), `main` CI and Pages deploy green. Check: the merge commit on `main`. **Status:** done once this PR is merged; the merge commit is the record.
 
 ## Established
 
@@ -94,7 +91,8 @@ Improve and merge
 
 ## Changes
 
-- `horse`, `screenshot-baselines` (from `main` e9ddb10): new `tests/baseline.mjs` (PNG read/write with node:zlib, block shrink, compare), `tests/baselines/2-computer.png` 160×90 and `3-phone.png` 135×275 (local renders so far), `tests/smoke.mjs` `checkFrame` (overlays hidden by `el.style`, `LIMITS`/`MAX_MEAN`, `UPDATE_BASELINES=1`, candidate and diff files, base64 `baseline-candidate` log lines), new `tools/baselines-from-log.mjs`; ci.yml comments; README checks section; devops.md #11 status; IMPROVEMENTS row 101, "Screenshots before look work", PR 8.
+- `handover-refresh` (from `main` add3ea9): this file only.
+- Merged #37 `screenshot-baselines` (add3ea9; `main` CI and Pages deploy green): new `tests/baseline.mjs` (PNG read/write with node:zlib, block shrink, compare), `tests/baselines/2-computer.png` 160×90 and `3-phone.png` 135×275 (local renders, Playwright 1.63.0; they pass on CI unchanged), `tests/smoke.mjs` `checkFrame` (overlays hidden by `el.style`, `LIMITS`/`MAX_MEAN`, `UPDATE_BASELINES=1`, candidate and diff files, base64 `baseline-candidate` log lines), new `tools/baselines-from-log.mjs`; ci.yml comments; README checks section; devops.md #11 status; IMPROVEMENTS row 101, "Screenshots before look work", PR 8.
 - Merged #36 `sdf-normals` (e9ddb10; main CI and Pages deploy green): bake.js `sharpNormals`/`SHARP_NODES`, bakefile.js format 3 (8-bit `sharp` channels), cache.js `v` 10 and `sharp` in `FIELDS`, Horse.js `sharp` attribute, tools/bake.mjs limits, Locomotion.js `muscle` 20 values (leg loads), coat.js tension/tilt/groove (`horse-coat-v7`); README bake and coat sections, IMPROVEMENTS PR 8, look.md #2 status.
 - Merged #35 `cor-skinning` (de5fed6; main CI and Pages deploy green): bake `centresOfRotation` (format 2, cache v9), `src/horse/cor.js`, coat.js (`JIGGLE`, `uBoneQ`/`uLbs`, `createCoatDepthMaterial`), Horse.js (`cor`, `boneRot`, depth material, `setLbs`), Hair.js `skinRoots`, `?lbs`; docs.
 - Merged #34 `precomputed-bake` (d3a07ca): new `src/horse/bakefile.js` (codec, `fetchBake`) and `tools/bake.mjs` (build step, `npm run bake`); `horse.worker.js` (file first, lazy bake/anatomy/cache imports, 'nofile'), `Horse.js` and `main.js` (`meshSource`, `?bakefile=0`), `preview.js` (`?bakefile`), `cache.js` (`sculptKey` rounds to 9 digits), `tests/smoke.mjs` (asserts the source per pass), `tools/size-check.mjs` (JS 245 kB, `BAKE_BUDGET` 3.6 MB), `package.json` (`build` bakes first), `.gitignore` (`public/bake/`), ci.yml comments; README run/bake/preview/CI sections, `docs/IMPROVEMENTS.md` P1 row, CSP and JS-budget notes, PR 7 done; `docs/research/render-perf.md` P1 status. 
@@ -104,7 +102,8 @@ Improve and merge
 
 ## Verification
 
-- `screenshot-baselines`, local (Playwright 1.63.0 here; CI installs 1.65.1 from the lockfile, so its render may differ): run-to-run noise (scratch `bl/measure.mjs`, `bl/cmp.py`, 3 runs): computer 4×4 blocks mean 0.5, cells over 8 0.2–0.3 %, over 24 0.03–0.14 % (ear flicks, a few grass blades, grain); phone 8×8 mean 0.47, over 8 ≤ 0.01 %, max 11. Chestnut body `#86401f` → `#924c2a`: computer mean 1.25, over 8 7.82 %; phone 1.16 / 6.76 % → both DIFFER, exit 1 (an over-24-only limit had passed it). `tools/baselines-from-log.mjs` on that log with timestamp prefixes and CR line ends wrote files byte-identical to the candidates. Final tree: build ok, `test:size` js 244.3 of 245 kB (no app code changed), smoke passes (computer over 8 0.20 %, phone 0.00 %).
+- `screenshot-baselines`, local (Playwright 1.63.0 here; CI installs 1.65.1 from the lockfile): run-to-run noise (scratch `bl/measure.mjs`, `bl/cmp.py`, 3 runs): computer 4×4 blocks mean 0.5, cells over 8 0.2–0.3 %, over 24 0.03–0.14 % (ear flicks, a few grass blades, grain); phone 8×8 mean 0.47, over 8 ≤ 0.01 %, max 11. Chestnut body `#86401f` → `#924c2a`: computer mean 1.25, over 8 7.82 %; phone 1.16 / 6.76 % → both DIFFER, exit 1 (an over-24-only limit had passed it). `tools/baselines-from-log.mjs` on that log with timestamp prefixes and CR line ends wrote files byte-identical to the candidates. Final tree: build ok, `test:size` js 244.3 of 245 kB (no app code changed), smoke passes (computer over 8 0.20 %, phone 0.00 %).
+- `screenshot-baselines`, CI (Playwright 1.65.1; the local baselines were not regenerated): PR run computer mean 0.52, over 8 0.23 %, over 24 0.06 %, max 75; phone 0.68 / 0.01 % / 0.00 %, max 11. `main` run 47519496664 (add3ea9): computer 0.52 / 0.26 % / 0.08 %, max 101; phone 0.68 / 0.00 % / 0.00 %, max 6. Both far inside the limits (2 %, 0.5 %, mean 2). Unverified: variance over many CI runs; Firefox and Safari.
 - Headless Chromium, software WebGL (SwiftShader), 4 cores. Times are relative only.
 - `sdf-normals`: `test:motion` passes (NaN 0); `npm run build` ok; `test:size` js 244.3 of 245 kB gzip (headroom now 0.7 kB), css 4.5 of 6, largest bake 3.29 of 3.43 MiB; `test:smoke` passes (computer 'file', phone 'bake', reload 'cache'). Captures vs `main` (scratch `sharp/shots.mjs`, `side`, `q34`, `hindlegs`, shoulder close-up; standing and gallop t 2.0): horse mask identical in all 8, nothing outside changes, mean diff inside 0.6–4.6 of 255 (p99 11–37). Bake (Node, single): medium 10.7 → 11.7 s, high 12.7 → 14.2 s. Unverified: real phones (one extra vec3 attribute, a few ALU ops per vertex), Firefox and Safari.
 - `cor-skinning`: `npm run build` ok; `test:size` js 243.6 of 245 kB gzip (241.7 on main), css 4.5 of 6, bake 1.52 / 3.15 MiB (largest 3.15 of 3.43); `test:smoke` passes (computer 'file', 88,740 verts, NaN 0; phone 'bake'; reload 'cache'); `test:motion` passes.
@@ -137,7 +136,13 @@ Improve and merge
 
 ## Next
 
-Plan step 5: read the smoke job's log on the PR. If a frame DIFFERS (CI's Chromium is newer), save the job log (`gh api repos/mselin/horse/actions/jobs/<id>/logs > ci.log`), run `node tools/baselines-from-log.mjs ci.log`, look at the new baselines, commit, push, and read the next run's "smoke, baseline … matches" lines for margin. Merge when every check is green.
+Pick the next task with the owner. Candidates, from `docs/IMPROVEMENTS.md` "Suggested first PRs":
+
+- PR 9: acceleration and braking posture (motion P4), then gallop footfalls with the hind reach model (P3 with P10).
+- PR 10: standing life (motion P6) and contact occlusion (render P6).
+- Muzzle mottling, left over from PR 6 (look 8).
+
+Any change to the horse's look now fails the smoke job once, by design: check `<name>-diff.png` in the `smoke-screenshots` artifact, then commit the CI candidates (or `node tools/baselines-from-log.mjs ci.log`) on the same branch (README checks section).
 
 ## Subagent files
 
