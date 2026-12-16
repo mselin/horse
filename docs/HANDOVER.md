@@ -10,15 +10,15 @@ and "Known gaps" at the end of `docs/MOTION-NOTES.md`.
 
 Improve and merge
 
-(Picked: suggested PR 9 in `docs/IMPROVEMENTS.md`, first half: acceleration and braking posture, motion P4 (`docs/research/motion.md` "P4"). Gallop footfalls with the hind reach model (P3 with P10) stay for a later PR. Branch `accel-brake-posture` from `main` 8483bf8. "Improve and merge" authorizes merging this PR (merge commit) once every check is green; owner-only settings are reported, never changed from here; no branch deletion.)
+(Picked: rest of suggested PR 9 in `docs/IMPROVEMENTS.md`: gallop footfalls spread with speed, motion P3, with the hind reach model, motion P10 (`docs/research/motion.md` "P3", "P10"). Branch `gallop-footfalls` from `main` b602451. "Improve and merge" authorizes merging this PR (merge commit) once every check is green; owner-only settings are reported, never changed from here; no branch deletion.)
 
 ## Plan
 
-1. Baseline probe (scratch `ab/probe.mjs`, Node, real skeleton like `tools/motion-check.mjs`): start from a standstill and from a walk into canter and gallop, brake from gallop and canter to trot and to a halt. Record time to speed, mean trunk pitch while speeding up and slowing, croup and withers height against steady state, hind landing position, neck angle. Check: numbers under Verification. **Status:** done.
-2. Locomotion.js: acceleration limit `a_up(v) = min(a0, Pm / max(v, 1))`; low-passed longitudinal acceleration `aLong`; nose-up pitch about the hindquarters when speeding up; croup down about the withers, hinds further under and head and neck up when braking; neck lower and longer when speeding up. Check: probe shows mean pitch ≥ +2° walk → canter and the croup lower than steady while braking; `npm run test:motion` passes (trunk acceleration under 60). **Status:** done (d9a2569).
-3. Captures in headless Chromium, side-on: a standing start into canter, a halt from canter, gallop down to trot. Check: frames looked at, notes under Verification. **Status:** done.
-4. Docs: motion.md P4 status, IMPROVEMENTS row and suggested PR 9, MOTION-NOTES if it lists this gap, README motion section. Check: grep. **Status:** done.
-5. Build, size, smoke (baselines: update from the CI candidates only if the still frames change). PR, every check green, merge (merge commit), `main` CI and deploy. Check: the merge commit on `main`. **Status:** done: [#39](https://github.com/mselin/horse/pull/39) green at c2cfda0 after the CI phone baseline; this finished-state file is its last commit, merged (merge commit) once that commit is green.
+1. Baseline on `main`: `npm run gait-timing` at gallop 10 / 13.5 / 16 m/s and canter 7.5 (airborne share, duty per leg, stance overlaps) and a 12-offset IK/slip harness (scratch `ab/robust.mjs`). Check: numbers under Verification. **Status:** in progress.
+2. Hind reach (P10, hind part): hip fore-aft excursion from lumbosacral flexion and trunk pitch at touchdown and lift-off, hind bonus to match. Check: gallop 16 m/s hind duty about 0.21; canter 7.5 duty up toward 0.33–0.37; harness IK max and slip within LIMITS. **Status:** to do.
+3. Gallop `phaseFast` lerped by `sv` (gaits.js `blendGait`, Locomotion retiming and the flying-change search). Check: gait-timing airborne about 0.25 / 0.26 / 0.27 at 10 / 13.5 / 16 m/s; overlaps RH→LF and LF→RF about 0 at 16; `npm run test:motion` passes with the flying change. **Status:** to do.
+4. Docs: motion.md P3 and P10 status, IMPROVEMENTS rows and suggested PR 9, MOTION-NOTES, README. Check: grep. **Status:** to do.
+5. Build, size (0.5 kB JS left), smoke, PR, every check green, merge (merge commit), `main` CI and deploy. Check: the merge commit on `main`. **Status:** to do.
 
 ## Established
 
@@ -92,23 +92,17 @@ Improve and merge
   - #31 random freeform gait changes every 5 s–1 min (8d7c602); #32 startup overlap and mane/tail LOD (e9d2ccd)
   - #33 look shaders: coat strands, muzzle, facial hairs (7c3cfea); #27 Dependabot html-validate 11.22.1, playwright 1.65.1 (c5f05f6)
   - #34 precomputed bake per quality, own codec (d3a07ca); #35 CoR skinning (de5fed6); #36 sharp-SDF normals and load tension (e9ddb10)
-  - #37 screenshot baselines (add3ea9); #38 HANDOVER refresh (8483bf8); #39 acceleration and braking posture
+  - #37 screenshot baselines (add3ea9); #38 HANDOVER refresh (8483bf8); #39 acceleration and braking posture (b602451)
 
 ## Changes
 
-- [#39](https://github.com/mselin/horse/pull/39) `accel-brake-posture` (from `main` 8483bf8), d9a2569: `src/horse/Locomotion.js` `POSTURE` constants, `turnAbout()`, speed-up rate `min(4.5, 20 / max(v, 1))` (braking 4.2), `this.aLong` (critically damped 1.2 Hz spring on the un-gated stride-mean rate), `pUp` about the hips and `pSit` about the shoulders added to the trunk pitch (`pitchTot` now includes them, so the head and tail compensate), `postDrop(leg)` (the legs' reach follows the posture), hinds land `0.02 m` per m/s² further under while braking, `carriage -= 0.035 · aLong`.
-- Same branch, docs: `docs/research/motion.md` P4 status and table row, `docs/IMPROVEMENTS.md` P4 row and suggested PR 9, `docs/MOTION-NOTES.md` checklist line, `README.md` motion bullet (a99d3e7). `tests/baselines/3-phone.png` from the CI candidate (c2cfda0).
-- Merged before this task: #38 HANDOVER refresh (8483bf8), #37 screenshot baselines (add3ea9), #36 SDF normals (e9ddb10), #35 CoR skinning (de5fed6), #34 precomputed bake (d3a07ca), #33 look shaders (7c3cfea) and earlier; details in git.
+- `gallop-footfalls` (from `main` b602451): nothing yet beyond this file.
+- Merged before this task: #39 acceleration and braking posture (b602451), #38 HANDOVER refresh (8483bf8), #37 screenshot baselines (add3ea9) and earlier; details in git.
 
 ## Verification
 
-- Baseline probe on `main` 8483bf8 (scratch `ab/probe.mjs`, `ab/base.txt`; full table in git history of this file, commit d9a2569): no posture change with a speed change at all; braking from canter was slightly nose-down (croup +16 mm, withers −15 mm: onto the forehand); in-stride rock about ±8° at canter and gallop, so the shift has to show against that.
-- After step 2 (scratch `ab/new2.txt` vs `ab/base2.txt`, same probe, gallop > trot settles 7 s so it starts at full speed): walk > canter 1.7 → 1.23 s, pitch trans mean 0.32 → 2.5°; stand > canter 2.28 → 1.67 s, 0.45 → 2.36°; canter > gallop 2.07 → 3.38 s, -0.21 → 1.51°; canter > halt pitch -0.92 → 2.82°, croup +16 → -33 mm, withers -15 → +22 mm, hind land 54.7 → 69.7 cm; gallop > trot croup +12 → -34 mm, hind land 69.5 → 78.5 cm; trot > halt croup +16 → -24 mm. Halts end standing. Neck angles are noisy run to run (head look is random): stand > canter trans -3.4 → -13.2°, trot > halt -0.2 → +4.2°.
-- `npm run test:motion` passes. Against `main`: ik mean walk 0.45/0.45, trot 0.52/0.55, canter 1.31/1.19, gallop 1.62/1.72 cm; ik max walk 5.6/7.2, trot 7.2/7.4, canter 10.3/9.2, gallop 9.5/13.9 cm; slip unchanged; trunk acceleration max 36.7/31.6 (limit 60). Without `postDrop` canter ik max was 14.4 cm (fore swing during trot > canter speed-up: the raised shoulders put the planned landing out of reach); scratch `ab/ikwhere.mjs` lists the worst frames.
-- Side-on stills, branch vs `main` (scratch `ab/shots.cjs`, `ab/sheet-*.jpg`, every 0.3–0.4 s): standing start into canter, frames 3–4 (trot speeding up, aLong ≈ 4.4): withers above the croup, neck longer and lower; `main` level. Halt from canter, frames 3–4 (aLong ≈ −4.2): croup down, neck and head up; `main` level to slightly on the forehand. Gallop > trot, frames 1–5: croup lower, hinds further under, neck higher; frame 0 (steady) the same. No leg, hoof or ground artefacts seen.
-- Local `npm run build` ok; `npm run test:size` ok (JS 244.5 of 245.0 kB gzip, was 244.3: 0.5 kB left); `npm run test:smoke`: computer frame matches (mean 0.50), phone frame differs (mean 2.17, 8.86 % over 8, 0.66 % over 24). Expected: the phone page is `?still` with the demo tour starting from a stand, so the still catches the horse speeding up into a walk; it is a little further along with the forehand slightly up, and the diff is only the grass shift and the horse's outline. Baseline to come from the CI candidate (tools/baselines-from-log.mjs), not from this machine.
-- PR #39 CI on 64d9b68: Site checks pass; "Build and browser smoke test" failed only on `3-phone` (mean 2.35, 9.20 % over 8, 0.75 % over 24; computer frame matched at 0.53; motion check passed). `tests/baselines/3-phone.png` rewritten from that job's log: against the old baseline mean 2.45, against this machine's candidate 0.67.
-- Screenshot-baseline noise (kept for the smoke step): CI computer mean about 0.5, cells over 8 about 0.25 %, over 24 under 0.1 %; phone 0.7 / 0.00 / 0.00. Limits 2 %, 0.5 %, mean 2.
+- Nothing run yet on this branch.
+- Screenshot-baseline noise (kept for the smoke step): CI computer mean about 0.5, cells over 8 about 0.25 %, over 24 under 0.1 %; phone 0.7 / 0.00 / 0.00. Limits 2 %, 0.5 %, mean 2. Any change to how the horse speeds up from a stand moves `3-phone`; a gallop-only change should not.
 
 ## Dead ends
 
@@ -132,11 +126,7 @@ Improve and merge
 
 ## Next
 
-Finished: #39 merged. Candidate next tasks (`docs/IMPROVEMENTS.md` "Suggested first PRs"):
-1. Rest of suggested PR 9: gallop footfalls spread with speed (motion P3) with the hind reach model (P10). Measure with the 12-offset harness, not one `test:motion` run.
-2. Suggested PR 10: standing life (motion P6) and contact occlusion (render P6).
-3. JS is at 244.5 of 245.0 kB gzip: the next code PR will likely need a trim or a reasoned budget raise in `tools/size-check.mjs` (say so in the PR).
-4. P4 leftovers if wanted: the rebound in the last stride of a halt (P4 step 5).
+Step 1: baseline gait-timing at gallop 10 / 13.5 / 16 and canter 7.5, then read Locomotion.js `legReach` (:240), the duty cap (:299), the flying-change search and retiming (:332–352), `lumb` (:477) and gaits.js gallop (:157) before changing anything.
 
 ## Subagent files
 
