@@ -18,7 +18,7 @@ Improve and merge
 2. Hind reach (P10, hind part): measure the hip's fore-aft travel at hind touchdown and lift-off (scratch `gf/hip.mjs`), then the hind bonus/margin. Check: gallop 16 hind duty about 0.21. **Status:** done as a finding, no code: the cap cannot reach 0.21 without changing the trunk motion (Established, Dead ends).
 3. Gallop `phaseFast { LH 0, RH 0.16, LF 0.335, RF 0.52 }` (gaits.js), lerped by `sv` into `this.ph` once a frame (Locomotion.js, after the duty cap) and read by the flying-change search and the per-leg retiming; `p.phase`/`blendGait` left alone (unused). Check: one suspension a stride of about 0.12 s at every speed; harness no worse; `npm run test:motion` passes. **Status:** done (Verification).
 4. Docs: motion.md P3 and P10 status, IMPROVEMENTS rows and suggested PR 9, MOTION-NOTES, README. Check: grep. **Status:** done (also VIDEO-REFERENCE gallop "Later" bullet, motion.md part-3 table and :376).
-5. Build, size (0.5 kB JS left), smoke, PR, every check green, merge (merge commit), `main` CI and deploy. Check: the merge commit on `main`. **Status:** to do.
+5. Build, size (0.5 kB JS left), smoke, PR, every check green, merge (merge commit), `main` CI and deploy. Check: the merge commit on `main`. **Status:** build, size (JS 244.6 of 245.0 kB) and smoke passed locally; PR open, waiting for checks.
 
 ## Established
 
@@ -107,7 +107,8 @@ Improve and merge
 - **After step 3** (`npm run gait-timing`, 3 decimals): gallop 10: LF .332–.623, RF .469–.760, LH .001–.279, RH .126–.405, airborne .244 (0.114 s); 13.5: LF .334–.561, RF .495–.722, LH .001–.217, RH .144–.361, airborne .289; 16: LF .330–.524, RF .505–.709, LH 0–.184, RH .155–.340, airborne .290 (0.124 s); 17: LF .335–.522, RF .520–.708, RH .160–.340, airborne .289 (0.122 s). Overlaps at 16: LH→RH .03, RH→LF .01, LF→RF .02. Scratch `gf/air.mjs` (dt 1/600): exactly one suspension a stride at 9 / 10 / 12 / 13.5 / 15 / 16 / 17 m/s, 113 / 113 / 121 / 124 / 124 / 121 / 124 ms (was 116 → 163 ms); no short second suspension. Canter unchanged.
 - **Harness after step 3** (`gf/new.txt`): unchanged except g16 IK 18.5/21.6 (18.7/21.9) and g10 11.4/15.9 (10.3/15.7), slip g10 3.3/3.6 (3.5/3.6), ikmean max 1.1 (1.0), accel max 38.6 (37.9); leadChanges 1 on all 12. Split (`gf/robust2.mjs`): the g10 rise is the braking from 16 (11.4/15.9 against 10.3/15.7); steady 10 m/s 9.2/9.5 (9.0/9.3).
 - **`npm run test:motion`:** passed; gallop ik mean 1.72 cm (1.62), max 10.8 (9.5), slip 3.3 (3.3); flying changes 1; freeform ik max 15.7 / 22.7 cm (15.9 / 16.5; different random sequences, limit 30; the 22.7 is a buck at a sprint, RF). Scratch `gf/buck.mjs` (bucks and leaps at the gallop, 12 offsets, IK median/max cm, new vs `main`): buck 9.5 8.5/10.7 (8.7/11.2), 13.5 11.5/11.5 (9.8/16.3), 16 21.4/25.3 (25.0/25.0); leap 9.5 8.3/8.3 (8.2/8.2), 13.5 11.5/11.5 (9.1/16.1), 16 21.4/21.4 (18.6/18.6). At 16 m/s that is the steady gallop's own maximum (the leading fore at touchdown, d/R 1.05), not the action.
-- Screenshot-baseline noise (kept for the smoke step): CI computer mean about 0.5, cells over 8 about 0.25 %, over 24 under 0.1 %; phone 0.7 / 0.00 / 0.00. Limits 2 %, 0.5 %, mean 2. Any change to how the horse speeds up from a stand moves `3-phone`; a gallop-only change should not.
+- **Local build, size, smoke (step 5):** build ok; JS 244.6 of 245.0 kB gzip, CSS 4.5 of 6.0, largest mesh 3.29 of 3.43 MiB; smoke passed, `2-computer` mean 0.53 / 0.31 % over 8 / 0.10 % over 24, `3-phone` 0.69 / 0 / 0.
+- Screenshot-baseline noise: CI computer mean about 0.5, cells over 8 about 0.25 %, over 24 under 0.1 %; phone 0.7 / 0.00 / 0.00. Limits 2 %, 0.5 %, mean 2. Any change to how the horse speeds up from a stand moves `3-phone`; a gallop-only change should not.
 
 ## Dead ends
 
@@ -132,7 +133,10 @@ Improve and merge
 
 ## Next
 
-Step 5: `npm run build`, `npm run test:size` (0.5 kB JS left), `npm run test:smoke` (`3-phone` should not move), then push `gallop-footfalls`, open the PR (REST), wait for every check, merge (merge commit) when `mergeable_state` is clean, check `main` CI and the deploy.
+Finished state once merged: gallop footfalls spread with speed (P3) and the hind reach measured (P10 hind). Candidate next tasks:
+1. Suggested PR 10 in `docs/IMPROVEMENTS.md`: standing life (motion P6) and contact occlusion (render P6).
+2. The gallop's hind duty (0.18 against a published 0.21): a gallop trunk motion that lets the hip travel in hind stance (`rockPivot`, lumbar phase), checked with `gf/hip.mjs`-style geometry and the 12-offset harness; keep the 17 m/s footfall overlaps above zero.
+3. Fore part of P10 (scapular pivot) for the fore duty at the fast canter and gallop.
 
 ## Subagent files
 
