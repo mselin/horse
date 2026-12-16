@@ -21,7 +21,7 @@
 
 import * as THREE from 'three';
 import { GAITS, GAIT_ORDER, GAIT_UP, GAIT_DOWN, LEGS, blendGait } from './gaits.js';
-import { FORE, HIND } from './rig.js';
+import { FORE, HIND, SPINE } from './rig.js';
 import { Actions, NECK_REACH } from './Actions.js';
 import { muscleTargets } from './muscles.js';
 
@@ -60,6 +60,31 @@ const Z = new THREE.Vector3(0, 0, 1);
 const _e = new THREE.Euler();
 const _m = new THREE.Matrix4();
 const _v = new THREE.Vector3();
+
+// Posture with a change of speed (docs/research/motion.md P4). Speeding up,
+// the hinds drive and the forehand rises: nose-up about the hips, neck low
+// and long. Braking, the hinds step further under and the croup sinks:
+// nose-up about the shoulders, head and neck up. Per m/s² of the stride-mean
+// acceleration, which the speed controller limits to 4.5 m/s² from a stand,
+// falling as 20 / v above about 4.4 m/s (power-limited), and 4.2 m/s² braking.
+const POSTURE = {
+  up: 0.012, // rad nose-up about the hips per m/s² speeding up (4.5 -> 3.1°)
+  sit: 0.011, // rad nose-up about the shoulders per m/s² braking (4.2 -> 2.6°)
+  under: 0.02, // m further forward the hinds land per m/s² braking
+  neck: 0.035, // rad neck carriage per m/s² (down speeding up, up braking)
+};
+const HIP_AT = [HIND.hip[0] - SPINE.body[0], HIND.hip[1] - SPINE.body[1]];
+const SHOULDER_AT = [FORE.shoulder[0] - SPINE.body[0], FORE.shoulder[1] - SPINE.body[1]];
+
+// Turn the trunk from pitch `from` to `to` about the point (px, py) of its own
+// frame, so that point stays where it was.
+function turnAbout(body, rollTot, from, to, px, py) {
+  _e.set(rollTot, 0, from, 'XYZ');
+  _v.set(px, py, 0).applyEuler(_e);
+  body.position.add(_v);
+  _e.set(rollTot, 0, to, 'XYZ');
+  body.position.sub(_v.set(px, py, 0).applyEuler(_e));
+}
 
 // Second-order follower (mass-spring-damper), sub-stepped for stability.
 class Spring {
@@ -157,6 +182,7 @@ export class Locomotion {
     this.yawRate = 0;
     this.lean = 0; // trunk roll into the current turn (rad), positive to the right
     this.speedGate = { F: 1, H: 1 }; // speed steps by fore and hind load (update)
+    this.aLong = 0; // stride-mean fore-aft acceleration, m/s² (smoothed)
     this.sv = 0; // where the speed sits in the gait's range, 0-1 (update)
     this.phase = 0;
     this.freq = 1;
@@ -183,6 +209,7 @@ export class Locomotion {
       sway: new Spring(),
       lean: new Spring(),
       lumbar: new Spring(),
+      aLong: new Spring(),
       bend: new Spring(),
       // stride-locked girdle motion: yaw (lateral bending) and roll (axial
       // rotation) of the shoulder and pelvic girdles
@@ -285,10 +312,18 @@ export class Locomotion {
     // gate is that pair's load in the last frame over its mean across the
     // stride, so the mean rate is unchanged.
     // (an action can hold the horse to a slower speed, or halt it)
+    // Speeding up is capped by grip from a stand and by power at speed: about
+    // 4.5 m/s², falling as 20 / v above 4.4 m/s (1.5 m/s² near a full gallop).
     const want = Math.min(this.targetSpeed, this.act.o.speedCap);
     const up = want > this.speed;
-    const accel = (up ? 3.0 : 4.2) * this.speedGate[up ? 'H' : 'F'];
+    const rate = up ? Math.min(4.5, 20 / Math.max(this.speed, 1)) : 4.2;
+    const aMean = dt > 0 ? clamp(want - this.speed, -rate * dt, rate * dt) / dt : 0;
+    const accel = rate * this.speedGate[up ? 'H' : 'F'];
     this.speed += clamp(want - this.speed, -accel * dt, accel * dt);
+    // the posture follows the stride-mean rate, eased in and out (no overshoot)
+    this.aLong = S.aLong.step(aMean, dt, 1.2, 1);
+    const pUp = POSTURE.up * Math.max(this.aLong, 0);
+    const pSit = POSTURE.sit * Math.max(-this.aLong, 0);
     if (this.speed < 0.02 && want === 0) this.speed = 0;
     const v = this.speed;
     const maxTurn = 1.3 / Math.max(1, v * 0.35);
@@ -332,11 +367,14 @@ export class Locomotion {
     // the trunk settles lower once the horse is moving: the legs compress
     // under load, which is also what gives them the reach for a long stance
     const drop = p.bodyDrop * clamp(v / 2, 0, 1);
+    // how far the posture raises a leg's top joint (the shoulders rise while
+    // speeding up, the hips sink while braking), which changes its reach
+    const postDrop = (leg) => drop - (leg.pivot[0] - HIP_AT[0]) * pUp - (leg.pivot[0] - SHOULDER_AT[0]) * pSit;
     // duty factor falls across the gait's speed range
     const sv = (this.sv = clamp((v - g.speed[0]) / (g.speed[1] - g.speed[0]), 0, 1));
     for (const key of ['F', 'H']) {
       const leg = key === 'F' ? this.legs[0] : this.legs[2];
-      const X = this.legReach(leg, drop);
+      const X = this.legReach(leg, postDrop(leg));
       const maxStance = 2 * X * 0.9;
       const Dmax = v > 0.1 ? (maxStance * this.freq) / v : 1;
       const want = Math.min(p.duty[key] + (p.dutyFast[key] - p.duty[key]) * sv, Dmax);
@@ -410,12 +448,14 @@ export class Locomotion {
 
     // ---- landing plans (root frame): centre each stance where the leg can span it ----
     for (const leg of this.legs) {
-      const X = this.legReach(leg, drop);
+      const X = this.legReach(leg, postDrop(leg));
       const travel = moving ? (v * duty[leg.key]) / this.freq : 0;
       // at canter and gallop the leading legs reach further forward and the
       // trailing legs further back (Back et al. 1997)
       leg.leadOff += ((leg.side === this.lead ? 1 : -1) * p.leadReach - leg.leadOff) * Math.min(1, dt * 3);
-      const wantCentre = leg.restCoffinRel + (stopping ? 0 : (p.stanceShift[leg.key] + leg.leadOff) * mv);
+      // braking, the hinds land further under the trunk
+      const under = leg.fore ? 0 : POSTURE.under * Math.max(-this.aLong, 0);
+      const wantCentre = leg.restCoffinRel + (stopping ? 0 : (p.stanceShift[leg.key] + leg.leadOff) * mv + under);
       const half = Math.min(travel / 2, X * 0.95);
       const centre = clamp(wantCentre, -X + half, X - half);
       leg.landRel.set(leg.pivot[0] + centre + half, leg.toeToCoffin[1], leg.restToe.z);
@@ -529,16 +569,15 @@ export class Locomotion {
       body.userData.restLocal.y + y + breathe + pivotLift - H * (1 - Math.cos(lean)) + o.drop,
       body.userData.restLocal.z + sway + H * Math.sin(lean),
     );
-    // an action's pitch turns the trunk about its own pivot (shoulders or
-    // hips), so that point stays where the gait put it
-    const pitchTot = pitch + o.pitch;
-    if (o.pitch) {
-      _e.set(roll + lean, 0, pitch, 'XYZ');
-      _v.set(o.px, o.py, 0).applyEuler(_e);
-      body.position.add(_v);
-      _e.set(roll + lean, 0, pitchTot, 'XYZ');
-      body.position.sub(_v.set(o.px, o.py, 0).applyEuler(_e));
-    }
+    // a change of speed tips the trunk nose-up: about the hips while the
+    // hinds drive (the forehand rises), about the shoulders while braking
+    // (the croup sinks); then an action's pitch turns the trunk about its own
+    // pivot (shoulders or hips). Each pivot stays where it was.
+    const pitchPost = pitch + pUp + pSit;
+    const pitchTot = pitchPost + o.pitch;
+    if (pUp) turnAbout(body, roll + lean, pitch, pitch + pUp, HIP_AT[0], HIP_AT[1]);
+    if (pSit) turnAbout(body, roll + lean, pitch + pUp, pitchPost, SHOULDER_AT[0], SHOULDER_AT[1]);
+    if (o.pitch) turnAbout(body, roll + lean, pitchPost, pitchTot, o.px, o.py);
     _e.set(roll + lean, 0, pitchTot, 'XYZ');
     body.quaternion.setFromEuler(_e);
 
@@ -615,7 +654,8 @@ export class Locomotion {
     // withers, late in the leading fore's stance), up as it falls
     const nodAmp = p.nod + (p.nodFast - p.nod) * sv;
     const nod = (1 - locked) * -nodAmp * (loads.F - meanF) * mv - locked * nodAmp * Math.cos(TAU * (this.phase - (g.nodPeak ?? 0.56)));
-    const carriage = p.neckCarriage * clamp(v / 6, 0, 1) - 0.04 * mv;
+    // (lower and longer while speeding up, raised while braking)
+    const carriage = p.neckCarriage * clamp(v / 6, 0, 1) - 0.04 * mv - POSTURE.neck * this.aLong;
     const inertia = -0.004 * this.bodyAy; // neck lags the trunk's vertical acceleration
     let target = carriage + nod + this.headLook.pitch * (1 - o.faceW) + inertia + o.neck;
     let yawTarget = this.headLook.yaw * (1 - o.faceW) + clamp(this.yawRate * 0.35, -0.35, 0.35) * clamp(v / 3, 0, 1) + o.neckYaw;

@@ -8,14 +8,17 @@ and "Known gaps" at the end of `docs/MOTION-NOTES.md`.
 
 ## Task
 
-And merge
+Improve and merge
 
-(Said after the screenshot-baselines write-up. No pull request was open, so this is the change the write-up names as next: this file after #37 (plan status, CI numbers, Next). Branch `handover-refresh` from `main` add3ea9; merge commit once every check is green; no branch deletion, no settings changes.)
+(Picked: suggested PR 9 in `docs/IMPROVEMENTS.md`, first half: acceleration and braking posture, motion P4 (`docs/research/motion.md` "P4"). Gallop footfalls with the hind reach model (P3 with P10) stay for a later PR. Branch `accel-brake-posture` from `main` 8483bf8. "Improve and merge" authorizes merging this PR (merge commit) once every check is green; owner-only settings are reported, never changed from here; no branch deletion.)
 
 ## Plan
 
-1. Rewrite this file for the finished state after #37: Task, Plan, Changes (#37 merged), Verification (CI numbers from the PR and `main` runs), Next (candidate tasks). Check: no step's status is left unfinished on `main`. **Status:** Done.
-2. PR, every check green, merge (merge commit), `main` CI and Pages deploy green. Check: the merge commit on `main`. **Status:** done once this PR is merged; the merge commit is the record.
+1. Baseline probe (scratch `ab/probe.mjs`, Node, real skeleton like `tools/motion-check.mjs`): start from a standstill and from a walk into canter and gallop, brake from gallop and canter to trot and to a halt. Record time to speed, mean trunk pitch while speeding up and slowing, croup and withers height against steady state, hind landing position, neck angle. Check: numbers under Verification. **Status:** done.
+2. Locomotion.js: acceleration limit `a_up(v) = min(a0, Pm / max(v, 1))`; low-passed longitudinal acceleration `aLong`; nose-up pitch about the hindquarters when speeding up; croup down about the withers, hinds further under and head and neck up when braking; neck lower and longer when speeding up. Check: probe shows mean pitch ≥ +2° walk → canter and the croup lower than steady while braking; `npm run test:motion` passes (trunk acceleration under 60). **Status:** done (uncommitted).
+3. Captures in headless Chromium, side-on: a standing start into canter, a halt from canter, gallop down to trot. Check: frames looked at, notes under Verification. **Status:** not started.
+4. Docs: motion.md P4 status, IMPROVEMENTS row and suggested PR 9, MOTION-NOTES if it lists this gap, README motion section. Check: grep. **Status:** not started.
+5. Build, size, smoke (baselines: update from the CI candidates only if the still frames change). PR, every check green, merge (merge commit), `main` CI and deploy. Check: the merge commit on `main`. **Status:** not started.
 
 ## Established
 
@@ -91,28 +94,27 @@ And merge
 
 ## Changes
 
-- `handover-refresh` (from `main` add3ea9): this file only.
-- Merged #37 `screenshot-baselines` (add3ea9; `main` CI and Pages deploy green): new `tests/baseline.mjs` (PNG read/write with node:zlib, block shrink, compare), `tests/baselines/2-computer.png` 160×90 and `3-phone.png` 135×275 (local renders, Playwright 1.63.0; they pass on CI unchanged), `tests/smoke.mjs` `checkFrame` (overlays hidden by `el.style`, `LIMITS`/`MAX_MEAN`, `UPDATE_BASELINES=1`, candidate and diff files, base64 `baseline-candidate` log lines), new `tools/baselines-from-log.mjs`; ci.yml comments; README checks section; devops.md #11 status; IMPROVEMENTS row 101, "Screenshots before look work", PR 8.
-- Merged #36 `sdf-normals` (e9ddb10; main CI and Pages deploy green): bake.js `sharpNormals`/`SHARP_NODES`, bakefile.js format 3 (8-bit `sharp` channels), cache.js `v` 10 and `sharp` in `FIELDS`, Horse.js `sharp` attribute, tools/bake.mjs limits, Locomotion.js `muscle` 20 values (leg loads), coat.js tension/tilt/groove (`horse-coat-v7`); README bake and coat sections, IMPROVEMENTS PR 8, look.md #2 status.
-- Merged #35 `cor-skinning` (de5fed6; main CI and Pages deploy green): bake `centresOfRotation` (format 2, cache v9), `src/horse/cor.js`, coat.js (`JIGGLE`, `uBoneQ`/`uLbs`, `createCoatDepthMaterial`), Horse.js (`cor`, `boneRot`, depth material, `setLbs`), Hair.js `skinRoots`, `?lbs`; docs.
-- Merged #34 `precomputed-bake` (d3a07ca): new `src/horse/bakefile.js` (codec, `fetchBake`) and `tools/bake.mjs` (build step, `npm run bake`); `horse.worker.js` (file first, lazy bake/anatomy/cache imports, 'nofile'), `Horse.js` and `main.js` (`meshSource`, `?bakefile=0`), `preview.js` (`?bakefile`), `cache.js` (`sculptKey` rounds to 9 digits), `tests/smoke.mjs` (asserts the source per pass), `tools/size-check.mjs` (JS 245 kB, `BAKE_BUDGET` 3.6 MB), `package.json` (`build` bakes first), `.gitignore` (`public/bake/`), ci.yml comments; README run/bake/preview/CI sections, `docs/IMPROVEMENTS.md` P1 row, CSP and JS-budget notes, PR 7 done; `docs/research/render-perf.md` P1 status. 
-- Merged: #33 look shaders (7c3cfea), #27 Dependabot (c5f05f6), #32 (e9d2ccd), #31 (8d7c602), #30 (ca74e08), #29 (30cc18f), #28 (7fac9de), #26, #25 (0aea7ea), #21 (bfc7bfa), #22 (0ee4ea8), #23 (f53445b).
-- `video-snippets` 4903fd2: `video/README.md` labels the 14 `fast-racehorse-doing-laps` clips.
-- Shared GLSL in `src/world/World.js`: `FADE_FN`, `GROUND_FN`, `GRASS_LIGHT`, `CANOPY_LIGHT`, `HAZE_PARS`/`HAZE_FRAGMENT`, `CLOUD_FN`, `HILL_COLOR`; `applyExposure()` in `src/main.js` must follow `world.setTimeOfDay`.
+- `accel-brake-posture` (from `main` 8483bf8), uncommitted: `src/horse/Locomotion.js` `POSTURE` constants, `turnAbout()`, speed-up rate `min(4.5, 20 / max(v, 1))` (braking 4.2), `this.aLong` (critically damped 1.2 Hz spring on the un-gated stride-mean rate), `pUp` about the hips and `pSit` about the shoulders added to the trunk pitch (`pitchTot` now includes them, so the head and tail compensate), `postDrop(leg)` (the legs' reach follows the posture), hinds land `0.02 m` per m/s² further under while braking, `carriage -= 0.035 · aLong`.
+- Merged before this task: #38 HANDOVER refresh (8483bf8), #37 screenshot baselines (add3ea9), #36 SDF normals (e9ddb10), #35 CoR skinning (de5fed6), #34 precomputed bake (d3a07ca), #33 look shaders (7c3cfea) and earlier; details in git.
 
 ## Verification
 
-- `screenshot-baselines`, local (Playwright 1.63.0 here; CI installs 1.65.1 from the lockfile): run-to-run noise (scratch `bl/measure.mjs`, `bl/cmp.py`, 3 runs): computer 4×4 blocks mean 0.5, cells over 8 0.2–0.3 %, over 24 0.03–0.14 % (ear flicks, a few grass blades, grain); phone 8×8 mean 0.47, over 8 ≤ 0.01 %, max 11. Chestnut body `#86401f` → `#924c2a`: computer mean 1.25, over 8 7.82 %; phone 1.16 / 6.76 % → both DIFFER, exit 1 (an over-24-only limit had passed it). `tools/baselines-from-log.mjs` on that log with timestamp prefixes and CR line ends wrote files byte-identical to the candidates. Final tree: build ok, `test:size` js 244.3 of 245 kB (no app code changed), smoke passes (computer over 8 0.20 %, phone 0.00 %).
-- `screenshot-baselines`, CI (Playwright 1.65.1; the local baselines were not regenerated): PR run computer mean 0.52, over 8 0.23 %, over 24 0.06 %, max 75; phone 0.68 / 0.01 % / 0.00 %, max 11. `main` run 47519496664 (add3ea9): computer 0.52 / 0.26 % / 0.08 %, max 101; phone 0.68 / 0.00 % / 0.00 %, max 6. Both far inside the limits (2 %, 0.5 %, mean 2). Unverified: variance over many CI runs; Firefox and Safari.
-- Headless Chromium, software WebGL (SwiftShader), 4 cores. Times are relative only.
-- `sdf-normals`: `test:motion` passes (NaN 0); `npm run build` ok; `test:size` js 244.3 of 245 kB gzip (headroom now 0.7 kB), css 4.5 of 6, largest bake 3.29 of 3.43 MiB; `test:smoke` passes (computer 'file', phone 'bake', reload 'cache'). Captures vs `main` (scratch `sharp/shots.mjs`, `side`, `q34`, `hindlegs`, shoulder close-up; standing and gallop t 2.0): horse mask identical in all 8, nothing outside changes, mean diff inside 0.6–4.6 of 255 (p99 11–37). Bake (Node, single): medium 10.7 → 11.7 s, high 12.7 → 14.2 s. Unverified: real phones (one extra vec3 attribute, a few ALU ops per vertex), Firefox and Safari.
-- `cor-skinning`: `npm run build` ok; `test:size` js 243.6 of 245 kB gzip (241.7 on main), css 4.5 of 6, bake 1.52 / 3.15 MiB (largest 3.15 of 3.43); `test:smoke` passes (computer 'file', 88,740 verts, NaN 0; phone 'bake'; reload 'cache'); `test:motion` passes.
-- Joint ratio (posed/rest distance of vertices shared by parent and child bone to the joint; median, LBS → CoR; scratch `cor/ratio.mjs`): gallop t=2.0 carpus 79° 0.885 → 0.994 (under 0.85: 37 % → 0 %), elbow 56° 0.942 → 0.990 (15.3 → 5.5 %; p5 0.715 → 0.840), fpastern 55° 0.923 → 0.965, ear 54° 0.852 → 1.024, poll 64° 0.921 → 0.970; t=2.12 hind fetlock 69° 0.879 → 0.943 (25 → 0 %), hip 59° 0.906 → 1.007, poll 58° 0.936 → 0.975. Radius rows show p5 0.5–0.65 with either skinning even at 2°: the measure, not the skinning.
-- Captures (scratch `cor/shots.mjs`, LBS and CoR in one page; `fore.jpg`, `hind.jpg`, `other.jpg`, `hair.jpg`, `crest.jpg`): carpus round instead of pinched, smaller elbow crease, fuller hind fetlock; shadows follow; mane and tail roots on the skin; whole-body views otherwise unchanged.
-- Unverified: frame time on a real phone (one 4-quaternion blend per vertex, a 41-vec4 upload per draw); Firefox and Safari.
-- Pixel compare, `preview.html?nohair`, file vs bake in one page each (scratch `pb/px`): mean diff side 0.01, q34 0.01, head 0.05, eyeclose 0.18, muzzle 0.05, hindlegs 0.02; bake vs bake 0.0. The eyeclose difference is scattered single-pixel speckle (≤ 250 of 540,000 px > 16), no shape.
-- Preview ready: file 2.5 s, bake 11.8–12.1 s. Cold first frame on the built site (scratch `pb/cold.mjs`, fresh profile, 640×360, 2 rounds, local server): file 4.1–4.5 s vs bake 10.7–10.9 s at `low`, 5.0–5.2 s vs 17.0–17.1 s at `high`.
-- Unverified: Firefox and Safari sculpt keys (a mismatch only means they bake as before); whether Pages adds `content-encoding` to `.bin` (`fetchBake` takes either); real devices.
+- Baseline probe on `main` 8483bf8 (scratch `ab/probe.mjs`, output `ab/base.txt`; pitch ° + nose up in the root frame; croup = pelvis y, withers = neck0 y, mm against the steady state; neck = sum of neck0-4 z °; hind land = touchdown x ahead of the hip pivot):
+
+  | Scenario | Arrive | Pitch steady / trans mean [min max] / after | Croup/withers mm trans · after | Neck ° steady / trans / after | Hind land cm |
+  |---|---|---|---|---|---|
+  | stand > canter | 2.28 s | 0 / 0.45 [-1.0 5.8] / -0.73 | -42/-34 · -72/-85 | -0.8 / -8 / -31.8 | 59.4 |
+  | walk > canter | 1.7 s | 0 / 0.32 [-5.1 4.6] / 0 | -23/-17 · -46/-46 | -1.3 / -5.9 / -30.6 | 60.6 |
+  | trot > gallop | 3.0 s | 0 / -0.16 [-8.1 7.9] / -0.15 | -24/-27 · -61/-64 | -1.2 / -24.5 / -36.1 | 66.5 |
+  | canter > gallop | 2.07 s | 0.8 / -0.21 [-7.8 7.9] / -0.33 | -27/-45 · -52/-72 | -32.2 / -32.3 / -35.8 | 68.4 |
+  | gallop > trot | 2.4 s | -0.18 / -0.06 [-8.8 8.4] / 0.73 | 10/12 · 61/77 | -37.6 / -34.8 / -8.4 | 69.9 |
+  | canter > halt | 1.37 s | 0.8 / -0.92 [-7.8 7.9] / 0 | 16/-15 · 68/53 | -33.9 / -13.7 / -0.2 | 54.7, ends standing |
+  | trot > halt | 0.85 s | 0 / -0.05 [-0.3 0.1] / 0 | 16/15 · 60/60 | -1.1 / -1.8 / 0.7 | 53.6, ends standing |
+
+  Reading: no posture change with speed change at all; braking from canter is slightly nose-down (croup up, withers down: onto the forehand). In-stride rock is about ±8° at canter and gallop, so the shift has to show against that.
+- After step 2 (scratch `ab/new2.txt` vs `ab/base2.txt`, same probe, gallop > trot settles 7 s so it starts at full speed): walk > canter 1.7 → 1.23 s, pitch trans mean 0.32 → 2.5°; stand > canter 2.28 → 1.67 s, 0.45 → 2.36°; canter > gallop 2.07 → 3.38 s, -0.21 → 1.51°; canter > halt pitch -0.92 → 2.82°, croup +16 → -33 mm, withers -15 → +22 mm, hind land 54.7 → 69.7 cm; gallop > trot croup +12 → -34 mm, hind land 69.5 → 78.5 cm; trot > halt croup +16 → -24 mm. Halts end standing. Neck angles are noisy run to run (head look is random): stand > canter trans -3.4 → -13.2°, trot > halt -0.2 → +4.2°.
+- `npm run test:motion` passes. Against `main`: ik mean walk 0.45/0.45, trot 0.52/0.55, canter 1.31/1.19, gallop 1.62/1.72 cm; ik max walk 5.6/7.2, trot 7.2/7.4, canter 10.3/9.2, gallop 9.5/13.9 cm; slip unchanged; trunk acceleration max 36.7/31.6 (limit 60). Without `postDrop` canter ik max was 14.4 cm (fore swing during trot > canter speed-up: the raised shoulders put the planned landing out of reach); scratch `ab/ikwhere.mjs` lists the worst frames.
+- Screenshot-baseline noise (kept for the smoke step): CI computer mean about 0.5, cells over 8 about 0.25 %, over 24 under 0.1 %; phone 0.7 / 0.00 / 0.00. Limits 2 %, 0.5 %, mean 2.
 
 ## Dead ends
 
@@ -136,13 +138,7 @@ And merge
 
 ## Next
 
-Pick the next task with the owner. Candidates, from `docs/IMPROVEMENTS.md` "Suggested first PRs":
-
-- PR 9: acceleration and braking posture (motion P4), then gallop footfalls with the hind reach model (P3 with P10).
-- PR 10: standing life (motion P6) and contact occlusion (render P6).
-- Muzzle mottling, left over from PR 6 (look 8).
-
-Any change to the horse's look now fails the smoke job once, by design: check `<name>-diff.png` in the `smoke-screenshots` artifact, then commit the CI candidates (or `node tools/baselines-from-log.mjs ci.log`) on the same branch (README checks section).
+Plan step 3: side-on captures in headless Chromium of a standing start into canter, a halt from canter and gallop down to trot (look at the frames, note under Verification), then commit the Locomotion.js change with this file.
 
 ## Subagent files
 
