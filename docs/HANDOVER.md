@@ -14,9 +14,9 @@ Improve and merge
 
 ## Plan
 
-1. Baseline on `main`: `npm run gait-timing` at gallop 10 / 13.5 / 16 m/s and canter 7.5 (airborne share, duty per leg, stance overlaps) and a 12-offset IK/slip harness (scratch `ab/robust.mjs`). Check: numbers under Verification. **Status:** in progress.
-2. Hind reach (P10, hind part): hip fore-aft excursion from lumbosacral flexion and trunk pitch at touchdown and lift-off, hind bonus to match. Check: gallop 16 m/s hind duty about 0.21; canter 7.5 duty up toward 0.33–0.37; harness IK max and slip within LIMITS. **Status:** to do.
-3. Gallop `phaseFast` lerped by `sv` (gaits.js `blendGait`, Locomotion retiming and the flying-change search). Check: gait-timing airborne about 0.25 / 0.26 / 0.27 at 10 / 13.5 / 16 m/s; overlaps RH→LF and LF→RF about 0 at 16; `npm run test:motion` passes with the flying change. **Status:** to do.
+1. Baseline on `main`: gait-timing at gallop 9 / 10 / 13.5 / 16 / 17 and canter 7.5, 12-offset harness (scratch `gf/robust.mjs`, output `gf/base.txt`). Check: numbers under Verification. **Status:** done.
+2. Hind reach (P10, hind part): measure the hip's fore-aft travel at hind touchdown and lift-off (scratch `gf/hip.mjs`), then the hind bonus/margin. Check: gallop 16 hind duty about 0.21. **Status:** done as a finding, no code: the cap cannot reach 0.21 without changing the trunk motion (Established, Dead ends).
+3. Gallop `phaseFast` lerped by `sv` (Locomotion retiming and the flying-change search; `p.phase` is unused, so `blendGait` is left alone). Proposed `phaseFast { LH 0, RH 0.16, LF 0.34, RF 0.55 }` from a constant aerial time of about 0.116 s and the real hind duty (about 0.19 at 16 m/s). Check: gait-timing airborne about 0.24 / 0.27 / 0.27 at 10 / 13.5 / 16 m/s, overlaps RH→LF and LF→RF about 0 at 16; harness IK/slip no worse than `gf/base.txt`, leadChanges 1 on every offset; `npm run test:motion` passes. **Status:** in progress.
 4. Docs: motion.md P3 and P10 status, IMPROVEMENTS rows and suggested PR 9, MOTION-NOTES, README. Check: grep. **Status:** to do.
 5. Build, size (0.5 kB JS left), smoke, PR, every check green, merge (merge commit), `main` CI and deploy. Check: the merge commit on `main`. **Status:** to do.
 
@@ -34,6 +34,7 @@ Improve and merge
 - **Turn lean** (Locomotion.js, `leanT`): `-atan(v·ω/g)·0.95`; the trunk rolls about the ground, shifted by H·sin θ and lowered by H(1 − cos θ), so the legs lean with it and their abduction stays near zero; positive lean is to the right (root z). Swing heights add the hoof's lateral offset × sin θ on the outside.
 - **Speed across a gait's range:** `this.sv = clamp((v − speed[0])/(speed[1] − speed[0]))`. `FAST_KEYS` in gaits.js (`pitchFast`, `nodFast`, `fetlockExtFast`) run from the slow-end key to the fast-end one by `sv`; `blendGait` falls back to the slow key for gaits without one.
 - **Speed gate (P5):** `speedGate` is set after the leg loads (per-leg `sin²(πs)`) and multiplies the next frame's speed step: hind load / stride mean when speeding up, fore load when slowing, faded in by `clamp((v − 1)/2)` × `gaitBlend`.
+- **Hind reach at the gallop (P10 hind, this task, `gf/hip.mjs` at dt 1/240):** the hip moves only about 1 cm fore-aft between hind touchdown and lift-off (joint dx +0.6…+1.7 cm), and the hind leg is already fully stretched at touchdown (d/R 1.00–1.01 at 16 m/s, 1.0–1.02 at 10 / 13.5 and canter 7.5) and at 0.93–0.95 at lift-off. Lumbar flexion moves the hip mostly down (dx 0.164·lumb, dy −0.41·lumb), its spring lag puts peak flexion near hind lift-off, and with gallop `rockPivot` 0 the nose-down pitch then raises the hip about 12 cm. The longest stance the legs can span at 16 m/s is about 1.31 m against 1.29 m used. Raising the hind cap margin 0.9 → 0.93 / 0.96 lifted hind duty at 16 m/s only to 0.19 / 0.19–0.20 (RH lift-off d/R 1.000, IK 3.8 cm at 0.96). So the real hind duty stays about 0.19 unless the trunk motion changes (a gallop `rockPivot` like the canter's 0.34, or the lumbar phase); footage gives a pivot only for the canter (VIDEO-REFERENCE.md:113), and the gallop croup trace is too noisy (:326). Decision: no hind-reach code; P3 is built on the real hind duty, as `motion.md` P3 allows.
 - **Acceleration and braking posture (P4)** (`POSTURE`, `turnAbout`, `aLong`, `postDrop` in Locomotion.js; numbers in `docs/research/motion.md` P4 Status): speeding up `min(4.5, 20 / max(v, 1))` m/s², braking 4.2; `aLong` is the un-gated rate through a 1.2 Hz critically damped spring; nose-up about the hips speeding up, about the shoulders braking (croup sinks, hinds land further under), neck down/up; leg reach follows the posture. Any change to how the horse speeds up from a stand moves the `3-phone` smoke baseline (the phone still starts the demo tour from a stand).
 - **Motion maxima are single frames and depend on the start phase.** Compare with a 12-offset harness (median and max) and with 600 fps runs to tell dt artefacts from real reach limits; `npm run test:motion` alone is one phase.
 - **Content-Security-Policy** (#25; `vite.config.js` `CSP`, `cspMeta()`): written into `dist/index.html` after `<meta charset>` at build time, with the SHA-256 of each inline script (the error-handler and the `nomodule` script); the dev server has none. `worker-src` needs `blob:` for the module-worker probe (src/support.js:87). `style-src 'self'`: lil-gui is built with `injectStyles: false` (src/main.js:416) and its stylesheet is `@import`ed first in `src/style.css` (lil-gui's `exports` has no CSS entry, hence the `node_modules` path; it must come first because its `.autoPlace` rule has the same specificity as ours). Setting `el.style` from JS is not affected; `setAttribute('style')` and `<style>` would be.
@@ -96,12 +97,13 @@ Improve and merge
 
 ## Changes
 
-- `gallop-footfalls` (from `main` b602451): nothing yet beyond this file.
+- `gallop-footfalls` (from `main` b602451): this file (plan, step 1–2 results).
 - Merged before this task: #39 acceleration and braking posture (b602451), #38 HANDOVER refresh (8483bf8), #37 screenshot baselines (add3ea9) and earlier; details in git.
 
 ## Verification
 
-- Nothing run yet on this branch.
+- **Baseline, `main` code** (`npm run gait-timing`): canter 7.5 1.81 Hz, duty F .29 H .27–.28, airborne 0.32. Gallop 9: 2.12 Hz, duty .30/.30, airborne 0.23; 10: 2.15 Hz, LF .33–.62, RF .46–.75, LH 0–.28, RH .12–.40, airborne 0.25; 13.5: 2.25 Hz, duty F .23 H .22, airborne 0.32; 16: 2.33 Hz, LF .33–.52, RF .46–.65, LH 0–.18, RH .12–.30 (F .19 H .18), airborne 0.38; 17: 2.36 Hz, .19/.18, 0.38. The airborne share grows with speed because the footfall spacing stays fixed while the duty falls.
+- **Baseline harness** (`gf/robust.mjs`, cm, median/max over 12 offsets): IK walk 5.6/5.7, trot 5.7/5.7, canter 9.0/10.0, g13 11.4/13.3, g16 18.7/21.9, g10 10.3/15.7, cturn 9.3/9.4, trotT 7.6/9.3, walk2 5.6/7.1, halt 1.4/3.0; slip canter 2.0/2.1, g13 3.3/3.3, g16 3.7/3.7, g10 3.5/3.6, cturn 2.6/2.6; ikmean 1.0/1.0; accel 36.7/37.9; leadChanges 1 on all 12.
 - Screenshot-baseline noise (kept for the smoke step): CI computer mean about 0.5, cells over 8 about 0.25 %, over 24 under 0.1 %; phone 0.7 / 0.00 / 0.00. Limits 2 %, 0.5 %, mean 2. Any change to how the horse speeds up from a stand moves `3-phone`; a gallop-only change should not.
 
 ## Dead ends
@@ -122,11 +124,12 @@ Improve and merge
 - "Lower the hip joint": the real cause was the hock being fixed in stance.
 - Smoke test phone pass: taps on the running page take 30–40 s in software WebGL; it loads `?still`.
 - Journal hosts cannot be fetched from here; papers are cited from search summaries and marked as such.
+- Hind duty 0.21 at 16 m/s from the reach model alone (P10 hind): a wider hind cap margin gains at most 0.01 of duty; the limit is the trunk motion (Established, "Hind reach at the gallop").
 - Gallop trunk pitch from footage: only `seg03` is side-on; the other gallop clips cannot separate pitch from neck motion.
 
 ## Next
 
-Step 1: baseline gait-timing at gallop 10 / 13.5 / 16 and canter 7.5, then read Locomotion.js `legReach` (:240), the duty cap (:299), the flying-change search and retiming (:332–352), `lumb` (:477) and gaits.js gallop (:157) before changing anything.
+Step 3: add `phaseFast` to the gallop (gaits.js, after `phase`), and in Locomotion.js build the phase targets once a frame after `sv` (`g.phaseFast ? lerp : g.phase`), used by the flying-change search and the per-leg retiming; then run gait-timing, `gf/robust.mjs` and `npm run test:motion`.
 
 ## Subagent files
 
