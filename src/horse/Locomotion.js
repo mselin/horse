@@ -955,8 +955,8 @@ export class Locomotion {
       } else if (free) {
         const h = this.headLook;
         h.fly = h.timer = 1.4;
-        h.tYaw = -1.25 * side;
-        h.tPitch = -0.2;
+        h.tYaw = -2.1 * side;
+        h.tPitch = -0.3;
         this.doze *= 0.3;
       }
       if (Math.random() < 0.6) {
@@ -965,7 +965,7 @@ export class Locomotion {
       }
     }
     // the twitch: a ripple out from its centre for 0.35 s
-    this.twitch.z = this.tw > 0 ? this.twSide * 0.0025 * Math.sin(Math.PI * (1 - this.tw / 0.35)) : 0;
+    this.twitch.z = this.tw > 0 ? this.twSide * 0.0015 * Math.sin(Math.PI * (1 - this.tw / 0.35)) : 0;
     if (this.tw > 0) {
       this.tw -= dt;
       this.twitch.w += dt;
@@ -1005,7 +1005,7 @@ export class Locomotion {
       h.tPitch = idle ? (Math.random() - 0.6) * 0.25 : (Math.random() - 0.5) * 0.05;
       h.timer = idle ? 2 + Math.random() * 4 : 1.5 + Math.random() * 2;
       // the ears often go forward with a new look
-      if (idle && Math.random() < 0.4) {
+      if (idle && Math.random() < 0.4 * (1 - this.doze)) {
         this.ears.tl = this.ears.tr = -0.25;
         this.ears.timer = 1.5;
       }
@@ -1024,20 +1024,22 @@ export class Locomotion {
       e.tr = Math.random() < 0.6 ? e.tl + (Math.random() - 0.5) * 0.3 : (Math.random() - 0.4) * 0.9;
       e.timer = (0.6 + Math.random() * 2.5) * (1 + 2 * this.doze);
     }
-    const pinned = clamp((v - 8) / 6, 0, 1) * 0.5 + 0.35 * this.doze;
-    // a fly flicks the ear on its side back for 0.2 s; dozing, both droop
-    // sideways (pinned)
+    const pinned = clamp((v - 8) / 6, 0, 1) * 0.5 + 0.15 * this.doze;
+    // a fly flicks the ear on its side back for 0.2 s; dozing, both move
+    // less, turn back a little and droop sideways
+    const still = 1 - 0.7 * this.doze;
     const fl = (e.flick -= dt) > 0 ? 0.9 : 0;
     const k = Math.min(1, dt * (fl ? 14 : 7));
     // actions prick the ears forward (alert) or lay them back (buck, kick)
-    const tl = e.tl + pinned + (-0.3 - e.tl - pinned) * o.earsFwd + o.ears + (e.fs < 0 ? fl : 0);
-    const tr = e.tr + pinned + (-0.3 - e.tr - pinned) * o.earsFwd + o.ears + (e.fs > 0 ? fl : 0);
+    const tl = e.tl * still + pinned + (-0.3 - e.tl * still - pinned) * o.earsFwd + o.ears + (e.fs < 0 ? fl : 0);
+    const tr = e.tr * still + pinned + (-0.3 - e.tr * still - pinned) * o.earsFwd + o.ears + (e.fs > 0 ? fl : 0);
     e.l += (tl - e.l) * k;
     e.r += (tr - e.r) * k;
     // positive = ear turns its opening outward/back and tips back
-    _e.set(0, -e.r * 1.0, e.r * 0.45, 'YXZ');
+    const droop = 0.55 * this.doze;
+    _e.set(droop, -e.r * 1.0, e.r * 0.45, 'YXZ');
     this.bones.ear_R.quaternion.setFromEuler(_e);
-    _e.set(0, e.l * 1.0, e.l * 0.45, 'YXZ');
+    _e.set(-droop, e.l * 1.0, e.l * 0.45, 'YXZ');
     this.bones.ear_L.quaternion.setFromEuler(_e);
   }
 

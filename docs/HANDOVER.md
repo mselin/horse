@@ -15,10 +15,10 @@ Improve and merge
 ## Plan
 
 1. Fly pressure `loco.flies` (0–1, default 0.25, GUI slider "Flies"): landings as a Poisson process at 69·flies a minute, each answered by a swish (0.54, aimed at the fly's side, bouts by queueing), a skin twitch (0.41), a stomp (0.033) or a head turn to the flank (0.023); a baseline swish of 1.5/min. Check: 120 s standing counts within about 20 % of 37 / 28 / 2.3 / 1.6 per minute at flies 1. **Status:** done (code); counts in Verification.
-2. Stomp in Locomotion (stance target lifted about 9 cm, toe x/z fixed, carpus or hock and fetlock flexed, slam in 0.08 s, footfall callback for dust and sound); fores, or the cocked hind. Check: stand pass ik max under 1 cm, slip 0. **Status:** done (code); screenshot to do.
-3. Skin twitch: `uTwitch` vec4 (centre x, y in rest space, side × envelope, time), a travelling ripple of about 2.5 mm with its normal tilt, before skinning (coat.js `NORMAL_BULGE`, `VERT_MAIN`). Check: screenshot. **Status:** done (code); screenshot to do.
-4. Ears flick back at fly events, droop sideways while dozing; doze (after 20 s cocked, less with flies) lowers the neck, the lids and the breath; breath 12/min at rest; the cocked hind changes every 30–120 s. Check: screenshots, counts. **Status:** done (code); screenshots to do.
-5. `npm run test:motion` with a 60 s stand at flies 1 (seeded `Math.random`, fails if a reaction never happens or a stomp falls short); build, size (raise BUDGET on purpose if needed), smoke. **Status:** motion done; build, size, smoke to do.
+2. Stomp in Locomotion (stance target lifted about 9 cm, toe x/z fixed, carpus or hock and fetlock flexed, slam in 0.08 s, footfall callback for dust and sound); fores, or the cocked hind. Check: stand pass ik max under 1 cm, slip 0. **Status:** done; screenshot: the RF lifts with the carpus flexed and lands back.
+3. Skin twitch: `uTwitch` vec4 (centre x, y in rest space, side × envelope, time): three ripples (6–8 cm, 11–14 Hz) crossing at odd angles over an oval patch, 1.5 mm in all, with their normal tilt, before skinning (coat.js `NORMAL_BULGE`, key `horse-coat-v9`). Check: screenshot. **Status:** done; screenshots: an irregular shiver over the ribs (see Dead ends for the two looks that failed).
+4. Ears flick back at fly events, droop sideways while dozing; doze (after 20 s cocked, less with flies) lowers the neck, the lids and the breath; breath 12/min at rest; the cocked hind changes every 30–120 s. Check: screenshots, counts. **Status:** done; screenshots: turn to the flank (yaw 2.1) reaches the flank on the fly's side; dozing ears splay sideways (roll 0.55·doze, moves × 1 − 0.7·doze, no pricking forward); lids half close in main (`?cam=cinematic&shot=5`); the swish goes to the fly's side.
+5. `npm run test:motion` with a 60 s stand at flies 1 (seeded `Math.random`, fails if a reaction never happens or a stomp falls short); build, size (raise BUDGET on purpose if needed), smoke. **Status:** motion done (after the rework too); build, size, smoke to do.
 6. Docs (motion.md P6 Status, IMPROVEMENTS rows and suggested PR 10, MOTION-NOTES, README), PR, green, merge, `main` CI and deploy. **Status:** to do.
 
 ## Established
@@ -98,13 +98,14 @@ Improve and merge
 
 ## Changes
 
-- `standing-life` (from `main` 7cfa9e9): plan (e78e236); then standing life: `Locomotion.js` (`updateFlies`, `swishAt`, `TWITCH`, `flies`/`twitch`/`tw`/`stompT`/`doze`/`shiftT`/`breathPh`, `leg.stomp` in the stance target, `solveLeg` and the load; ear flick and doze in `updateEars`; head to the flank and ears forward in `updateHeadLook`; the tail swish from `swishAt` with a queue), `coat.js` (`uTwitch`, ripple in `NORMAL_BULGE`, key `horse-coat-v8`), `main.js` (`?flies=`, "Flies" slider, `uTwitch` copy), `Eyes.js` (lids + 0.3·doze), `tools/motion-check.mjs` (seed 3, 60 s 'flies' stand, counts).
+- `standing-life` (from `main` 7cfa9e9): plan (e78e236); then standing life: `Locomotion.js` (`updateFlies`, `swishAt`, `TWITCH`, `flies`/`twitch`/`tw`/`stompT`/`doze`/`shiftT`/`breathPh`, `leg.stomp` in the stance target, `solveLeg` and the load; ear flick and doze in `updateEars`; head to the flank and ears forward in `updateHeadLook`; the tail swish from `swishAt` with a queue), `coat.js` (`uTwitch`, ripple in `NORMAL_BULGE`, key `horse-coat-v8`); rework after screenshots (1d939dc): twitch as three crossing ripples (key `horse-coat-v9`), dozing ears splay and calm, turn to the flank yaw 2.1 (was 1.25), `preview.js` copies `uTwitch` in `__step`, `main.js` (`?flies=`, "Flies" slider, `uTwitch` copy), `Eyes.js` (lids + 0.3·doze), `tools/motion-check.mjs` (seed 3, 60 s 'flies' stand, counts).
 - Merged before this task: #40 gallop footfalls (7cfa9e9), #39 acceleration and braking posture (b602451) and earlier; details in git.
 
 ## Verification
 
-- `npm run test:motion` (seed 3): passed; stand ik 0.04 / 0.6 cm, flies stand ik 0.23 / 0.7 cm, slip 0.0; a minute among flies: 32 swishes, 23 twitches, 2 stomps, 1 turn to the flank; other gaits unchanged in kind (walk 5.6, trot 7.2, canter 10.3, gallop 10.8 cm max). The 'flies' ik mean is the cocked hind (0.4–0.6 cm on LH/RH, the same at flies 0: pre-existing).
-- Counts (scratch `flies.mjs`, 60 min standing at flies 1): 36.3 swishes, 24.0 twitches, 2.4 stomps, 1.6 flank turns a minute (target 37 + 1.5, 28, 2.3, 1.6; twitches lose about 14 % to the 0.35 s ripple in progress). Flies 0.25: 9.1 / 7 / 0.5 / 0.2; flies 0: 1.5 swishes only. Doze reaches 1.0 at flies 0, 0.82 at 0.25, 0.30 at 1. Resting hind changes 0.5–0.8 a minute.
+- `npm run test:motion` (seed 3, after the rework): passed; stand ik 0.04 / 0.6 cm, flies stand ik 0.23 / 0.7 cm, slip 0.0; a minute among flies: 36 swishes, 30 twitches, 2 stomps, 1 turn to the flank; other gaits unchanged (walk 5.6, trot 7.2, canter 10.3, gallop 10.8 cm max); freeform checks passed. The 'flies' ik mean is the cocked hind (the same at flies 0: pre-existing).
+- Counts (scratch `flies.mjs`, 120 min standing at flies 1, after the rework): 35.3 swishes, 24.1 twitches, 2.4 stomps, 1.5 flank turns a minute (target 37 + 1.5, 28, 2.3, 1.6; twitches lose about 14 % to the 0.35 s ripple in progress). Flies 0.25: 9.1 / 7 / 0.5 / 0.2; flies 0: 1.7 swishes only. Doze reaches 1.0 at flies 0, 0.82 at 0.25, 0.30 at 1. Resting hind changes 0.8–0.9 a minute.
+- Screenshots (scratch `stand-shot.cjs`, `tw-shot.cjs` in preview; `lid-shot.cjs` in main): stomp, flank turn, swish side, twitch, dozing ears, lids as in Plan.
 - Seed note: the default seed 0x2f6e2b1 gave 9 stomps in a minute (chance); seeds 1–5 gave 0–2. Seed 3 has a stomp and a flank turn.
 - Last `main` state (#40): build ok; JS 244.6 of 245.0 kB gzip, CSS 4.5 of 6.0, largest mesh 3.29 of 3.43 MiB; smoke passed, `2-computer` mean 0.53 / 0.31 % over 8 / 0.10 % over 24, `3-phone` 0.69 / 0 / 0.
 - Screenshot-baseline noise: CI computer mean about 0.5, cells over 8 about 0.25 %, over 24 under 0.1 %; phone 0.7 / 0.00 / 0.00. Limits 2 %, 0.5 %, mean 2. The smoke passes load `?still` or start moving; a standing-only change should not move them, but random fly events can show in a still frame.
@@ -129,10 +130,12 @@ Improve and merge
 - Journal hosts cannot be fetched from here; papers are cited from search summaries and marked as such.
 - Hind duty 0.21 at 16 m/s from the reach model alone (P10 hind): a wider hind cap margin gains at most 0.01 of duty; the limit is the trunk motion (Established, "Hind reach at the gallop").
 - Gallop trunk pitch from footage: only `seg03` is side-on; the other gallop clips cannot separate pitch from neck motion.
+- Skin twitch looks: concentric rings from a point (read as a raindrop) and one set of parallel ridges 8 cm apart (read as ribs on a thin horse). Three crossing ripples read as a shiver.
+- Two no-reload Vite servers at once: the second took another port and the shots came from the first (old code). The scratch config now has `strictPort: true`.
 
 ## Next
 
-Screenshots (preview or main with `?flies=1`, `window.__app.loco`): stomp (force `loco.stompT = 0`, `stompLeg`), head to the flank (yaw sign: the nose goes to the fly's side), tail swish side, twitch placement (force `loco.tw = 0.35`, `twitch`), dozing ears and lids (`loco.doze = 1`). Then `npm run build`, `npm run test:size`, `npm run test:smoke`.
+`npm run build`, `npm run test:size` (raise `BUDGET.js` in tools/size-check.mjs:17 on purpose, with a comment, if this goes over 245 kB), `npm run test:smoke`; then step 6 (docs, PR, merge when green).
 
 ## Subagent files
 

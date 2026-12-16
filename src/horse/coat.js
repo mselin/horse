@@ -73,18 +73,20 @@ varying vec4 vVein;
 // so definition comes and goes with the stride; the groove darkens the AO
 // (VERT_MAIN). Tilting here, before skinning, keeps the hair frame (tangent)
 // square to the shading normal.
-// The skin twitch at a fly (panniculus): a ripple out from its centre over
-// the trunk on one side, about 9 waves a second, 9 cm apart, its slope
-// tilting the normal so it catches the light.
+// The skin twitch at a fly (panniculus): three ripples 6–8 cm long cross at
+// odd angles over an oval patch of the trunk on one side, at 11–14 a second,
+// so the skin shivers rather than showing stripes (one set of parallel ridges
+// read as ribs); their slope tilts the normal so the quiver catches the light.
 const NORMAL_BULGE = /* glsl */ `
 float muscleLift = 0.0, tension = 0.0;
 if (uTwitch.z != 0.0) {
-  vec2 dq = position.xy - uTwitch.xy;
-  float d = length(dq);
-  float m = abs(uTwitch.z) * exp(-d * d * 40.0) * smoothstep(0.2, 0.5, normal.z * sign(uTwitch.z));
-  float ph = 60.0 * uTwitch.w - 70.0 * d;
-  muscleLift = m * sin(ph);
-  objectNormal = normalize(objectNormal + vec3(dq / max(d, 1e-3), 0.0) * m * 70.0 * cos(ph));
+  vec2 dq = position.xy - uTwitch.xy, e = dq * vec2(5.0, 7.0);
+  float m = abs(uTwitch.z) / 3.0 * exp(-dot(e, e)) * smoothstep(0.2, 0.5, normal.z * sign(uTwitch.z));
+  const vec2 k1 = vec2(70.0, 45.0), k2 = vec2(-30.0, 95.0), k3 = vec2(-85.0, -20.0);
+  vec3 a = vec3(dot(dq, k1), dot(dq, k2), dot(dq, k3)) - vec3(70.0, 85.0, 60.0) * uTwitch.w;
+  vec3 c = m * cos(a);
+  muscleLift = m * (sin(a.x) + sin(a.y) + sin(a.z));
+  objectNormal = normalize(objectNormal - vec3(c.x * k1 + c.y * k2 + c.z * k3, 0.0));
 }
 {
   float m = fract(muscle.x) * 1.001;
@@ -620,7 +622,7 @@ export function createCoatMaterial(coatName = 'chestnut') {
       .replace('#include <lights_physical_pars_fragment>', '#include <lights_physical_pars_fragment>\n' + COAT_LIGHT)
       .replace('#include <aomap_fragment>', AO_MAIN);
   };
-  mat.customProgramCacheKey = () => 'horse-coat-v8';
+  mat.customProgramCacheKey = () => 'horse-coat-v9';
   return mat;
 }
 
