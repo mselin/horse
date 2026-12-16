@@ -92,7 +92,7 @@ Each is a small PR. The order inside the tier is the suggested build order
 | **Centres-of-rotation skinning** ([look 1](research/look.md#1-optimized-centres-of-rotation-cor-skinning-high--m--risk-lowmed), Le & Hodgins 2016) instead of linear blend: no collapse at the elbow and stifle, no DQS bulge. Closes the MOTION-NOTES known gap on skinning (done in `cor-skinning`: `src/horse/cor.js`, p\* baked as an 8-bit offset, `?lbs` for A/B in one page; carpus at a 79° bend 0.885 → 0.994 of its rest distance, hind fetlock 0.879 → 0.943) | look, motion | High / M / Low–Med | `bake.js` after the weights (L328-382), `Horse.js:72-85`, `coat.js` L415-431, a body `customDepthMaterial`; bump `cache.js:16` | Elbow and stifle captures at `gallop&t=2.0`; distance-to-bone ratio by `applyBoneTransform` |
 | **Sharp-SDF normals plus load tension** ([look 2](research/look.md#2-sharper-muscle-and-tendon-shading-from-a-sharp-sdf-normal-bake-plus-load-tension-medhigh--sm--low)): a second SDF gradient per vertex with the muscle blend sharpened (smin k × 0.35) gives a shading normal and groove depth, like a baked normal map; a per-leg `uTension` from the stance phase raises the definition under load (done in `sdf-normals`: the per-leg load rides in `uMuscle` 16–19) | look | Med–High / S–M / Low | `bake.js` around L161-189; `coat.js` `NORMAL_MAIN` L311-319 and AO L293-298; bump `cache.js:16` | The silhouette must stay pixel-identical; only shading changes |
 | **Acceleration and braking posture** ([P4](research/motion.md#p4-acceleration-and-braking-posture-with-a-speed-dependent-acceleration-limit-high-m-risk-medium)): acceleration limited by pitch at low speed and power at high speed, `a_up(v) = min(a0, Pm / max(v, 1))`; pitch with acceleration; hinds under and croup down when braking (Williams et al. 2009) (done in `accel-brake-posture`: walk to canter pitch +2.5°, croup 33 mm down braking from canter) | motion | High / M / Med | Locomotion.js:253, :445 | `npm run test:motion`; a standing-start capture |
-| **Gallop footfalls spread with speed** ([P3](research/motion.md#p3-gallop-footfalls-spread-with-speed-constant-aerial-time-overlaps-reaching-zero-high-sm-risk-medium)): constant aerial time (about 0.116 s, Witte, Hirst & Wilson 2006), `phaseFast` ≈ {LH 0, RH 0.14, LF 0.35, RF 0.54}. Needs the hind half of the reach model (P10) for hind duty 0.21 | motion | High / S–M / Med | gaits.js:137, :185; Locomotion.js:352 | `npm run gait-timing` (aerial time flat with speed) |
+| **Gallop footfalls spread with speed** ([P3](research/motion.md#p3-gallop-footfalls-spread-with-speed-constant-aerial-time-overlaps-reaching-zero-high-sm-risk-medium)): constant aerial time (about 0.116 s, Witte, Hirst & Wilson 2006), `phaseFast` ≈ {LH 0, RH 0.14, LF 0.35, RF 0.54}. Needs the hind half of the reach model (P10) for hind duty 0.21 (done in `gallop-footfalls` on the real hind duty, 0.18: `phaseFast` {LH 0, RH 0.16, LF 0.335, RF 0.52}, one suspension a stride of 113–124 ms from 9 to 17 m/s, was 116 → 163 ms) | motion | High / S–M / Med | gaits.js:137, :185; Locomotion.js:352 | `npm run gait-timing` (aerial time flat with speed) |
 | **Standing life** ([P6](research/motion.md#p6-standing-life-flies-skin-twitch-stomps-ears-driven-by-attention-weight-shift-breath-mediumhigh-m-risk-low)): flies, skin twitch, stomps, ears driven by attention, weight shift, breath | motion | Med–High / M / Low | Locomotion.js:427-433 (hind cock), :672 (swish), :701 (head), :715 (ears); skin twitch in the coat.js skinning hook | Watch 60 s of standing; nothing repeats on a short period. One "fly pressure" option drives the published rates |
 | **Adaptive pixel ratio** from frame time ([P4](research/render-perf.md#p4-adaptive-pixel-ratio-from-frame-time)), PerformanceMonitor-style with hysteresis; hair LOD as a second knob | render | High (weak phones, 4K) / M / Med | new `src/adaptive.js`; main.js:54 | Perf overlay on a real phone; no oscillation |
 | **Mane and tail self-shadowing** ([look 6](research/look.md#6-mane-and-tail-self-shadowing-analytic-first-then-an-opacity-map-medhigh--s-then-m--low-then-med)): analytic first, then an opacity map | look | Med–High / S then M / Low then Med | Hair.js L329-336, L637-660 | Mane captures front- and back-lit |
@@ -107,7 +107,7 @@ Each is a small PR. The order inside the tier is the suggested build order
 | --- | --- | --- | --- |
 | SDF-projected pose correctives ([look 10](research/look.md#10-sdf-projected-pose-correctives-and-muscle-bulge-high--l--med) = [motion P13](research/motion.md#p13-muscle-bulge-under-load-and-skinning-volume-lowmedium-ml-risk-medium)) | look, motion | High / L / Med | After CoR skinning; one item, not two. The muscle bulge part is done ([research/muscles.md](research/muscles.md)) |
 | Silhouette fuzz, a "fin-lite" shell pass ([look 9](research/look.md#9-silhouette-fuzz-a-fin-lite-shell-pass-medhigh--m--risk-med-on-phones)) | look | Med–High / M / Med on phones | `medium`/`high` only, after hair LOD and adaptive DPR give headroom |
-| Reach model: scapular pivot, pelvis, pitch at touchdown ([P10](research/motion.md#p10-reach-model-scapular-pivot-pelvis-and-pitch-at-touchdown-medium-m-risk-medium)) | motion | Medium / M / Med | Closes the duty-factor known gap; the hind half unblocks P3 |
+| Reach model: scapular pivot, pelvis, pitch at touchdown ([P10](research/motion.md#p10-reach-model-scapular-pivot-pelvis-and-pitch-at-touchdown-medium-m-risk-medium)) | motion | Medium / M / Med | Closes the duty-factor known gap. The hind half was measured in `gallop-footfalls`: the hip barely moves fore-aft in hind stance, so the gallop's hind duty (0.18 against 0.21) needs a different trunk motion, not a better reach estimate. The fore half (scapula) is open |
 | Grazing posture and chewing ([P7](research/motion.md#p7-grazing-posture-and-chewing-medium-ml-risk-medium)) | motion | Medium / M–L / Med | Needs a jaw bone |
 | Pivot turns about the forehand or haunches ([P8](research/motion.md#p8-pivot-turns-about-the-forehand-or-haunches-medium-m-risk-medium)) | motion | Medium / M / Med | |
 | Turn speed limit, slowing into turns ([P11](research/motion.md#p11-turn-speed-limit-and-slowing-into-turns-lowmedium-s-risk-low)) | motion | Low–Med / S / Low | Lateral acceleration cap about 3.7 m/s²; pairs well with P2 |
@@ -163,8 +163,12 @@ Each is a small PR. The order inside the tier is the suggested build order
   skinning (look 1, done) closed the skinning known gap in MOTION-NOTES. The
   bulge itself is built (a baked muscle map driven per stride, see
   [research/muscles.md](research/muscles.md)); the pose correctives remain.
-- **Gallop timing.** Motion P3 needs the hind half of P10. P1 (pitch) changes
-  the reach the IK sees, so re-run `npm run test:motion` limits after it.
+- **Gallop timing.** Motion P3 was built on the real hind duty (the hind half
+  of P10 found no more reach without a different trunk motion). A change to
+  the gallop's trunk motion or hind duty must keep the footfall overlaps at
+  17 m/s above zero (`npm run gait-timing`), or a second suspension opens.
+  P1 (pitch) changes the reach the IK sees, so re-run `npm run test:motion`
+  limits after it.
 
 ## Suggested first PRs
 
@@ -190,7 +194,9 @@ The grass-popping fix ([grass-popping](research/grass-popping.md)) is done
    with the silhouette pixel-identical; the baselines done in
    `screenshot-baselines`).
 9. Acceleration and braking posture (motion P4), then gallop footfalls with
-   the hind reach model (P3 with P10) (posture done in `accel-brake-posture`).
+   the hind reach model (P3 with P10) (posture done in `accel-brake-posture`;
+   footfalls done in `gallop-footfalls`, the hind reach measured and left to a
+   trunk-motion change).
 10. Standing life (motion P6) and contact occlusion (render P6).
 
 ## Keep as it is

@@ -203,6 +203,12 @@ way back from the nose; "head" is the mean height of the front 8%.
   The neck's swing grows with speed (`nod` 0.5 → `nodFast` 0.7), so the
   head still swings ±19–20 cm against the base of the neck across the
   range, lowest at 0.88. The withers silhouette was not re-measured.
+- **Later (`gallop-footfalls`):** the footfalls spread as the stances
+  shorten, so the suspension stays about 0.12 s at every speed (Witte et
+  al. 2006) instead of growing with it: 0.29 of the stride at 13.5 m/s
+  (was 0.32), 0.24 at 10 m/s, 0.29 at 16–17 m/s (was 0.38). That is
+  closer to the footage's 0.15–0.25, but still above it; the duty factor
+  is unchanged.
 
 ## Trot: brumbies along a skyline, side-on (`wha-50m48s…`), real time
 

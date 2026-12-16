@@ -234,7 +234,8 @@ browser and the quality in use.
      curvature
 5. **Locomotion** (`gaits.js`, `Locomotion.js`):
    - Footfall timing, duty factors and stride frequencies come from the
-     literature.
+     literature. At the gallop the footfalls spread as the stances shorten,
+     so the suspension stays about 0.12 s at every speed.
    - Each leg runs its own cycle and re-times itself while in the air, so
      gaits change within about a stride.
    - Hooves plant in world space with breakover. Stance length adapts to

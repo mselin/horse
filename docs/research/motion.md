@@ -125,6 +125,7 @@ Ranking weighs visible gain on the live page (the demo cycles through the gaits 
 
 #### P3. Gallop footfalls spread with speed: constant aerial time, overlaps reaching zero (High, S–M, risk Medium)
 
+- **Status.** Done in `gallop-footfalls`, on the real hind duty (about 0.18 at 16 m/s; the hind part of P10 found no more reach without changing the trunk motion, see P10's Status), as approach 3 allows. The gallop has `phaseFast { LH: 0, RH: 0.16, LF: 0.335, RF: 0.52 }`, and the footfall table runs from `phase` to it by `sv` (`ph` in `Locomotion.js`), read by the flying-change search and the per-leg retiming. `p.phase` (blendGait) is not read anywhere, so blendGait was left alone. `npm run gait-timing`: airborne 0.244 / 0.289 / 0.290 / 0.289 of the stride at 10 / 13.5 / 16 / 17 m/s (0.25 / 0.32 / 0.38 / 0.38 before); at 16 m/s LF 0.33–0.52, RF 0.51–0.71, LH 0–0.18, RH 0.16–0.34, overlaps LH→RH 0.03, RH→LF 0.01, LF→RF 0.02. At 1/600 s steps there is exactly one suspension a stride at every speed from 9 to 17 m/s, 113–124 ms long (116 → 163 ms before). The table's last values were set so both overlaps stay just above zero at 17 m/s: the duty there is 0.19 / 0.18, so a later RF (0.53–0.55) opened a 1–8 ms second suspension between LF and RF. Over 12 start phases the IK maxima are unchanged except the braking from 16 to 10 m/s (median 11.4 cm, was 10.3; max 15.9, was 15.7; steady 10 m/s 9.2 against 9.0) and 16 m/s (18.5, was 18.7); leads change once on every phase. `npm run test:motion`: gallop IK max 10.8 cm (9.5), slip 3.3 cm (3.3), one flying change. Rocking (`rockPeak`, `nodPeak`) is unchanged: it comes from footage at about 14 m/s.
 - **Evidence.**
   - The phases are fixed at LH 0, RH 0.12, LF 0.33, RF 0.46 (gaits.js:137). As duty falls, the aerial time grows: 0.116 s at 10 m/s, 0.142 s at 13.5 and 0.163 s at 16 (airborne share 0.25 → 0.38).
   - Witte, Hirst & Wilson 2006 (JEB 209:4389) found the aerial time independent of speed, with stance overlaps between successive limbs falling to zero at top speed (https://cob.silverchair.com/jeb/article-pdf/209/21/4389/1541743/4389.pdf, https://madbarn.com/research/effect-of-speed-on-stride-parameters-in-racehorses-at-gallop-in-field-conditions, search summary).
@@ -256,6 +257,7 @@ Ranking weighs visible gain on the live page (the demo cycles through the gaits 
 
 #### P10. Reach model: scapular pivot, pelvis and pitch at touchdown (Medium, M, risk Medium)
 
+- **Status.** Hind part measured in `gallop-footfalls`, no code. At steps of 1/240 s the hip joint moves only 0.6–1.7 cm forward of its rest place between hind touchdown and lift-off at the gallop (10, 13.5, 16 m/s) and the canter (7.5 m/s), so approach 2 has nothing to add: lumbar flexion moves the hip mostly down (0.164 m forward and 0.41 m down per radian), its spring puts peak flexion near hind lift-off, and with the gallop's `rockPivot` 0 the nose-down pitch then lifts the hip about 12 cm. The hind leg is already straight at touchdown (hoof-to-hip distance / leg length 1.00–1.02) and at 0.93–0.95 at lift-off; the longest stance it can span at 16 m/s is about 1.31 m, against 1.29 m used. Raising the hind cap's margin from 0.9 to 0.93 and 0.96 lifted the 16 m/s hind duty only to 0.19 and 0.19–0.20, with lift-off at full stretch. A hind duty of 0.21 therefore needs a different trunk motion: a gallop `rockPivot` like the canter's 0.34 (footage gives that pivot only for the canter, and the gallop's croup trace is too noisy, docs/VIDEO-REFERENCE.md), or the lumbar flexion's phase. The fore part (approach 1, the scapula) is still open; the gallop fore already matches the published 0.19.
 - **Evidence.**
   - `legReach = sqrt(R² − h²) + reachBonus` with `h = pivot − drop − 0.055` (Locomotion.js:240–243). The pivots are fixed, and the bonuses are fore 0.13 and hind 0.03 (:107, :117).
   - Duty is capped at `Dmax = 2X·0.9·freq/v` (:299–307).
@@ -326,12 +328,12 @@ Ranking weighs visible gain on the live page (the demo cycles through the gaits 
 | :181 Lean "tan θ ≈ v·ω/g" ✓ | ✓ (`motion-quick-wins`, 95 %) | P2 |
 | :183 No pivot about the forefeet | ✗ | P8 |
 | :185 Hinds at the reach limit at the canter | ~ | P10 |
-| :187 Reach caps the fast duty | gap | P10, P3 |
+| :187 Reach caps the fast duty | gap (gallop hind: trunk motion, not reach; P10 Status) | P10 |
 | :188 Gallop end-of-stance slide | gap | P12 |
 | :189 LBS volume loss | closed by CoR skinning (`cor-skinning`, look 1) | P13 |
 | Not on the checklist: gallop pitch | ✓ (`motion-quick-wins`) | P1 |
-| Not on the checklist: gallop aerial time | gap | P3 |
-| Not on the checklist: acceleration and braking posture | missing | P4 |
+| Not on the checklist: gallop aerial time | ✓ (`gallop-footfalls`) | P3 |
+| Not on the checklist: acceleration and braking posture | ✓ (`accel-brake-posture`) | P4 |
 
 ### 4. Motion missing entirely (part 3), ranked
 
@@ -371,7 +373,7 @@ The project is GPL-3.0-or-later (LICENSE, package.json). Anything shipped in it 
 
 ## Changes
 
-None, research only. Later, P1, P2, P5 and P9 were implemented in `motion-quick-wins` (see their Status lines).
+None, research only. Later, P1, P2, P5 and P9 were implemented in `motion-quick-wins` (see their Status lines), P4 in `accel-brake-posture` and P3 in `gallop-footfalls`; the hind part of P10 was measured there and left without code.
 
 ## Verification
 

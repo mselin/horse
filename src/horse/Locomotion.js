@@ -381,6 +381,9 @@ export class Locomotion {
       this.duty[key] += (want - this.duty[key]) * Math.min(1, dt * 4);
     }
     const duty = this.duty;
+    // footfall table at this speed
+    const ph = (this.ph ||= {});
+    for (const k in g.phase) ph[k] = g.phase[k] + ((g.phaseFast ?? g.phase)[k] - g.phase[k]) * sv;
 
     // standing / stopping logic
     const stopping = want < 0.05 && v < 0.6;
@@ -407,7 +410,7 @@ export class Locomotion {
       if (this.changeLead && asym && this.legs.every((l) => !l.stance)) {
         this.lead = -this.lead;
         const rates = this.legs.map((leg) => {
-          let err = mod1(this.phase - g.phase[this.role(leg, g)]) - leg.psi;
+          let err = mod1(this.phase - ph[this.role(leg, g)]) - leg.psi;
           err -= Math.round(err);
           const rem = 1 - leg.psi;
           return rem - err > 0.02 ? rem / (rem - err) : Infinity;
@@ -420,7 +423,7 @@ export class Locomotion {
         } else this.lead = -this.lead;
       }
       for (const leg of this.legs) {
-        const target = mod1(this.phase - g.phase[this.role(leg, g)]);
+        const target = mod1(this.phase - ph[this.role(leg, g)]);
         let err = target - leg.psi;
         err -= Math.round(err);
         const inSwing = leg.psi >= this.duty[leg.key];
