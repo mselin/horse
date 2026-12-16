@@ -117,6 +117,7 @@ Improve and merge
 - `npm run test:motion` passes. Against `main`: ik mean walk 0.45/0.45, trot 0.52/0.55, canter 1.31/1.19, gallop 1.62/1.72 cm; ik max walk 5.6/7.2, trot 7.2/7.4, canter 10.3/9.2, gallop 9.5/13.9 cm; slip unchanged; trunk acceleration max 36.7/31.6 (limit 60). Without `postDrop` canter ik max was 14.4 cm (fore swing during trot > canter speed-up: the raised shoulders put the planned landing out of reach); scratch `ab/ikwhere.mjs` lists the worst frames.
 - Side-on stills, branch vs `main` (scratch `ab/shots.cjs`, `ab/sheet-*.jpg`, every 0.3–0.4 s): standing start into canter, frames 3–4 (trot speeding up, aLong ≈ 4.4): withers above the croup, neck longer and lower; `main` level. Halt from canter, frames 3–4 (aLong ≈ −4.2): croup down, neck and head up; `main` level to slightly on the forehand. Gallop > trot, frames 1–5: croup lower, hinds further under, neck higher; frame 0 (steady) the same. No leg, hoof or ground artefacts seen.
 - Local `npm run build` ok; `npm run test:size` ok (JS 244.5 of 245.0 kB gzip, was 244.3: 0.5 kB left); `npm run test:smoke`: computer frame matches (mean 0.50), phone frame differs (mean 2.17, 8.86 % over 8, 0.66 % over 24). Expected: the phone page is `?still` with the demo tour starting from a stand, so the still catches the horse speeding up into a walk; it is a little further along with the forehand slightly up, and the diff is only the grass shift and the horse's outline. Baseline to come from the CI candidate (tools/baselines-from-log.mjs), not from this machine.
+- PR #39 CI on 64d9b68: Site checks pass; "Build and browser smoke test" failed only on `3-phone` (mean 2.35, 9.20 % over 8, 0.75 % over 24; computer frame matched at 0.53; motion check passed). `tests/baselines/3-phone.png` rewritten from that job's log: against the old baseline mean 2.45, against this machine's candidate 0.67.
 - Screenshot-baseline noise (kept for the smoke step): CI computer mean about 0.5, cells over 8 about 0.25 %, over 24 under 0.1 %; phone 0.7 / 0.00 / 0.00. Limits 2 %, 0.5 %, mean 2.
 
 ## Dead ends
@@ -141,7 +142,7 @@ Improve and merge
 
 ## Next
 
-Plan step 5: push `accel-brake-posture`, open the PR. Expect "Build and browser smoke test" to fail once on `3-phone` only; then `gh run view <run> --log > ci.log`, `node tools/baselines-from-log.mjs ci.log`, look at the new `tests/baselines/3-phone.png`, commit it, push, wait for every check, merge (merge commit), check `main` CI and the Pages deploy.
+Plan step 5: wait for every check on the commit with the new `3-phone` baseline, confirm `mergeable_state` is `clean`, merge #39 (merge commit), check `main` CI and the Pages deploy, then leave this file in its finished state.
 
 ## Subagent files
 
