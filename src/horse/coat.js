@@ -47,6 +47,7 @@ uniform float uFlare;
 uniform vec3 uNosO, uNosN, uNosL, uNosW;
 uniform vec4 uMuscle[5]; // 0-15 muscle groups, 16-19 load on LF RF LH RH (Locomotion.js)
 uniform float uBulge;
+uniform vec4 uTwitch; // skin twitch: rest x, y; side × depth (m); time (s) (Locomotion.updateFlies)
 attribute vec4 mats;
 attribute vec4 muscle;
 attribute vec2 aoCurv;
@@ -72,8 +73,19 @@ varying vec4 vVein;
 // so definition comes and goes with the stride; the groove darkens the AO
 // (VERT_MAIN). Tilting here, before skinning, keeps the hair frame (tangent)
 // square to the shading normal.
+// The skin twitch at a fly (panniculus): a ripple out from its centre over
+// the trunk on one side, about 9 waves a second, 9 cm apart, its slope
+// tilting the normal so it catches the light.
 const NORMAL_BULGE = /* glsl */ `
 float muscleLift = 0.0, tension = 0.0;
+if (uTwitch.z != 0.0) {
+  vec2 dq = position.xy - uTwitch.xy;
+  float d = length(dq);
+  float m = abs(uTwitch.z) * exp(-d * d * 40.0) * smoothstep(0.2, 0.5, normal.z * sign(uTwitch.z));
+  float ph = 60.0 * uTwitch.w - 70.0 * d;
+  muscleLift = m * sin(ph);
+  objectNormal = normalize(objectNormal + vec3(dq / max(d, 1e-3), 0.0) * m * 70.0 * cos(ph));
+}
 {
   float m = fract(muscle.x) * 1.001;
   if (m > 0.001) {
@@ -82,7 +94,7 @@ float muscleLift = 0.0, tension = 0.0;
     float a = mix(uMuscle[g >> 2][g & 3], uMuscle[r >> 2][r & 3], smoothstep(-0.03, 0.03, position.z));
     float h = a * uBulge;
     objectNormal = normalize(objectNormal - h * muscle.yzw);
-    muscleLift = h * m;
+    muscleLift += h * m;
     tension = a;
   }
 }
@@ -575,6 +587,7 @@ export function createCoatMaterial(coatName = 'chestnut') {
     uFlare: { value: 0 },
     uMuscle: { value: new Float32Array(20) }, // activation per muscle group and side (muscles.js), load per leg
     uBulge: { value: 0.015 }, // metres of swelling at full activation
+    uTwitch: { value: new THREE.Vector4() },
     uBoneQ: { value: new Float32Array(BONE_DEFS.length * 4) }, // bone rotations (cor.js; Horse fills them)
     uLbs: { value: 0 }, // 1: linear blend skinning instead of centres of rotation (?lbs)
     uNosO: { value: new THREE.Vector3(...NOSTRIL.O) },
@@ -607,7 +620,7 @@ export function createCoatMaterial(coatName = 'chestnut') {
       .replace('#include <lights_physical_pars_fragment>', '#include <lights_physical_pars_fragment>\n' + COAT_LIGHT)
       .replace('#include <aomap_fragment>', AO_MAIN);
   };
-  mat.customProgramCacheKey = () => 'horse-coat-v7';
+  mat.customProgramCacheKey = () => 'horse-coat-v8';
   return mat;
 }
 

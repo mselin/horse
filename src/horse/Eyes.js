@@ -172,7 +172,8 @@ export class Eyes {
     }
     // a relaxed, resting horse lets its upper lids droop a little
     this.stillTime = loco.standing ? this.stillTime + dt : 0;
-    const droop = 0.16 * smooth(THREE.MathUtils.clamp((this.stillTime - 6) / 8, 0, 1));
+    // (and half closes them dozing)
+    const droop = 0.16 * smooth(THREE.MathUtils.clamp((this.stillTime - 6) / 8, 0, 1)) + 0.3 * (loco.doze ?? 0);
     b.value = Math.max(v, droop);
     const ang = LID_OPEN + (LID_CLOSED - LID_OPEN) * b.value;
     for (const s of this.sides) {

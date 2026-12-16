@@ -226,6 +226,8 @@ const horse = new Horse(baked, { coat: state.coat });
 if (params.has('lbs')) horse.setLbs(true); // ?lbs: linear blend skinning, for comparison
 scene.add(horse.group);
 const loco = new Locomotion(horse);
+// fly pressure 0-1 (?flies=): how often flies land on the standing horse
+if (params.has('flies')) loco.flies = Math.min(1, Math.max(0, +params.get('flies') || 0));
 const free = new Freeform(loco);
 const setGaitEvery = () => free.setGaitEvery(state.gaitRandom ? [state.gaitMin, state.gaitMax] : null);
 setGaitEvery();
@@ -563,6 +565,7 @@ fMove
   });
 fMove.add(state, 'camera', ['orbit', 'cinematic', 'side']).name('Camera').onChange(() => (cine.cut = true));
 fMove.add(state, 'slowmo', 1, 16, 0.5).name('Slow motion ×');
+fMove.add(loco, 'flies', 0, 1, 0.05).name('Flies');
 fMove.add(state, 'sound').name('Hoofbeats').onChange((v) => audio.enable(v));
 const fAct = fMove.addFolder('Actions');
 for (const [name, key, label] of [
@@ -634,6 +637,7 @@ function updateCondition(dt) {
   u.uDetail.value = state.hairDetail;
   u.uJiggle.value.set(0, loco.jiggle.x, 0);
   u.uMuscle.value.set(loco.muscle);
+  u.uTwitch.value.copy(loco.twitch);
   // nostrils flare on each breath in: a little at rest, fully at the gallop
   // and while blowing after work
   const effort = Math.min(1, 0.12 + 0.55 * state.sweat + 0.8 * Math.max(0, Math.min(1, (v - 4) / 9)));

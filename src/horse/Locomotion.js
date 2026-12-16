@@ -38,6 +38,8 @@ const LEAD_DELAY = 0.5;
 const HOCK_EXT_MAX = 16 * (Math.PI / 180);
 // how the neck's bend is shared out along it, base first (sums to 1)
 const NECK_W = [0.34, 0.24, 0.17, 0.13, 0.12];
+// skin twitch centres (rest x, y): over the shoulder blade, the ribs, the flank
+const TWITCH = [[0.42, 1.3], [0.08, 1.2], [-0.3, 1.18]];
 const mod1 = (x) => ((x % 1) + 1) % 1;
 const clamp = (x, a, b) => (x < a ? a : x > b ? b : x);
 const smootherstep = (t) => {
@@ -163,6 +165,7 @@ class Leg {
     this.scap = new Spring();
     this.leadOff = 0; // stance shift for leading (+) or trailing (-) at canter and gallop
     this.retime = 0; // swing rate fixed for a flying change, until touchdown
+    this.stomp = 0; // lift of a stomp at a fly (0-1, Locomotion.updateFlies)
     this.psi = 0; // this leg's own position in its stride cycle (0..1, stance first)
   }
 }
@@ -232,14 +235,26 @@ export class Locomotion {
     this.muscleTarget = new Float32Array(20);
     this.effort = new Float32Array(8); // an action's, per group (Actions.js)
     this.back = { bend: 0, ext: 0 };
-    this.headLook = { yaw: 0, pitch: 0, tYaw: 0, tPitch: 0, timer: 2 };
-    this.ears = { l: 0, r: 0, tl: 0, tr: 0, timer: 1 };
+    this.headLook = { yaw: 0, pitch: 0, tYaw: 0, tPitch: 0, timer: 2, fly: 0 };
+    this.ears = { l: 0, r: 0, tl: 0, tr: 0, timer: 1, flick: 0, fs: 1 };
     this.breath = 0;
-    this.swish = { t: 0, next: 3, dir: 1 };
-    // idle: resting (cocked) hind leg after standing a while
+    this.breathPh = 0;
+    this.swish = { t: 0, dur: 1, dir: 1, q: 0 };
+    // idle: resting (cocked) hind leg after standing a while, changed now and
+    // then; dozing after a while longer
     this.idleTime = 0;
     this.cock = 0;
     this.cockLeg = 'LH';
+    this.shiftT = 60;
+    this.doze = 0;
+    // standing life (motion P6): fly pressure 0-1 (updateFlies), the skin
+    // twitch (rest x, y, side × depth, time; coat.js uTwitch), a stomp
+    this.flies = 0.25;
+    this.twitch = new THREE.Vector4();
+    this.tw = 0;
+    this.twSide = 1;
+    this.stompT = -1;
+    this.stompLeg = 'LF';
 
     for (const leg of this.legs) leg.psi = mod1(-GAITS.walk.phase[leg.name]);
     this.resetFeet();
@@ -513,13 +528,27 @@ export class Locomotion {
 
     // ---- idle: cock a hind leg after a few seconds at rest ----
     if (this.standing) {
-      if (this.idleTime === 0) this.cockLeg = Math.random() < 0.5 ? 'LH' : 'RH';
+      if (this.idleTime === 0) {
+        this.cockLeg = Math.random() < 0.5 ? 'LH' : 'RH';
+        this.shiftT = 30 + Math.random() * 90;
+      }
       this.idleTime += dt;
     } else this.idleTime = 0;
     // ---- actions: offsets for the trunk, neck, head, tail, ears and legs ----
     this.act.update(dt, v);
     const o = this.act.o;
-    const wantCock = this.idleTime > 3 && !o.noCock ? 1 : 0;
+    // the resting hind changes every 30-120 s: the weight comes back onto it
+    // for a second, the hips level, then the other hind is rested
+    if (this.cock > 0.9 || this.shiftT < 0) this.shiftT -= dt;
+    if (this.shiftT < -1) {
+      this.cockLeg = this.cockLeg === 'LH' ? 'RH' : 'LH';
+      this.shiftT = 30 + Math.random() * 90;
+    }
+    const wantCock = this.idleTime > 3 && !o.noCock && this.shiftT > 0 ? 1 : 0;
+    // dozing after 20 s at rest, less deeply with flies about
+    const wantDoze = this.idleTime > 20 && !this.act.cur ? 1 - 0.7 * this.flies : 0;
+    this.doze += (wantDoze - this.doze) * Math.min(1, dt * (wantDoze > this.doze ? 0.12 : 2));
+    this.updateFlies(dt);
     this.cock += (wantCock - this.cock) * Math.min(1, dt * (wantCock ? 1.2 : 6));
     const cockSide = this.cockLeg === 'LH' ? -1 : 1;
 
@@ -552,11 +581,13 @@ export class Locomotion {
     // breathing: free at rest and slow gaits, locked one breath per stride at
     // canter and gallop (the gut acts as a piston on the diaphragm)
     // breath: -1..1, positive while breathing in (drives the nostril flare)
+    // (at rest about 12 breaths a minute, slower and deeper dozing)
+    this.breathPh += dt * (1.26 - 0.3 * this.doze);
     this.breath = this.standing
-      ? Math.sin(this.time * 1.6)
+      ? Math.sin(this.breathPh)
       : (1 - locked) * Math.sin(this.time * (4 + v * 0.3)) + locked * Math.sin(TAU * (this.phase - 0.25));
     const breathe = this.standing
-      ? this.breath * 0.0025
+      ? this.breath * 0.0025 * (1 + 0.4 * this.doze)
       : (1 - locked) * Math.sin(this.time * (4 + v * 0.3)) * 0.0015 + locked * Math.sin(TAU * (this.phase - 0.25)) * 0.003;
     this.jiggle.step(0, dt, 5.5, 0.22, -this.bodyAy * 0.35);
     const body = B.body;
@@ -646,7 +677,7 @@ export class Locomotion {
     // stand a share of the weight (less on a cocked hind), none while lifted
     for (let i = 0; i < 4; i++) {
       const leg = this.legs[i], rest = 0.4 * (1 - mv) * (1 - (leg.name === this.cockLeg ? this.cock : 0));
-      this.muscleTarget[16 + i] = Math.max(leg.load, rest) * (1 - leg.air);
+      this.muscleTarget[16 + i] = Math.max(leg.load, rest) * Math.max(0, 1 - leg.air - leg.stomp);
     }
     const ease = Math.min(1, dt * 25);
     for (let i = 0; i < 20; i++) this.muscle[i] += (this.muscleTarget[i] - this.muscle[i]) * ease;
@@ -660,7 +691,7 @@ export class Locomotion {
     // (lower and longer while speeding up, raised while braking)
     const carriage = p.neckCarriage * clamp(v / 6, 0, 1) - 0.04 * mv - POSTURE.neck * this.aLong;
     const inertia = -0.004 * this.bodyAy; // neck lags the trunk's vertical acceleration
-    let target = carriage + nod + this.headLook.pitch * (1 - o.faceW) + inertia + o.neck;
+    let target = carriage + nod + this.headLook.pitch * (1 - o.faceW) + inertia + o.neck - 0.15 * this.doze;
     let yawTarget = this.headLook.yaw * (1 - o.faceW) + clamp(this.yawRate * 0.35, -0.35, 0.35) * clamp(v / 3, 0, 1) + o.neckYaw;
     // a lowered neck (grazing) bends mostly at its base
     const nw = NECK_W.map((w, i) => w + (NECK_REACH[i] - w) * o.neckReach);
@@ -709,11 +740,12 @@ export class Locomotion {
       let blendRel = 0; // 0 = hoof pitch held in world space, 1 = relative swing flexion
       if (leg.stance) {
         const cocked = leg.name === this.cockLeg ? this.cock : 0;
-        const bo = leg.hold ? -0.6 * cocked : -p.breakover * smootherstep((leg.s - 0.6) / 0.4);
+        // (a stomp lifts the hoof toe down and brings it down on the same spot)
+        const bo = leg.hold ? -0.6 * cocked - 0.4 * leg.stomp : -p.breakover * smootherstep((leg.s - 0.6) / 0.4);
         leg.hoofPitch = bo;
         const cx = leg.toeToCoffin[0] * Math.cos(bo) - leg.toeToCoffin[1] * Math.sin(bo);
         const cy = leg.toeToCoffin[0] * Math.sin(bo) + leg.toeToCoffin[1] * Math.cos(bo);
-        leg.coffinTarget.set(leg.toe.x + cx * cosY, leg.toe.y + cy, leg.toe.z - cx * sinY);
+        leg.coffinTarget.set(leg.toe.x + cx * cosY, leg.toe.y + cy + 0.09 * leg.stomp, leg.toe.z - cx * sinY);
         hoofAbs = bo;
       } else {
         const w = leg.w;
@@ -792,7 +824,7 @@ export class Locomotion {
     const cocked = leg.name === this.cockLeg ? this.cock : 0;
     let fetlock = st
       ? hold
-        ? -0.55 * cocked
+        ? -0.55 * cocked - 0.5 * leg.stomp
         : (p.fetlockExt + (p.fetlockExtFast - p.fetlockExt) * this.sv) * Math.sin(Math.PI * s) ** 2
       : -p.fetlockFlex * sbump(w, 0.36);
     const roll = clamp(-Math.atan2(T.z - leg.restCoffinLocal.z, Math.max(0.3, P[0][1] - T.y)), -0.25, 0.25);
@@ -803,7 +835,7 @@ export class Locomotion {
     }
 
     if (leg.fore) {
-      let carpus = st ? 0 : -p.carpusFlex * sbump(w, 0.42);
+      let carpus = st ? -0.8 * leg.stomp : -p.carpusFlex * sbump(w, 0.42);
       if (air > 0) carpus += (aj.bend - carpus) * air;
       const dxN = T.x - leg.restCoffinLocal.x;
       const scap = leg.scap.step(clamp((p.scap * dxN) / 0.65, -0.4, 0.45), 1 / 60, 6, 0.9);
@@ -824,7 +856,7 @@ export class Locomotion {
       const abs = hoofAbs - parentPitch - (a2 + carpus + fetlock);
       setZ(leg.bones[5], softClamp(abs * (1 - blendRel) + relCoffin * blendRel, -1.7, 0.6));
     } else {
-      let hock = st ? (hold ? 0 : 0.14 * p.hockFlex * Math.sin(Math.PI * s) ** 2) : p.hockFlex * sbump(w, 0.46 + 0.25 * p.hindLag * this.mv);
+      let hock = st ? (hold ? 0.5 * leg.stomp : 0.14 * p.hockFlex * Math.sin(Math.PI * s) ** 2) : p.hockFlex * sbump(w, 0.46 + 0.25 * p.hindLag * this.mv);
       if (air > 0) hock += (aj.bend - hock) * air;
       const [v0, v1, v2, v3] = V;
       // stifle -> coffin for a hock angle (the fetlock as it is)
@@ -869,16 +901,16 @@ export class Locomotion {
   updateTail(dt, v, p, bodyPitch, raise = 0) {
     const S = this.s;
     const sw = this.swish;
-    sw.next -= dt;
     let swishT = 0;
-    if (this.standing && sw.next <= 0) {
-      sw.t = 1.1;
-      sw.dir = Math.random() < 0.5 ? -1 : 1;
-      sw.next = 3 + Math.random() * 6;
-    }
     if (sw.t > 0) {
       sw.t -= dt;
-      swishT = sw.dir * 0.55 * Math.sin(Math.PI * (1 - sw.t / 1.1)) * Math.sin(TAU * (1 - sw.t / 1.1) * 0.9);
+      const u = 1 - sw.t / sw.dur;
+      swishT = sw.dir * 0.55 * Math.sin(Math.PI * u) * Math.sin(TAU * u * 0.9);
+      // a fly that landed meanwhile gets the next swish: bouts
+      if (sw.t <= 0 && sw.q) {
+        this.swishAt(sw.q);
+        sw.q = 0;
+      }
     }
     const lift = -p.tailLift * clamp(v / 8, 0, 1);
     let tgt = lift - bodyPitch * 0.8 + raise;
@@ -895,16 +927,91 @@ export class Locomotion {
     }
   }
 
+  // Standing life (motion P6): flies land at 69 × flies a minute, and each is
+  // answered the way horses under fly pressure answer them: about 37 tail
+  // swishes, 28 skin twitches, 2.3 stomps and 1.6 turns of the head to the
+  // flank a minute at full pressure (docs/research/motion.md P6), with an ear
+  // flicked back on that side; and a swish now and then without flies.
+  updateFlies(dt) {
+    const free = this.standing && !this.act.cur;
+    const side = Math.random() < 0.5 ? -1 : 1;
+    if (this.standing && Math.random() < (dt * 1.5) / 60) this.swishAt(side);
+    if (this.standing && Math.random() < (dt * 69 * this.flies) / 60) {
+      const r = Math.random();
+      if (r < 0.54) this.swishAt(side);
+      else if (r < 0.946) {
+        if (this.tw <= 0) {
+          const [x, y] = TWITCH[Math.floor(Math.random() * 3)];
+          this.twitch.set(x + (Math.random() - 0.5) * 0.1, y + (Math.random() - 0.5) * 0.1, 0, 0);
+          this.tw = 0.35;
+          this.twSide = side;
+        }
+      } else if (r < 0.979) {
+        // mostly a fore; a hind is the resting one (it is free to lift)
+        if (free && this.stompT < 0) {
+          this.stompLeg = Math.random() < 0.7 ? (side < 0 ? 'LF' : 'RF') : this.cockLeg;
+          this.stompT = 0;
+        }
+      } else if (free) {
+        const h = this.headLook;
+        h.fly = h.timer = 1.4;
+        h.tYaw = -1.25 * side;
+        h.tPitch = -0.2;
+        this.doze *= 0.3;
+      }
+      if (Math.random() < 0.6) {
+        this.ears.flick = 0.2;
+        this.ears.fs = side;
+      }
+    }
+    // the twitch: a ripple out from its centre for 0.35 s
+    this.twitch.z = this.tw > 0 ? this.twSide * 0.0025 * Math.sin(Math.PI * (1 - this.tw / 0.35)) : 0;
+    if (this.tw > 0) {
+      this.tw -= dt;
+      this.twitch.w += dt;
+    }
+    // the stomp: up in 0.28 s, held 0.1 s, down hard in 0.08 s (at once
+    // if the horse moves off)
+    let t = this.stompT;
+    if (t >= 0) {
+      if (!this.standing && t < 0.38) t = 0.38;
+      t += dt;
+      const leg = this.legByName[this.stompLeg];
+      leg.stomp = t < 0.28 ? smootherstep(t / 0.28) : t < 0.38 ? 1 : t < 0.46 ? 1 - ((t - 0.38) / 0.08) ** 2 : 0;
+      if (t >= 0.46) {
+        t = -1;
+        for (const fn of this.listeners) fn(leg, leg.toe, 2.5);
+      }
+      this.stompT = t;
+    }
+  }
+
+  swishAt(side) {
+    const sw = this.swish;
+    if (sw.t > 0) sw.q = side;
+    else {
+      sw.t = sw.dur = 1.1 - 0.35 * this.flies;
+      sw.dir = side;
+    }
+  }
+
   updateHeadLook(dt, v) {
     const h = this.headLook;
     h.timer -= dt;
+    h.fly -= dt;
     if (h.timer <= 0) {
       const idle = v < 0.5;
-      h.tYaw = idle ? (Math.random() - 0.5) * 0.9 : (Math.random() - 0.5) * 0.12;
+      h.tYaw = idle ? (Math.random() - 0.5) * 0.9 * (1 - 0.6 * this.doze) : (Math.random() - 0.5) * 0.12;
       h.tPitch = idle ? (Math.random() - 0.6) * 0.25 : (Math.random() - 0.5) * 0.05;
       h.timer = idle ? 2 + Math.random() * 4 : 1.5 + Math.random() * 2;
+      // the ears often go forward with a new look
+      if (idle && Math.random() < 0.4) {
+        this.ears.tl = this.ears.tr = -0.25;
+        this.ears.timer = 1.5;
+      }
     }
-    const k = Math.min(1, dt * 1.2);
+    // (a turn to the flank, at a fly, is quick)
+    const k = Math.min(1, dt * (h.fly > 0 ? 4 : 1.2));
     h.yaw += (h.tYaw - h.yaw) * k;
     h.pitch += (h.tPitch - h.pitch) * k;
   }
@@ -915,13 +1022,16 @@ export class Locomotion {
     if (e.timer <= 0) {
       e.tl = (Math.random() - 0.4) * 0.9;
       e.tr = Math.random() < 0.6 ? e.tl + (Math.random() - 0.5) * 0.3 : (Math.random() - 0.4) * 0.9;
-      e.timer = 0.6 + Math.random() * 2.5;
+      e.timer = (0.6 + Math.random() * 2.5) * (1 + 2 * this.doze);
     }
-    const pinned = clamp((v - 8) / 6, 0, 1) * 0.5;
-    const k = Math.min(1, dt * 7);
+    const pinned = clamp((v - 8) / 6, 0, 1) * 0.5 + 0.35 * this.doze;
+    // a fly flicks the ear on its side back for 0.2 s; dozing, both droop
+    // sideways (pinned)
+    const fl = (e.flick -= dt) > 0 ? 0.9 : 0;
+    const k = Math.min(1, dt * (fl ? 14 : 7));
     // actions prick the ears forward (alert) or lay them back (buck, kick)
-    const tl = e.tl + pinned + (-0.3 - e.tl - pinned) * o.earsFwd + o.ears;
-    const tr = e.tr + pinned + (-0.3 - e.tr - pinned) * o.earsFwd + o.ears;
+    const tl = e.tl + pinned + (-0.3 - e.tl - pinned) * o.earsFwd + o.ears + (e.fs < 0 ? fl : 0);
+    const tr = e.tr + pinned + (-0.3 - e.tr - pinned) * o.earsFwd + o.ears + (e.fs > 0 ? fl : 0);
     e.l += (tl - e.l) * k;
     e.r += (tr - e.r) * k;
     // positive = ear turns its opening outward/back and tips back
