@@ -17,7 +17,7 @@ Improve and merge
 1. Baseline on `main`: gait-timing at gallop 9 / 10 / 13.5 / 16 / 17 and canter 7.5, 12-offset harness (scratch `gf/robust.mjs`, output `gf/base.txt`). Check: numbers under Verification. **Status:** done.
 2. Hind reach (P10, hind part): measure the hip's fore-aft travel at hind touchdown and lift-off (scratch `gf/hip.mjs`), then the hind bonus/margin. Check: gallop 16 hind duty about 0.21. **Status:** done as a finding, no code: the cap cannot reach 0.21 without changing the trunk motion (Established, Dead ends).
 3. Gallop `phaseFast { LH 0, RH 0.16, LF 0.335, RF 0.52 }` (gaits.js), lerped by `sv` into `this.ph` once a frame (Locomotion.js, after the duty cap) and read by the flying-change search and the per-leg retiming; `p.phase`/`blendGait` left alone (unused). Check: one suspension a stride of about 0.12 s at every speed; harness no worse; `npm run test:motion` passes. **Status:** done (Verification).
-4. Docs: motion.md P3 and P10 status, IMPROVEMENTS rows and suggested PR 9, MOTION-NOTES, README. Check: grep. **Status:** to do.
+4. Docs: motion.md P3 and P10 status, IMPROVEMENTS rows and suggested PR 9, MOTION-NOTES, README. Check: grep. **Status:** done (also VIDEO-REFERENCE gallop "Later" bullet, motion.md part-3 table and :376).
 5. Build, size (0.5 kB JS left), smoke, PR, every check green, merge (merge commit), `main` CI and deploy. Check: the merge commit on `main`. **Status:** to do.
 
 ## Established
@@ -97,7 +97,7 @@ Improve and merge
 
 ## Changes
 
-- `gallop-footfalls` (from `main` b602451): this file; `src/horse/gaits.js` gallop `phaseFast`; `src/horse/Locomotion.js` phase targets `ph` from `phase`→`phaseFast` by `sv`.
+- `gallop-footfalls` (from `main` b602451): this file; `src/horse/gaits.js` gallop `phaseFast`; `src/horse/Locomotion.js` phase targets `ph` from `phase`→`phaseFast` by `sv`; docs: README Locomotion bullet, MOTION-NOTES (✓ line, known gap), `docs/research/motion.md` (P3 and P10 Status, part-3 table, :376), `docs/IMPROVEMENTS.md` (P3 and P10 rows, "Gallop timing", suggested PR 9), `docs/VIDEO-REFERENCE.md` (gallop "Later" bullet).
 - Merged before this task: #39 acceleration and braking posture (b602451), #38 HANDOVER refresh (8483bf8), #37 screenshot baselines (add3ea9) and earlier; details in git.
 
 ## Verification
@@ -132,7 +132,7 @@ Improve and merge
 
 ## Next
 
-Step 4: docs. motion.md P3 Status (and the Verify's numbers), P10 Status (hind finding; fore part still open), the P3 row in IMPROVEMENTS (Tier 2), "Gallop timing" interaction note and suggested PR 9; MOTION-NOTES duty/aerial lines (grep `aerial`, `0.38`, `phase`); README if it lists the gallop timing.
+Step 5: `npm run build`, `npm run test:size` (0.5 kB JS left), `npm run test:smoke` (`3-phone` should not move), then push `gallop-footfalls`, open the PR (REST), wait for every check, merge (merge commit) when `mergeable_state` is clean, check `main` CI and the deploy.
 
 ## Subagent files
 

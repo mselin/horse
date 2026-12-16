@@ -136,6 +136,7 @@ could not be fetched from the build environment.
 - ✓ Canter footfalls, duty (≈ 0.4–0.45 at a working canter) and a short suspension (≈ 0.2) match footage measured frame by frame.
 - ✓ Duty factors fall with speed within each gait; the legs' stance reach no longer cuts them far below the target.
 - ✓ Gallop stride frequency is about 2.2–2.3 Hz.
+- ✓ The gallop's footfalls spread as its stances shorten, so its one suspension stays 113–124 ms from 9 to 17 m/s, as published (Witte et al. 2006: aerial time independent of speed), where it used to grow to 163 ms; each stance still begins as the one before it ends, so no second suspension opens. See docs/research/motion.md P3.
 - ✓ Stance shortens with speed while swing stays about constant.
 - ✓ Gait changes happen within about a stride, leg by leg. Striking off into canter, the outside hind makes the first canter beat; one or two trot beats may come first, depending on where in the trot stride the change falls.
 - ✓ Speed changes come with the stride: the horse speeds up while its hinds push and slows while its fores brake. Each frame's speed step is scaled by that pair's load over its mean across the stride, so the mean rate is unchanged (RDR2 instead quantises speed changes to the stride because it blends clips).
@@ -207,7 +208,7 @@ could not be fetched from the build environment.
 - ✗ No lying down, rolling or sparring.
 
 **Known gaps**
-- Leg reach still caps the duty factor at the fast end of the canter and gallop a little below the published values. The rig's proportions are not the cause. Its hip joint height (1.27 m) and segment lengths agree with published hindlimb measurements: hindlimb length / hip-socket height = 108%, against 105% in a worked reference. What remains is the simplified forelimb (a straight column in stance) and the absence of a moving pelvis in the reach model.
+- Leg reach still caps the duty factor at the fast end of the canter and gallop a little below the published values. The rig's proportions are not the cause. Its hip joint height (1.27 m) and segment lengths agree with published hindlimb measurements: hindlimb length / hip-socket height = 108%, against 105% in a worked reference. What remains is the simplified forelimb (a straight column in stance) and the absence of a moving pelvis in the reach model. At the gallop the hind duty is 0.18 at 16 m/s (published 0.21 at 17 m/s): the hip moves only about 1 cm fore-aft through the hind stance, and the hind leg is already straight at touchdown, so more reach needs a different trunk motion (the trunk pivoting nearer the croup, as at the canter), not a better reach estimate (docs/research/motion.md P10).
 - Planted hooves can still slide a few centimetres at the very end of stance at a full gallop, where the leg reaches its limit. At 16 m/s and 60 fps the leading fore's target is also out of reach for one frame just after lift-off (up to about 19 cm; 15 cm before the gallop pitch grew with speed): the leg straightens for that frame, and the hoof does not jump.
 
 - The thorax does not sink between the shoulder blades in fore stance (the thoracic sling), and the belly does not sway sideways: both are cheap next steps in [research/muscles.md](research/muscles.md).
