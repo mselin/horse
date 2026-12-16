@@ -96,8 +96,11 @@ bucks, kicks and rears where the gait allows. Ticking it turns freeform on.
 Riding (a gait key or steering) takes the reins back. The action keys
 work at any time, in freeform and the demo too; a request the horse cannot
 take yet (a buck before the canter is reached) waits a few seconds. The panel has
-coat colours, white markings, time of day, mesh detail, a skeleton view and a
-slow-motion slider (1–16×). The motion and the hair are simulated every frame
+coat colours, white markings, time of day, mesh detail, a skeleton view, a
+slow-motion slider (1–16×) and **Flies** (0–1, `?flies=`; 0.25 by default): how
+many flies bother the horse while it stands, swishing, twitching its skin,
+stomping and turning its head to its flank at the rates published for horses
+under fly pressure. The motion and the hair are simulated every frame
 rather than played back, so slow motion stays smooth at any factor: 8× is
 like 480 fps footage, 16× like the high-speed cameras used for racing replays,
 and it shows hoof contact and limb folding clearly.
@@ -110,7 +113,7 @@ triangles, shader programs, geometries and textures, JavaScript memory
 (Chromium), and the horse's vertex, hair-strand and grass counts.
 
 URL options: `?quality=low|medium|high`, `?coat=bay`, `?cam=cinematic`, `?nodemo`, `?free`, `?slow=1..16`,
-`?dirt=0..1`, `?sweat=0..1`, `?stats`, `?touch=0|1`, `?nohairlod` (every hair
+`?flies=0..1`, `?dirt=0..1`, `?sweat=0..1`, `?stats`, `?touch=0|1`, `?nohairlod` (every hair
 strand at any distance), `?lbs` (plain linear blend skinning, to compare).
 Close-up camera shots: `?cam=cinematic&shot=5` (eye), `6` (shoulder), `7`
 (fore legs), `8` (hindquarters), `9` (muzzle). The orbit camera zooms in to
@@ -284,8 +287,13 @@ browser and the quality in use.
    - The face moves too: the upper lids blink, in full and half blinks at
      the rate measured in relaxed horses, with an extra blink on large gaze
      shifts, and droop a little at a long rest; the upper lashes ride the
-     lid. The eyes make small saccades and lead the head into turns. The
-     nostrils flare on each breath in, a little at rest and fully at the
+     lid. Standing, the horse answers flies: it swishes at the side a fly
+     lands on, twitches the skin there (three short ripples crossing over a
+     patch), stomps, turns its head to its flank and flicks an ear back.
+     Left in peace it dozes: the neck lowers, the lids half close, the
+     breath slows and the ears droop sideways, and it changes the resting
+     hind every half minute to two minutes. The eyes make small saccades
+     and lead the head into turns. The nostrils flare on each breath in, a little at rest and fully at the
      gallop or while blowing after work.
    - The canter's footfalls, duty factor, suspension, rocking, head and
      neck motion and hind-leg swing were measured frame by frame from
@@ -399,7 +407,7 @@ scripts run, on the Node version in `.nvmrc`:
 | Job | What it checks |
 | --- | --- |
 | Site checks | HTML against the standard, with html-validate (pinned in the lockfile); `npm audit signatures` checks every installed package's npm registry signature and, where published, its provenance |
-| Build and browser smoke test | `npm run test:motion`, then `npm run build`, `npm run test:size` and `npm run test:smoke`. **The size check** fails if the gzipped JavaScript or CSS, or the largest baked mesh, outgrows the budget in `tools/size-check.mjs`; raise it on purpose in the pull request that needs it. **The motion check** drives the locomotion headless through every gait, turns and a halt, and fails on reach error, planted-hoof slip, trunk acceleration spikes, NaNs, a horse that doesn't settle, or a canter on a left turn that isn't on the left lead; then **the freeform check** leaves the horse in freeform for 20 simulated minutes (seeded) and fails on a NaN, a hoof over 30 cm from its target, or a mood or action that never came up, and runs again with random gaits every 5–60 s, where it fails on a gait that never came up or a gait change more than 0.5 s early or 10 s late. **The smoke test** loads the built site in headless Chromium with software WebGL three times: without WebGL 2, where the loader must say why; on a computer, where the horse must come from the baked file, canters, renders a frame and checks that the Gait dropdown shows the canter and no touch controls are shown; and as a phone (Pixel 7), which must start at low quality with the on-screen controls, and a tap on faster must take over from the demo tour; it bakes the horse in its worker (`?bakefile=0`), and a reload must load it from IndexedDB. It fails on any page or console error, on any Content-Security-Policy violation, and if the built page carries no policy. **Its frames** from the computer and the phone, without the HUD, panel and touch controls, are compared with `tests/baselines/*.png` after averaging 4×4 (phone 8×8) pixel blocks: a frame fails if its mean difference is above 2 of 255, or more than 2 % of its cells differ by more than 8, or more than 0.5 % by more than 24; film grain, an ear flick and grass in the wind stay well under that, a coat 12 levels lighter does not. A frame that fails leaves `<name>-candidate.png` and `<name>-diff.png` with the screenshots. **Its screenshots**, one per pass (and one from a pass that failed), are kept with every run, pass or fail, as the `smoke-screenshots` artifact for 14 days: open the run's Summary page to see the frame a pull request renders |
+| Build and browser smoke test | `npm run test:motion`, then `npm run build`, `npm run test:size` and `npm run test:smoke`. **The size check** fails if the gzipped JavaScript or CSS, or the largest baked mesh, outgrows the budget in `tools/size-check.mjs`; raise it on purpose in the pull request that needs it. **The motion check** drives the locomotion headless through every gait, turns and a halt, and fails on reach error, planted-hoof slip, trunk acceleration spikes, NaNs, a horse that doesn't settle, or a canter on a left turn that isn't on the left lead, or if a minute standing among flies brings no swish, skin twitch, stomp or turn to the flank; then **the freeform check** leaves the horse in freeform for 20 simulated minutes (seeded) and fails on a NaN, a hoof over 30 cm from its target, or a mood or action that never came up, and runs again with random gaits every 5–60 s, where it fails on a gait that never came up or a gait change more than 0.5 s early or 10 s late. **The smoke test** loads the built site in headless Chromium with software WebGL three times: without WebGL 2, where the loader must say why; on a computer, where the horse must come from the baked file, canters, renders a frame and checks that the Gait dropdown shows the canter and no touch controls are shown; and as a phone (Pixel 7), which must start at low quality with the on-screen controls, and a tap on faster must take over from the demo tour; it bakes the horse in its worker (`?bakefile=0`), and a reload must load it from IndexedDB. It fails on any page or console error, on any Content-Security-Policy violation, and if the built page carries no policy. **Its frames** from the computer and the phone, without the HUD, panel and touch controls, are compared with `tests/baselines/*.png` after averaging 4×4 (phone 8×8) pixel blocks: a frame fails if its mean difference is above 2 of 255, or more than 2 % of its cells differ by more than 8, or more than 0.5 % by more than 24; film grain, an ear flick and grass in the wind stay well under that, a coat 12 levels lighter does not. A frame that fails leaves `<name>-candidate.png` and `<name>-diff.png` with the screenshots. **Its screenshots**, one per pass (and one from a pass that failed), are kept with every run, pass or fail, as the `smoke-screenshots` artifact for 14 days: open the run's Summary page to see the frame a pull request renders |
 | All checks passed | Succeeds only if every job above did. Merging requires it, and the ruleset also still requires Build and browser smoke test by name |
 | Publish the horse | On `main` only, after all checks pass: deploys with GitHub Pages, to https://mselin.github.io/horse/, the very `dist/` the smoke test loaded. The job only deploys (no checkout, no npm), so no dependency code runs where a Pages token can be minted |
 
