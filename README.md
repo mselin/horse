@@ -269,6 +269,11 @@ browser and the quality in use.
      so the withers rise and fall three to four times as much as the croup.
      The neck is carried low with the nose out, and it swings down as the
      forehand rises, so the head moves less than the withers.
+   - Speeding up and slowing down change the posture. The horse gathers
+     speed at up to 4.5 m/s² from a stand and less the faster it goes, and
+     brakes at 4.2 m/s². Speeding up, the forehand rises over the driving
+     hinds and the neck stretches low; braking, the hinds step further
+     under, the croup sinks and the head and neck come up.
    - Canter and gallop have a lead. On a turn the horse strikes off on the
      inside lead, with the outside hind as the first beat. When the turn
      reverses it makes a flying change: it waits for a moment with all four

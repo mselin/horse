@@ -139,6 +139,7 @@ could not be fetched from the build environment.
 - ✓ Stance shortens with speed while swing stays about constant.
 - ✓ Gait changes happen within about a stride, leg by leg. Striking off into canter, the outside hind makes the first canter beat; one or two trot beats may come first, depending on where in the trot stride the change falls.
 - ✓ Speed changes come with the stride: the horse speeds up while its hinds push and slows while its fores brake. Each frame's speed step is scaled by that pair's load over its mean across the stride, so the mean rate is unchanged (RDR2 instead quantises speed changes to the stride because it blends clips).
+- ✓ Speeding up and braking change the posture: speeding up (at most 4.5 m/s², falling as 20 / v at speed, so pitch-limited when slow and power-limited when fast, after Williams et al. 2009) tips the forehand up about the hips with the neck low and long; braking (4.2 m/s²) sinks the croup about the shoulders, the hinds land further under and the head and neck come up. Walk to canter averages +2.5° nose-up; braking from canter puts the croup 33 mm below its steady height. See docs/research/motion.md P4.
 
 **Head and neck**
 - ✓ The neck runs as a spring cascade with a stabilised head.

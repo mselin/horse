@@ -15,9 +15,9 @@ Improve and merge
 ## Plan
 
 1. Baseline probe (scratch `ab/probe.mjs`, Node, real skeleton like `tools/motion-check.mjs`): start from a standstill and from a walk into canter and gallop, brake from gallop and canter to trot and to a halt. Record time to speed, mean trunk pitch while speeding up and slowing, croup and withers height against steady state, hind landing position, neck angle. Check: numbers under Verification. **Status:** done.
-2. Locomotion.js: acceleration limit `a_up(v) = min(a0, Pm / max(v, 1))`; low-passed longitudinal acceleration `aLong`; nose-up pitch about the hindquarters when speeding up; croup down about the withers, hinds further under and head and neck up when braking; neck lower and longer when speeding up. Check: probe shows mean pitch ≥ +2° walk → canter and the croup lower than steady while braking; `npm run test:motion` passes (trunk acceleration under 60). **Status:** done (uncommitted).
-3. Captures in headless Chromium, side-on: a standing start into canter, a halt from canter, gallop down to trot. Check: frames looked at, notes under Verification. **Status:** not started.
-4. Docs: motion.md P4 status, IMPROVEMENTS row and suggested PR 9, MOTION-NOTES if it lists this gap, README motion section. Check: grep. **Status:** not started.
+2. Locomotion.js: acceleration limit `a_up(v) = min(a0, Pm / max(v, 1))`; low-passed longitudinal acceleration `aLong`; nose-up pitch about the hindquarters when speeding up; croup down about the withers, hinds further under and head and neck up when braking; neck lower and longer when speeding up. Check: probe shows mean pitch ≥ +2° walk → canter and the croup lower than steady while braking; `npm run test:motion` passes (trunk acceleration under 60). **Status:** done (d9a2569).
+3. Captures in headless Chromium, side-on: a standing start into canter, a halt from canter, gallop down to trot. Check: frames looked at, notes under Verification. **Status:** done.
+4. Docs: motion.md P4 status, IMPROVEMENTS row and suggested PR 9, MOTION-NOTES if it lists this gap, README motion section. Check: grep. **Status:** done.
 5. Build, size, smoke (baselines: update from the CI candidates only if the still frames change). PR, every check green, merge (merge commit), `main` CI and deploy. Check: the merge commit on `main`. **Status:** not started.
 
 ## Established
@@ -94,7 +94,8 @@ Improve and merge
 
 ## Changes
 
-- `accel-brake-posture` (from `main` 8483bf8), uncommitted: `src/horse/Locomotion.js` `POSTURE` constants, `turnAbout()`, speed-up rate `min(4.5, 20 / max(v, 1))` (braking 4.2), `this.aLong` (critically damped 1.2 Hz spring on the un-gated stride-mean rate), `pUp` about the hips and `pSit` about the shoulders added to the trunk pitch (`pitchTot` now includes them, so the head and tail compensate), `postDrop(leg)` (the legs' reach follows the posture), hinds land `0.02 m` per m/s² further under while braking, `carriage -= 0.035 · aLong`.
+- `accel-brake-posture` (from `main` 8483bf8), d9a2569: `src/horse/Locomotion.js` `POSTURE` constants, `turnAbout()`, speed-up rate `min(4.5, 20 / max(v, 1))` (braking 4.2), `this.aLong` (critically damped 1.2 Hz spring on the un-gated stride-mean rate), `pUp` about the hips and `pSit` about the shoulders added to the trunk pitch (`pitchTot` now includes them, so the head and tail compensate), `postDrop(leg)` (the legs' reach follows the posture), hinds land `0.02 m` per m/s² further under while braking, `carriage -= 0.035 · aLong`.
+- Same branch, docs: `docs/research/motion.md` P4 status and table row, `docs/IMPROVEMENTS.md` P4 row and suggested PR 9, `docs/MOTION-NOTES.md` checklist line, `README.md` motion bullet.
 - Merged before this task: #38 HANDOVER refresh (8483bf8), #37 screenshot baselines (add3ea9), #36 SDF normals (e9ddb10), #35 CoR skinning (de5fed6), #34 precomputed bake (d3a07ca), #33 look shaders (7c3cfea) and earlier; details in git.
 
 ## Verification
@@ -114,6 +115,7 @@ Improve and merge
   Reading: no posture change with speed change at all; braking from canter is slightly nose-down (croup up, withers down: onto the forehand). In-stride rock is about ±8° at canter and gallop, so the shift has to show against that.
 - After step 2 (scratch `ab/new2.txt` vs `ab/base2.txt`, same probe, gallop > trot settles 7 s so it starts at full speed): walk > canter 1.7 → 1.23 s, pitch trans mean 0.32 → 2.5°; stand > canter 2.28 → 1.67 s, 0.45 → 2.36°; canter > gallop 2.07 → 3.38 s, -0.21 → 1.51°; canter > halt pitch -0.92 → 2.82°, croup +16 → -33 mm, withers -15 → +22 mm, hind land 54.7 → 69.7 cm; gallop > trot croup +12 → -34 mm, hind land 69.5 → 78.5 cm; trot > halt croup +16 → -24 mm. Halts end standing. Neck angles are noisy run to run (head look is random): stand > canter trans -3.4 → -13.2°, trot > halt -0.2 → +4.2°.
 - `npm run test:motion` passes. Against `main`: ik mean walk 0.45/0.45, trot 0.52/0.55, canter 1.31/1.19, gallop 1.62/1.72 cm; ik max walk 5.6/7.2, trot 7.2/7.4, canter 10.3/9.2, gallop 9.5/13.9 cm; slip unchanged; trunk acceleration max 36.7/31.6 (limit 60). Without `postDrop` canter ik max was 14.4 cm (fore swing during trot > canter speed-up: the raised shoulders put the planned landing out of reach); scratch `ab/ikwhere.mjs` lists the worst frames.
+- Side-on stills, branch vs `main` (scratch `ab/shots.cjs`, `ab/sheet-*.jpg`, every 0.3–0.4 s): standing start into canter, frames 3–4 (trot speeding up, aLong ≈ 4.4): withers above the croup, neck longer and lower; `main` level. Halt from canter, frames 3–4 (aLong ≈ −4.2): croup down, neck and head up; `main` level to slightly on the forehand. Gallop > trot, frames 1–5: croup lower, hinds further under, neck higher; frame 0 (steady) the same. No leg, hoof or ground artefacts seen.
 - Screenshot-baseline noise (kept for the smoke step): CI computer mean about 0.5, cells over 8 about 0.25 %, over 24 under 0.1 %; phone 0.7 / 0.00 / 0.00. Limits 2 %, 0.5 %, mean 2.
 
 ## Dead ends
@@ -138,7 +140,7 @@ Improve and merge
 
 ## Next
 
-Plan step 3: side-on captures in headless Chromium of a standing start into canter, a halt from canter and gallop down to trot (look at the frames, note under Verification), then commit the Locomotion.js change with this file.
+Plan step 5: `npm run build`, `npm run test:size`, `npm run test:smoke` (the `?sim` stills start at steady speed, so the baselines should not move), push `accel-brake-posture`, open the PR, wait for every check, merge (merge commit), check `main` CI and the Pages deploy.
 
 ## Subagent files
 
