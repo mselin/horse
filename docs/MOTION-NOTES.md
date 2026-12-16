@@ -17,12 +17,13 @@ reference material to compare it against.
 | Back | `Locomotion.js` | The thorax follows the fores and the lumbar and pelvis the hinds: each girdle yaws to carry its swinging leg's side forward and rolls that side down, from the difference between the two legs' stride waves, through 7 Hz followers. At trot the diagonals bend the spine into a C, at walk the bend runs forward along the back. The loins flex twice a stride at walk and trot (most extended at each hind's mid-stance) and once at canter and gallop. In turns the back bends concave to the inside, and the first three neck segments turn back against the thorax so the head keeps its line. Research and measurements: [research/muscles.md](research/muscles.md) |
 | Muscles | `muscles.js`, `bake.js`, `coat.js` | Eight groups a side, baked as a per-vertex group, mask and slope. Each group's activation is a window over its own leg's stride (the longissimus follows the bend and extension of the back), scaled by the gait and eased at 25/s; an action adds an effort per region on both sides. The coat shader swells the skin by up to 15 mm and tilts the normal with it |
 | Neck and head | `Locomotion.js` | Five neck segments form a cascade of springs: each follows the one before with a little more lag, so a wave travels down the neck. The neck reacts to the trunk's vertical acceleration. The head is stabilised: it counter-rotates most of the neck and trunk pitch. At canter and gallop the neck is carried low with the face opened, and it swings down as the forehand rises |
-| Tail | `Locomotion.js` | A cascade of springs in pitch and yaw: carried higher with speed, kicked by trunk bounce, swaying with the walk, swishing at rest |
+| Tail | `Locomotion.js` | A cascade of springs in pitch and yaw: carried higher with speed, kicked by trunk bounce, swaying with the walk, swishing at the side a fly lands on |
 | Soft tissue | `coat.js` (vertex shader) | The belly and flanks lag the trunk's vertical motion through a fast underdamped spring |
 | Skinning | `cor.js`, `bake.js` | Each vertex turns rigidly about its own baked centre of rotation by the blended rotation of its bones, and only the centre follows the blended bone matrices (Le & Hodgins 2016), so bent joints keep their volume. The shadow pass and the mane and tail roots skin the same way; `?lbs` shows plain linear blend skinning |
-| Breathing | `Locomotion.js` | Free at rest and at slow gaits; at canter and gallop, locked to one breath per stride |
+| Breathing | `Locomotion.js` | Free at rest (12 a minute, slower while dozing) and at slow gaits; at canter and gallop, locked to one breath per stride |
 | Nostrils | `coat.js` (vertex shader), `main.js` | Each breath in flares the nostrils: the rim moves out round the opening. A little at rest; fully at the gallop and while the horse is blowing after work |
-| Eyes | `Eyes.js` | Upper-lid blinks: full and half blinks a few seconds apart (relaxed horses make about 8–9 full blinks a minute), an extra blink on large gaze shifts, lids drooping a little at a long rest. Fast close (~85 ms), slower opening (~200 ms). The eyes make small saccades and lead the head into turns |
+| Eyes | `Eyes.js` | Upper-lid blinks: full and half blinks a few seconds apart (relaxed horses make about 8–9 full blinks a minute), an extra blink on large gaze shifts, lids drooping a little at a long rest and half closed while the horse dozes. Fast close (~85 ms), slower opening (~200 ms). The eyes make small saccades and lead the head into turns |
+| Standing life | `Locomotion.js`, `coat.js` | One fly pressure (0–1, the **Flies** slider) sets how often flies land, as a Poisson process; each landing brings a swish at its side, a skin twitch (three crossing ripples over a patch, in the vertex shader), a stomp on the same spot or a turn of the head to the flank, at published rates, and flicks the ear on that side back. After 20 s at rest the horse dozes, less with flies about: the neck lowers, the lids half close, the breath slows and the ears droop sideways. One hind rests, changing every 30–120 s |
 | Mane and tail hair | `Hair.js` | Verlet guide strands with shape matching, air drag from the horse's own speed, gusts and flutter, and collision spheres. Thousands of GPU-expanded strands follow the guides |
 | Actions | `Actions.js` | One pose at a time laid over the gait and blended in and out: graze and alert (postures held until ended), head toss, shake, buck and leap (timed to the canter's footfalls), kick-out and rear (from a square stand). Angles and timings measured from paddock footage (`VIDEO-REFERENCE.md`, "Play") |
 | Freeform | `Freeform.js` | Moods (graze, rest, wander, trot, laps, sprint, kick, rear) chosen at random, weighted by the last mood, an energy level and how long each mood has not come up. Each sets a gait and a route and asks for actions now and then. Random gaits (an option): each gait lasts a random lo–hi s (5–60 on the panel) and the next is one of the other four |
@@ -177,11 +178,11 @@ could not be fetched from the build environment.
 **Tail**
 - ✓ Carried higher with speed and kicked by trunk bounce.
 - ✓ Sways side to side at the walk.
-- ✓ Swishes at rest.
+- ✓ Swishes at rest, at the fly's side and in bouts, about as often as published for the fly pressure set.
 
 **Mane, face, ears and skin**
 - ✓ The mane is simulated, with air drag from the horse's speed and flutter.
-- ✓ The ears swivel independently and pin back at speed.
+- ✓ The ears swivel independently and pin back at speed; one flicks back when a fly lands on its side, and both droop sideways while the horse dozes.
 - ✓ The eyes blink, full and half, and lead head turns.
 - ✓ The nostrils flare with each breath, more with effort.
 - ✗ No chewing, lip movement or licking.
@@ -189,7 +190,7 @@ could not be fetched from the build environment.
 - ✓ The joints keep their volume as they bend (centres-of-rotation skinning): at a gallop the carpus keeps 0.99 of its rest distance across the joint, against 0.89 with linear blend skinning, the elbow 0.99 (0.94) and the hind fetlock 0.94 (0.88); the ear bases no longer pinch. Muscles still do not slide over the bones (pose correctives, look 10 in [IMPROVEMENTS.md](IMPROVEMENTS.md)).
 - ✓ The muscles swell as they work, each in its window of its own leg's stride: the hamstrings and gluteals through the hind's push, the triceps and shoulder through the fore's stance, the longissimus on the concave side of the back. A kick or a rear works the hindquarters and back at a stand.
 - ~ The swelling is a bulge only: muscles do not shorten, the skin does not crease at their ends (the flank fold, the crease behind the elbow), and shadows leave it out. The pectoral, neck and quadriceps windows are reasoned, not taken from EMG.
-- ✗ No skin twitches at rest.
+- ✓ The skin twitches where a fly lands: three short ripples cross over a patch of the shoulder, ribs or flank for about a third of a second.
 
 **Turning**
 - ✓ The horse leans into turns at 95 % of the physical angle tan θ = v·ω/g, and rolls about the hooves: the trunk moves inward and drops as it leans, so the planted hooves stay put, and the outside hooves swing higher to clear the ground.

@@ -47,6 +47,7 @@ uniform float uFlare;
 uniform vec3 uNosO, uNosN, uNosL, uNosW;
 uniform vec4 uMuscle[5]; // 0-15 muscle groups, 16-19 load on LF RF LH RH (Locomotion.js)
 uniform float uBulge;
+uniform vec4 uTwitch; // skin twitch: rest x, y; side × depth (m); time (s) (Locomotion.updateFlies)
 attribute vec4 mats;
 attribute vec4 muscle;
 attribute vec2 aoCurv;
@@ -72,8 +73,21 @@ varying vec4 vVein;
 // so definition comes and goes with the stride; the groove darkens the AO
 // (VERT_MAIN). Tilting here, before skinning, keeps the hair frame (tangent)
 // square to the shading normal.
+// The skin twitch at a fly (panniculus): three ripples 6–8 cm long cross at
+// odd angles over an oval patch of the trunk on one side, at 11–14 a second,
+// so the skin shivers rather than showing stripes (one set of parallel ridges
+// read as ribs); their slope tilts the normal so the quiver catches the light.
 const NORMAL_BULGE = /* glsl */ `
 float muscleLift = 0.0, tension = 0.0;
+if (uTwitch.z != 0.0) {
+  vec2 dq = position.xy - uTwitch.xy, e = dq * vec2(5.0, 7.0);
+  float m = abs(uTwitch.z) / 3.0 * exp(-dot(e, e)) * smoothstep(0.2, 0.5, normal.z * sign(uTwitch.z));
+  const vec2 k1 = vec2(70.0, 45.0), k2 = vec2(-30.0, 95.0), k3 = vec2(-85.0, -20.0);
+  vec3 a = vec3(dot(dq, k1), dot(dq, k2), dot(dq, k3)) - vec3(70.0, 85.0, 60.0) * uTwitch.w;
+  vec3 c = m * cos(a);
+  muscleLift = m * (sin(a.x) + sin(a.y) + sin(a.z));
+  objectNormal = normalize(objectNormal - vec3(c.x * k1 + c.y * k2 + c.z * k3, 0.0));
+}
 {
   float m = fract(muscle.x) * 1.001;
   if (m > 0.001) {
@@ -82,7 +96,7 @@ float muscleLift = 0.0, tension = 0.0;
     float a = mix(uMuscle[g >> 2][g & 3], uMuscle[r >> 2][r & 3], smoothstep(-0.03, 0.03, position.z));
     float h = a * uBulge;
     objectNormal = normalize(objectNormal - h * muscle.yzw);
-    muscleLift = h * m;
+    muscleLift += h * m;
     tension = a;
   }
 }
@@ -575,6 +589,7 @@ export function createCoatMaterial(coatName = 'chestnut') {
     uFlare: { value: 0 },
     uMuscle: { value: new Float32Array(20) }, // activation per muscle group and side (muscles.js), load per leg
     uBulge: { value: 0.015 }, // metres of swelling at full activation
+    uTwitch: { value: new THREE.Vector4() },
     uBoneQ: { value: new Float32Array(BONE_DEFS.length * 4) }, // bone rotations (cor.js; Horse fills them)
     uLbs: { value: 0 }, // 1: linear blend skinning instead of centres of rotation (?lbs)
     uNosO: { value: new THREE.Vector3(...NOSTRIL.O) },
@@ -607,7 +622,7 @@ export function createCoatMaterial(coatName = 'chestnut') {
       .replace('#include <lights_physical_pars_fragment>', '#include <lights_physical_pars_fragment>\n' + COAT_LIGHT)
       .replace('#include <aomap_fragment>', AO_MAIN);
   };
-  mat.customProgramCacheKey = () => 'horse-coat-v7';
+  mat.customProgramCacheKey = () => 'horse-coat-v9';
   return mat;
 }
 

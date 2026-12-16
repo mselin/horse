@@ -149,6 +149,7 @@ if (params.has('gait')) {
   window.__step = (dt) => {
     loco.update(dt);
     horse.material.userData.uniforms.uMuscle.value.set(loco.muscle);
+    horse.material.userData.uniforms.uTwitch.value.copy(loco.twitch);
     horse.group.updateMatrixWorld(true);
     vel.set(Math.cos(loco.yaw), 0, -Math.sin(loco.yaw)).multiplyScalar(loco.speed);
     if (hair) hair.update(dt, vel, sunDir);

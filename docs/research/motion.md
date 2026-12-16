@@ -177,6 +177,7 @@ Ranking weighs visible gain on the live page (the demo cycles through the gaits 
 
 #### P6. Standing life: flies, skin twitch, stomps, ears driven by attention, weight shift, breath (Medium–High, M, risk Low)
 
+- **Status.** Done in `standing-life`, in `Locomotion.js` (`updateFlies`) with the skin twitch in `coat.js`. One fly pressure `loco.flies` (0–1, default 0.25; the panel's **Flies** slider or `?flies=`) drives fly landings as a Poisson process at 69·flies a minute. Each is answered by a swish aimed at its side (0.54, queued into bouts), a skin twitch (0.41), a stomp (0.033) or a head turn to the flank (0.023); 1.5 swishes a minute come without flies. Over 120 simulated minutes at flies 1 that gives 35.3 swishes, 24.1 twitches, 2.4 stomps and 1.5 flank turns a minute (published 37, 28, 2.3 and 1.6; a twitch is skipped while the last one still ripples). The stomp lifts a fore or the cocked hind about 9 cm with the toe fixed, flexing the carpus or hock, and slams it down on the same spot in 0.08 s. The twitch is three 6–8 cm ripples crossing at odd angles at 11–14 a second over an oval patch of the shoulder, ribs or flank, 1.5 mm in all, with their normal tilt (key `horse-coat-v9`): concentric rings read as a raindrop and one set of parallel ridges as ribs. The ear on the fly's side flicks back for 0.2 s, and the head turns right round to the flank (yaw 2.1). After 20 s at rest the horse dozes, less deeply with flies about (1.0 at flies 0, 0.82 at 0.25, 0.30 at 1): the neck lowers, the lids half close, the breath slows and deepens, and the ears move less, turn back a little and droop sideways; a turn to the flank wakes it. The breath is 12 a minute at rest (was 15.3). The resting hind changes every 30–120 s: the weight comes back onto it for a second and the hips level first. `npm run test:motion` stands 60 s at flies 1 (seeded) and fails if any of the four reactions never comes up or a stomp lifts short; the stand keeps the ik maximum at 0.7 cm and slip at 0.
 - **Evidence.** These already exist:
   - an idle hind cock after 3 s, with its side picked at random per standing period (Locomotion.js:427–433)
   - a tail swish every 3–9 s, 1.1 s long (:672)
@@ -324,7 +325,7 @@ Ranking weighs visible gain on the live page (the demo cycles through the gaits 
 | :163 Pastern not near horizontal at the gallop | ✓ (`motion-quick-wins`) | P9 |
 | :175 No chewing, lips or licking | ✗ | P7 |
 | :177 No muscle bulging | ✗ | P13 |
-| :178 No skin twitches | ✗ | P6 |
+| :178 No skin twitches | ✓ (`standing-life`) | P6 |
 | :181 Lean "tan θ ≈ v·ω/g" ✓ | ✓ (`motion-quick-wins`, 95 %) | P2 |
 | :183 No pivot about the forefeet | ✗ | P8 |
 | :185 Hinds at the reach limit at the canter | ~ | P10 |
@@ -338,7 +339,7 @@ Ranking weighs visible gain on the live page (the demo cycles through the gaits 
 ### 4. Motion missing entirely (part 3), ranked
 
 1. **Acceleration and braking posture, and the halt's posture** (P4). Halts already end square and take sensible distances; what is missing is the posture on the way there.
-2. **Standing life** (P6): bouts of response to flies, skin twitch, stomps, the head to the flank, ears driven by attention, alternating hind rest.
+2. **Standing life** (P6): bouts of response to flies, skin twitch, stomps, the head to the flank, ears driven by attention, alternating hind rest Done in `standing-life`.
 3. **Turning.** The lean is too small (P2), the pivot is missing (P8) and there is no slowing into turns (P11). The bend through the spine and the lead changes are already good.
 4. **Grazing and chewing** (P7).
 5. **Transitions.** They are already reasonable. Gait changes happen leg by leg within about a stride. The trot-to-canter strike-off makes the outside hind the first canter beat, with one or two trot beats possible first. Nauwelaerts, Aerts & Clayton 2013 describe the trot-to-canter transition as taking about 2.5 strides and initiated by the forelimbs (https://thehorse.com/150974/examining-the-trot-to-canter-transition-step-by-step/, search summary). That is consistent if "initiated" refers to the forelimb timing changing first. No proposal: worth a check against the paper if it can be read.
@@ -373,7 +374,7 @@ The project is GPL-3.0-or-later (LICENSE, package.json). Anything shipped in it 
 
 ## Changes
 
-None, research only. Later, P1, P2, P5 and P9 were implemented in `motion-quick-wins` (see their Status lines), P4 in `accel-brake-posture` and P3 in `gallop-footfalls`; the hind part of P10 was measured there and left without code.
+None, research only. Later, P1, P2, P5 and P9 were implemented in `motion-quick-wins` (see their Status lines), P4 in `accel-brake-posture`, P3 in `gallop-footfalls` and P6 in `standing-life`; the hind part of P10 was measured there and left without code.
 
 ## Verification
 
@@ -444,5 +445,5 @@ None, research only. Later, P1, P2, P5 and P9 were implemented in `motion-quick-
 6. **VHDC.** What are its licence and contents (host blocked)?
 7. **Pivot point** (P8). Should the default pivot be the forehand (RDR2 style) or the haunches?
 8. **Chewing** (P7). Is a jaw bone in the rig wanted, or is a shader deformation enough?
-9. **Fly pressure** (P6). Should it be a scene option (season or time of day) or always on at a low level?
+9. **Fly pressure** (P6). Should it be a scene option (season or time of day) or always on at a low level? Answered in `standing-life`: always on at a low level (0.25), set by a panel slider or `?flies=`; tying it to the season or time of day is left open.
 10. **Access.** Allowing the journal hosts (ncbi, silverchair, mdpi, madbarn, arxiv, sicb, ora) would let the marked numbers be checked against the papers before tuning.
