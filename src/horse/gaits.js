@@ -159,6 +159,11 @@ export const GAITS = {
     duty: { F: 0.3, H: 0.3 },
     dutyFast: { F: 0.23, H: 0.24 },
     phase: { LH: 0.0, RH: 0.12, LF: 0.33, RF: 0.46 },
+    // The footfalls spread as the stance shortens, so the suspension stays
+    // about 0.12 s long (Witte et al. 2006, from a search summary) instead of
+    // growing with speed, and each stance still begins as the one before it
+    // ends: the footfall table runs from `phase` to this one by `sv`.
+    phaseFast: { LH: 0.0, RH: 0.16, LF: 0.335, RF: 0.52 },
     swingH: { F: 0.32, H: 0.18 },
     carpusFlex: 1.75,
     fetlockFlex: 1.4,

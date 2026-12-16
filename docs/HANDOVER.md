@@ -16,7 +16,7 @@ Improve and merge
 
 1. Baseline on `main`: gait-timing at gallop 9 / 10 / 13.5 / 16 / 17 and canter 7.5, 12-offset harness (scratch `gf/robust.mjs`, output `gf/base.txt`). Check: numbers under Verification. **Status:** done.
 2. Hind reach (P10, hind part): measure the hip's fore-aft travel at hind touchdown and lift-off (scratch `gf/hip.mjs`), then the hind bonus/margin. Check: gallop 16 hind duty about 0.21. **Status:** done as a finding, no code: the cap cannot reach 0.21 without changing the trunk motion (Established, Dead ends).
-3. Gallop `phaseFast` lerped by `sv` (Locomotion retiming and the flying-change search; `p.phase` is unused, so `blendGait` is left alone). Proposed `phaseFast { LH 0, RH 0.16, LF 0.34, RF 0.55 }` from a constant aerial time of about 0.116 s and the real hind duty (about 0.19 at 16 m/s). Check: gait-timing airborne about 0.24 / 0.27 / 0.27 at 10 / 13.5 / 16 m/s, overlaps RH→LF and LF→RF about 0 at 16; harness IK/slip no worse than `gf/base.txt`, leadChanges 1 on every offset; `npm run test:motion` passes. **Status:** in progress.
+3. Gallop `phaseFast { LH 0, RH 0.16, LF 0.335, RF 0.52 }` (gaits.js), lerped by `sv` into `this.ph` once a frame (Locomotion.js, after the duty cap) and read by the flying-change search and the per-leg retiming; `p.phase`/`blendGait` left alone (unused). Check: one suspension a stride of about 0.12 s at every speed; harness no worse; `npm run test:motion` passes. **Status:** done (Verification).
 4. Docs: motion.md P3 and P10 status, IMPROVEMENTS rows and suggested PR 9, MOTION-NOTES, README. Check: grep. **Status:** to do.
 5. Build, size (0.5 kB JS left), smoke, PR, every check green, merge (merge commit), `main` CI and deploy. Check: the merge commit on `main`. **Status:** to do.
 
@@ -97,13 +97,16 @@ Improve and merge
 
 ## Changes
 
-- `gallop-footfalls` (from `main` b602451): this file (plan, step 1–2 results).
+- `gallop-footfalls` (from `main` b602451): this file; `src/horse/gaits.js` gallop `phaseFast`; `src/horse/Locomotion.js` phase targets `ph` from `phase`→`phaseFast` by `sv`.
 - Merged before this task: #39 acceleration and braking posture (b602451), #38 HANDOVER refresh (8483bf8), #37 screenshot baselines (add3ea9) and earlier; details in git.
 
 ## Verification
 
 - **Baseline, `main` code** (`npm run gait-timing`): canter 7.5 1.81 Hz, duty F .29 H .27–.28, airborne 0.32. Gallop 9: 2.12 Hz, duty .30/.30, airborne 0.23; 10: 2.15 Hz, LF .33–.62, RF .46–.75, LH 0–.28, RH .12–.40, airborne 0.25; 13.5: 2.25 Hz, duty F .23 H .22, airborne 0.32; 16: 2.33 Hz, LF .33–.52, RF .46–.65, LH 0–.18, RH .12–.30 (F .19 H .18), airborne 0.38; 17: 2.36 Hz, .19/.18, 0.38. The airborne share grows with speed because the footfall spacing stays fixed while the duty falls.
 - **Baseline harness** (`gf/robust.mjs`, cm, median/max over 12 offsets): IK walk 5.6/5.7, trot 5.7/5.7, canter 9.0/10.0, g13 11.4/13.3, g16 18.7/21.9, g10 10.3/15.7, cturn 9.3/9.4, trotT 7.6/9.3, walk2 5.6/7.1, halt 1.4/3.0; slip canter 2.0/2.1, g13 3.3/3.3, g16 3.7/3.7, g10 3.5/3.6, cturn 2.6/2.6; ikmean 1.0/1.0; accel 36.7/37.9; leadChanges 1 on all 12.
+- **After step 3** (`npm run gait-timing`, 3 decimals): gallop 10: LF .332–.623, RF .469–.760, LH .001–.279, RH .126–.405, airborne .244 (0.114 s); 13.5: LF .334–.561, RF .495–.722, LH .001–.217, RH .144–.361, airborne .289; 16: LF .330–.524, RF .505–.709, LH 0–.184, RH .155–.340, airborne .290 (0.124 s); 17: LF .335–.522, RF .520–.708, RH .160–.340, airborne .289 (0.122 s). Overlaps at 16: LH→RH .03, RH→LF .01, LF→RF .02. Scratch `gf/air.mjs` (dt 1/600): exactly one suspension a stride at 9 / 10 / 12 / 13.5 / 15 / 16 / 17 m/s, 113 / 113 / 121 / 124 / 124 / 121 / 124 ms (was 116 → 163 ms); no short second suspension. Canter unchanged.
+- **Harness after step 3** (`gf/new.txt`): unchanged except g16 IK 18.5/21.6 (18.7/21.9) and g10 11.4/15.9 (10.3/15.7), slip g10 3.3/3.6 (3.5/3.6), ikmean max 1.1 (1.0), accel max 38.6 (37.9); leadChanges 1 on all 12. Split (`gf/robust2.mjs`): the g10 rise is the braking from 16 (11.4/15.9 against 10.3/15.7); steady 10 m/s 9.2/9.5 (9.0/9.3).
+- **`npm run test:motion`:** passed; gallop ik mean 1.72 cm (1.62), max 10.8 (9.5), slip 3.3 (3.3); flying changes 1; freeform ik max 15.7 / 22.7 cm (15.9 / 16.5; different random sequences, limit 30; the 22.7 is a buck at a sprint, RF). Scratch `gf/buck.mjs` (bucks and leaps at the gallop, 12 offsets, IK median/max cm, new vs `main`): buck 9.5 8.5/10.7 (8.7/11.2), 13.5 11.5/11.5 (9.8/16.3), 16 21.4/25.3 (25.0/25.0); leap 9.5 8.3/8.3 (8.2/8.2), 13.5 11.5/11.5 (9.1/16.1), 16 21.4/21.4 (18.6/18.6). At 16 m/s that is the steady gallop's own maximum (the leading fore at touchdown, d/R 1.05), not the action.
 - Screenshot-baseline noise (kept for the smoke step): CI computer mean about 0.5, cells over 8 about 0.25 %, over 24 under 0.1 %; phone 0.7 / 0.00 / 0.00. Limits 2 %, 0.5 %, mean 2. Any change to how the horse speeds up from a stand moves `3-phone`; a gallop-only change should not.
 
 ## Dead ends
@@ -129,7 +132,7 @@ Improve and merge
 
 ## Next
 
-Step 3: add `phaseFast` to the gallop (gaits.js, after `phase`), and in Locomotion.js build the phase targets once a frame after `sv` (`g.phaseFast ? lerp : g.phase`), used by the flying-change search and the per-leg retiming; then run gait-timing, `gf/robust.mjs` and `npm run test:motion`.
+Step 4: docs. motion.md P3 Status (and the Verify's numbers), P10 Status (hind finding; fore part still open), the P3 row in IMPROVEMENTS (Tier 2), "Gallop timing" interaction note and suggested PR 9; MOTION-NOTES duty/aerial lines (grep `aerial`, `0.38`, `phase`); README if it lists the gallop timing.
 
 ## Subagent files
 
