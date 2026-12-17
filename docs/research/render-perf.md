@@ -407,6 +407,12 @@ Impact is the expected effect for users. Effort: S < 1 day, M a few days, L a we
 
 #### P6. Analytic contact occlusion of the horse on the ground and grass
 
+- **Status: done** in `contact-occlusion` (`OCC_FN` and `occUniforms` in `src/world/World.js`, `occluders()` in `src/horse/Horse.js`). Differences from the proposal and results:
+  - **Spheres for the body, cylinders for the legs.** Three trunk spheres (r 0.3 m, chest, belly and quarters at the rest height of 1.2 m, from the measured underline 0.88–0.97 m and topline 1.55–1.6 m) and one for the head (r 0.13 m) are placed in rest space and carried by their bones. Each leg is an upright cylinder (R 0.055 m) from the sole to the elbow or stifle, which covers the cannon and pastern rather than a dot at the hoof. A sphere above the horizon of a level receiver hides cos(elevation)·(r/l)² of the sky; a cylinder hides asin(R/d)/π of the horizon times the cosine-weighted sky share between the elevations of its ends. Receivers count as level.
+  - **Only the ambient term.** `gAO` multiplies the indirect diffuse in `GRASS_LIGHT` and `CANOPY_LIGHT` (ground); far combs and hills keep 1. The haze is not changed.
+  - **Range:** every fragment further than 3.5 m (horizontally) from the belly sphere returns at once; the effect fades out from 2.5 to 3.5 m, so there is no edge.
+  - **Strength:** the scene's ambient is a 0.25 hemisphere light, about 25 % of the light on open ground at low sun and 6–8 % at noon. The physical sizes give about 17 % less sky under the belly and about 18 % next to a leg (5 % at 30 cm), so the darkening is subtle in sunlight and clearer inside the horse's own shadow. It was kept physical rather than boosted. Measured before and after in one session (high, cinematic shots, standing and gallop, sun 0.045 and 0.5): the hoof close-up drops 2–5 luminance levels on average (p99 up to 17), wide shots 0.1–0.65.
+  - **Cost:** in SwiftShader, real occluders against occluders parked out of range (so every fragment takes the early-out) differ by −0.5 % to +2 %, inside the ±5 % noise. No separate `low` variant: 4 spheres and 4 cylinders behind a 3.5 m early-out is already the cheaper option the phone-risk note suggests. GPU ms on a real phone is still unmeasured.
 - **Impact: Medium** (visual: grounding, "floating hooves"). **Effort: S–M.** **Risk: Low.**
 - **Now**
   - The horse has baked self-AO (`bake.js:161-189`).
@@ -577,7 +583,7 @@ All runs were on this container: Linux, Xeon 2.1 GHz, no GPU, Chromium headless 
 - **Whether the 2.0–2.7 s IndexedDB open happens on real browsers or phones.** It may be a headless or fresh-profile artefact. P3 is cheap either way. (After P3 the open took 75–95 ms in the same setup.)
 - **Shader compile time on phones.** It was ≈ 1 s on SwiftShader; real Android drivers vary widely. P3's `compileAsync` gains most where the driver compiles in parallel, which SwiftShader does not.
 - **The visual effect of the 8-bit quantisation in P1, and whether GitHub Pages gzips `.bin` files.**
-- **The GPU frame time of P2, and the visual and performance results of P4, P5 and P6.** They need before and after screenshots, plus PerfStats GPU ms on a real phone (Android Chrome) and a laptop.
+- **The GPU frame time of P2, the visual and performance results of P4 and P5, and P6 on a real GPU** (its look and SwiftShader cost are measured in its Status). They need before and after screenshots, plus PerfStats GPU ms on a real phone (Android Chrome) and a laptop.
 - **Bake time on phones.** Node on a Xeon gave 6–12 s; a phone CPU is likely 2–4× slower (estimate, not measured).
 
 ### Hygiene

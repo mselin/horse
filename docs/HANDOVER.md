@@ -10,16 +10,16 @@ and "Known gaps" at the end of `docs/MOTION-NOTES.md`.
 
 Improve and merge
 
-(Picked: suggested PR 10 in `docs/IMPROVEMENTS.md`, its first half: standing life, motion P6 (`docs/research/motion.md` "P6"); contact occlusion (render P6) is left for its own PR. Branch `standing-life` from `main` 7cfa9e9. "Improve and merge" authorizes merging this PR (merge commit) once every check is green; owner-only settings are reported, never changed from here; no branch deletion.)
+(Picked: contact occlusion, render P6 in `docs/research/render-perf.md` (:408), the rest of suggested PR 10 in `docs/IMPROVEMENTS.md`. Branch `contact-occlusion` from `main` dd78988. "Improve and merge" authorizes merging this PR (merge commit) once every check is green; owner-only settings are reported, never changed from here; no branch deletion.)
 
 ## Plan
 
-1. Fly pressure `loco.flies` (0–1, default 0.25, GUI slider "Flies"): landings as a Poisson process at 69·flies a minute, each answered by a swish (0.54, aimed at the fly's side, bouts by queueing), a skin twitch (0.41), a stomp (0.033) or a head turn to the flank (0.023); a baseline swish of 1.5/min. Check: 120 s standing counts within about 20 % of 37 / 28 / 2.3 / 1.6 per minute at flies 1. **Status:** done (code); counts in Verification.
-2. Stomp in Locomotion (stance target lifted about 9 cm, toe x/z fixed, carpus or hock and fetlock flexed, slam in 0.08 s, footfall callback for dust and sound); fores, or the cocked hind. Check: stand pass ik max under 1 cm, slip 0. **Status:** done; screenshot: the RF lifts with the carpus flexed and lands back.
-3. Skin twitch: `uTwitch` vec4 (centre x, y in rest space, side × envelope, time): three ripples (6–8 cm, 11–14 Hz) crossing at odd angles over an oval patch, 1.5 mm in all, with their normal tilt, before skinning (coat.js `NORMAL_BULGE`, key `horse-coat-v9`). Check: screenshot. **Status:** done; screenshots: an irregular shiver over the ribs (see Dead ends for the two looks that failed).
-4. Ears flick back at fly events, droop sideways while dozing; doze (after 20 s cocked, less with flies) lowers the neck, the lids and the breath; breath 12/min at rest; the cocked hind changes every 30–120 s. Check: screenshots, counts. **Status:** done; screenshots: turn to the flank (yaw 2.1) reaches the flank on the fly's side; dozing ears splay sideways (roll 0.55·doze, moves × 1 − 0.7·doze, no pricking forward); lids half close in main (`?cam=cinematic&shot=5`); the swish goes to the fly's side.
-5. `npm run test:motion` with a 60 s stand at flies 1 (seeded `Math.random`, fails if a reaction never happens or a stomp falls short); build, size (raise BUDGET on purpose if needed), smoke. **Status:** done: motion (after the rework too), build, size (budget raised to 248 kB on purpose), smoke; see Verification.
-6. Docs (motion.md P6 Status, IMPROVEMENTS rows and suggested PR 10, MOTION-NOTES, README), PR, green, merge, `main` CI and deploy. **Status:** docs done (motion.md P6 Status, its gap table, list and open question 9; IMPROVEMENTS row and item 10; MOTION-NOTES table row "Standing life", breathing, eyes, tail and checklist; README panel, `?flies=`, face paragraph, motion check); PR from `standing-life`, merged when green.
+1. Occluders: `Horse.occluders()` fills `World.occUniforms` each frame from the bones: 3 trunk spheres (r 0.3) and a head sphere (r 0.13), placed in rest space and carried by their bones, and 4 upright leg cylinders (R 0.055, sole to elbow/stifle). Check: logged centres inside the trunk and at the head, soles on the ground, standing and galloping. **Done** (standing: trunk spheres at y 1.2, head (1.17, 1.7); gallop: trunk 1.01–1.11, swing soles 0.09–0.17).
+2. Shader: `contactAO(p)` (World.js `OCC_FN`) = product of the sphere and cylinder terms, early-out beyond 3.5 m from the belly sphere, faded 2.5–3.5 m; multiplies only the indirect diffuse of the ground (`CANOPY_LIGHT`) and the grass (`GRASS_LIGHT`) via a global `gAO`. Check: no shader errors; darker ambient under the belly and around the legs, nothing beyond 3.5 m. **Done.**
+3. Screenshots standing and galloping, low sun and noon, before and after. Check: grounded, no edge at 3.5 m, no stray blobs. **Done** (subtle: see Verification).
+4. Cost. **Done** as far as possible here (SwiftShader; phone GPU ms unverified).
+5. `npm run test:motion`, build, size, smoke (new baselines on purpose if the look moves them). Check: all pass. **Done**: all pass locally; on CI the phone frame differed as expected and its baseline is renewed from the CI candidate.
+6. Docs (render-perf.md P6 Status, IMPROVEMENTS row and item 10, README rendering), PR, green, merge, `main` CI and deploy. **Docs done; PR [mselin/horse#42](https://github.com/mselin/horse/pull/42) open**, to merge once green.
 
 ## Established
 
@@ -66,6 +66,7 @@ Improve and merge
 - **Facial hairs (look 5):** `strandMaterial` in `FacialHairs.js` is a `MeshStandardMaterial` on `LineSegments` with `RE_Direct_Strand` (Kajiya-Kay on the segment tangent). Line alpha = root width × taper (1 → 0.4 along `aHair.x`) / pixel size; pixel size `2·(−mvPosition.z)/(projectionMatrix[1][1]·uViewH)` in the vertex shader, `uViewH` from `renderer.getCurrentViewport()` in `onBeforeRender`. A group is skipped once its thickest hair covers < 3 % of a pixel (`update()`); there is no distance fade. Widths (mm at the root): lashes 0.16–0.24, lower 0.1–0.15, supraorbital 0.25–0.35, whiskers 0.26–0.38, ear locks 0.2–0.35.
 - **Head-swing measurements** (gallop #11, canter #13): figures and method in `docs/VIDEO-REFERENCE.md`. Only differential measures (head above withers) are camera-independent; footage withers height carries camera motion.
 - **Scratch tools** (this session's scratchpad `/tmp/claude-0/-home-user/d50c5ecc-…/scratchpad`, not in the repo): `tools/csil.sh name [gp] [speed]` does the same for the canter (25 frames a stride, contact from the LH stance flags); `tools/strides.py` (same arguments as `headbob.py`) fits the stride sine per stride and over all frames; `tools/gsil.sh name [gp] [speed]` captures our gallop at 25 fps (11 frames a stride, `?nohair`, mirrored) and runs `tools/headbob.py`; `heights.mjs gait speed key=val…` gives skeleton heights by phase; the no-reload Vite server is `vite.nohmr.mjs` on port 5174.
+- **Contact occlusion** (this task): the scene's only ambient is `HemisphereLight(…, 0.25)` (World.js, Lambert ignores `scene.environment`), so on open ground the ambient is about 25 % of the light at low sun and 6–8 % at noon. The darkening is therefore subtle in sunlight and strongest inside the horse's own shadow. Physical sizes: about 17 % less sky under the belly; a leg hides about 18 % at 10 cm, 5 % at 30 cm, under 1 % at 1 m. Kept physical, not boosted.
 - **History** (`git log --first-parent main`):
   - #1 procedural Thoroughbred (sculpt, rig, gaits, mane/tail, scene)
   - #2 GPL licence
@@ -98,18 +99,16 @@ Improve and merge
 
 ## Changes
 
-- `standing-life` (from `main` 7cfa9e9): plan (e78e236); then standing life: `Locomotion.js` (`updateFlies`, `swishAt`, `TWITCH`, `flies`/`twitch`/`tw`/`stompT`/`doze`/`shiftT`/`breathPh`, `leg.stomp` in the stance target, `solveLeg` and the load; ear flick and doze in `updateEars`; head to the flank and ears forward in `updateHeadLook`; the tail swish from `swishAt` with a queue), `coat.js` (`uTwitch`, ripple in `NORMAL_BULGE`, key `horse-coat-v8`); rework after screenshots ("Standing life: twitch as crossing ripples, calm dozing ears, fuller turn to the flank"): twitch as three crossing ripples (key `horse-coat-v9`), dozing ears splay and calm, turn to the flank yaw 2.1 (was 1.25), `preview.js` copies `uTwitch` in `__step`, `main.js` (`?flies=`, "Flies" slider, `uTwitch` copy), `Eyes.js` (lids + 0.3·doze), `tools/motion-check.mjs` (seed 3, 60 s 'flies' stand, counts); last commit: `tools/size-check.mjs` `BUDGET.js` 245 → 248 kB, docs and this file.
-- Merged before this task: #40 gallop footfalls (7cfa9e9), #39 acceleration and braking posture (b602451) and earlier; details in git.
+- `contact-occlusion` (from `main` dd78988), [mselin/horse#42](https://github.com/mselin/horse/pull/42): plan (bba632a); occluders, shader and wiring in `src/horse/Horse.js` (`OCC_SPHERES`, `OCC_LEGS`, `occluders()`), `src/world/World.js` (`OCC_FN`, `occUniforms`, `gAO` in `GRASS_LIGHT` and `CANOPY_LIGHT`), `src/main.js` (both update paths) (cd6dfa7); docs (6cc24a1); `tests/baselines/3-phone.png` from the CI candidate and this finished handover (last commit).
+- Merged before this task: #41 standing life (dd78988), #40 gallop footfalls (7cfa9e9), #39 acceleration and braking posture (b602451) and earlier; details in git.
 
 ## Verification
 
-- `npm run test:motion` (seed 3, after the rework): passed; stand ik 0.04 / 0.6 cm, flies stand ik 0.23 / 0.7 cm, slip 0.0; a minute among flies: 36 swishes, 30 twitches, 2 stomps, 1 turn to the flank; other gaits unchanged (walk 5.6, trot 7.2, canter 10.3, gallop 10.8 cm max); freeform checks passed. The 'flies' ik mean is the cocked hind (the same at flies 0: pre-existing).
-- Counts (scratch `flies.mjs`, 120 min standing at flies 1, after the rework): 35.3 swishes, 24.1 twitches, 2.4 stomps, 1.5 flank turns a minute (target 37 + 1.5, 28, 2.3, 1.6; twitches lose about 14 % to the 0.35 s ripple in progress). Flies 0.25: 9.1 / 7 / 0.5 / 0.2; flies 0: 1.7 swishes only. Doze reaches 1.0 at flies 0, 0.82 at 0.25, 0.30 at 1. Resting hind changes 0.8–0.9 a minute.
-- Screenshots (scratch `stand-shot.cjs`, `tw-shot.cjs` in preview; `lid-shot.cjs` in main): stomp, flank turn, swish side, twitch, dozing ears, lids as in Plan.
-- Seed note: the default seed 0x2f6e2b1 gave 9 stomps in a minute (chance); seeds 1–5 gave 0–2. Seed 3 has a stomp and a flank turn.
-- `npm run build`: ok. `npm run test:size`: JS 245.7 kB gzip (was 244.6 on `main`; standing life +1.1 kB), over the old 245.0, so `BUDGET.js` is 248 kB with the comment updated; CSS 4.5 of 6.0; largest mesh 3.29 of 3.43 MiB. `npm run test:smoke`: passed; `2-computer` mean 0.48 / 0.22 % over 8 / 0.03 % over 24 (max 50), `3-phone` 0.69 / 0.00 / 0.00 (max 10); phone bake, then IndexedDB on reload.
-- Unverified: the hind stomp seen from the side (only the fore stomp was captured); fly pressure tied to season or time of day (left open).
-- Screenshot-baseline noise: CI computer mean about 0.5, cells over 8 about 0.25 %, over 24 under 0.1 %; phone 0.7 / 0.00 / 0.00. Limits 2 %, 0.5 %, mean 2. The smoke passes load `?still` or start moving; a standing-only change should not move them, but random fly events can show in a still frame.
+- Screenshots (capture mode, high, cinematic shots 0/4/7, standing and gallop, sun 0.045 and 0.5, before/after in one session): luminance drop at the hooves (shot 7) mean 2.9 levels (p99 17) standing at low sun, 2.05 at noon; gallop 5.4 / 3.3; wide shots 0.1–0.65. No edge at 3.5 m and no stray dark patches in ×8 difference maps; the rest of the difference is head/ear randomness, camera lag and grain.
+- Cost (SwiftShader, same page, real occluders against occluders parked 10 km away so every fragment takes the early-out; medians of 6 × 8 frames): low shot 4 571 vs 567 ms, low shot 0 745 vs 749, high shot 4 1166 vs 1142; spread ±5 %, so within noise. Phone GPU ms not measured (no phone here).
+- Local checks on cd6dfa7: `test:motion` passed (freeform ik max 17.0 cm, NaN 0); build ok; size JS 246.5 of 248.0 kB, CSS 4.5 of 6.0, mesh 3.29 of 3.43 MiB; smoke: computer baseline matches (mean 1.05, 1.06 % over 8, 0.07 % over 24), phone DIFFERS (mean 1.45, 2.60 % over 8, 0.01 % over 24, max 27). Its diff is the soft darkening around the hooves and under the belly, the intended change, so the phone baseline is renewed from the CI candidate (README "Checks and publishing").
+- CI on 6cc24a1 (job 154751428355): motion, build, size passed; smoke computer matches (mean 1.01, 0.96 % over 8, 0.06 % over 24), phone DIFFERS (mean 1.18, 2.23 % over 8, max 28). `node tools/baselines-from-log.mjs` wrote the CI phone candidate; it differs from the local candidate by 0.69 mean. The computer baseline was kept (it passes; its candidate is printed only on failure and the artifact host is not reachable from here), so its margin is now about 1 % of the 2 % limit: renew it in the next PR that changes the look near the horse.
+- Screenshot-baseline noise (from earlier runs): CI computer mean about 0.5, cells over 8 about 0.25 %, over 24 under 0.1 %; phone 0.7 / 0.00 / 0.00. Limits 2 %, 0.5 %, mean 2.
 
 ## Dead ends
 
@@ -136,9 +135,10 @@ Improve and merge
 
 ## Next
 
-Standing life is finished on `standing-life` (PR merged when green). Candidates, in order:
-1. Contact occlusion (render P6 in `docs/research/render-perf.md`, the rest of suggested PR 10): about 8 analytic sphere occlusions from the bones multiply the ambient terms of the ground and grass shaders in `src/world/World.js`; verify with standing and gallop screenshots at low sun and noon, and the phone's GPU ms.
-2. Other open items in `docs/IMPROVEMENTS.md` (motion P7 grazing and chewing, P8 pivot turns, P11 slowing into turns; look and render items without a "done" note).
+Contact occlusion is finished on `contact-occlusion` (#42, merged when green). Candidates, in order:
+1. Motion P7 grazing and chewing (`docs/research/motion.md` P7): the graze posture exists (`Actions.js`), but the head does not crop, chew or step between bites.
+2. Motion P8 pivot turns and P11 slowing into turns (`docs/research/motion.md`).
+3. Other open look and render items in `docs/IMPROVEMENTS.md` without a "done" note; measure the phone GPU ms of render P2, P4, P5 and P6 when a phone is at hand (PerfStats).
 
 ## Subagent files
 

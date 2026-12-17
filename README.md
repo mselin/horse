@@ -348,6 +348,10 @@ browser and the quality in use.
 7. **World** (`src/world/World.js`):
    - physical sky with clouds and sky-based lighting
    - golden-hour sun with shadows following the horse
+   - contact occlusion: spheres for the trunk and head and cylinders for
+     the legs, set from the bones each frame, take away the sky light the
+     horse hides from the ground and grass within 3.5 m, so the hooves and
+     the shade under the belly sit on the ground
    - a dry late-summer prairie: up to 115k grass blades (36k on `low`) in
      clumps, with seed heads and a few flowers; light shines through the
      blades and dims toward their base, and gusts sweep across the field.
