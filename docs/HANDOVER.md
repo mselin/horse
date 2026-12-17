@@ -18,7 +18,7 @@ Improve and merge
 2. Shader: `contactAO(p)` (World.js `OCC_FN`) = product of the sphere and cylinder terms, early-out beyond 3.5 m from the belly sphere, faded 2.5–3.5 m; multiplies only the indirect diffuse of the ground (`CANOPY_LIGHT`) and the grass (`GRASS_LIGHT`) via a global `gAO`. Check: no shader errors; darker ambient under the belly and around the legs, nothing beyond 3.5 m. **Done.**
 3. Screenshots standing and galloping, low sun and noon, before and after. Check: grounded, no edge at 3.5 m, no stray blobs. **Done** (subtle: see Verification).
 4. Cost. **Done** as far as possible here (SwiftShader; phone GPU ms unverified).
-5. `npm run test:motion`, build, size, smoke (new baselines on purpose if the look moves them). Check: all pass.
+5. `npm run test:motion`, build, size, smoke (new baselines on purpose if the look moves them). Check: all pass. **Done locally**; phone baseline to renew from CI.
 6. Docs (render-perf.md P6 Status, IMPROVEMENTS row and item 10, README rendering), PR, green, merge, `main` CI and deploy.
 
 ## Established
@@ -106,7 +106,7 @@ Improve and merge
 
 - Screenshots (capture mode, high, cinematic shots 0/4/7, standing and gallop, sun 0.045 and 0.5, before/after in one session): luminance drop at the hooves (shot 7) mean 2.9 levels (p99 17) standing at low sun, 2.05 at noon; gallop 5.4 / 3.3; wide shots 0.1–0.65. No edge at 3.5 m and no stray dark patches in ×8 difference maps; the rest of the difference is head/ear randomness, camera lag and grain.
 - Cost (SwiftShader, same page, real occluders against occluders parked 10 km away so every fragment takes the early-out; medians of 6 × 8 frames): low shot 4 571 vs 567 ms, low shot 0 745 vs 749, high shot 4 1166 vs 1142; spread ±5 %, so within noise. Phone GPU ms not measured (no phone here).
-- Still to run: motion, build, size, smoke.
+- Local checks on cd6dfa7: `test:motion` passed (freeform ik max 17.0 cm, NaN 0); build ok; size JS 246.5 of 248.0 kB, CSS 4.5 of 6.0, mesh 3.29 of 3.43 MiB; smoke: computer baseline matches (mean 1.05, 1.06 % over 8, 0.07 % over 24), phone DIFFERS (mean 1.45, 2.60 % over 8, 0.01 % over 24, max 27). Its diff is the soft darkening around the hooves and under the belly, the intended change, so the phone baseline is renewed from the CI candidate (README "Checks and publishing").
 - Screenshot-baseline noise (from earlier runs): CI computer mean about 0.5, cells over 8 about 0.25 %, over 24 under 0.1 %; phone 0.7 / 0.00 / 0.00. Limits 2 %, 0.5 %, mean 2.
 
 ## Dead ends
