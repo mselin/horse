@@ -3,7 +3,7 @@
 // Assembles the baked mesh, skeleton, eyes and hair into a three.js object.
 
 import * as THREE from 'three';
-import { BONE_DEFS } from './rig.js';
+import { BONE_DEFS, headPt } from './rig.js';
 import { createCoatMaterial, createCoatDepthMaterial, COATS } from './coat.js';
 import { BoneRotations } from './cor.js';
 import { Eyes } from './Eyes.js';
@@ -86,6 +86,25 @@ export function buildSkeleton() {
   return { bones, byName, skeleton: new THREE.Skeleton(bones) };
 }
 
+// Contact occlusion (World.js contactAO): spheres for the trunk and the head,
+// placed in rest space and carried by a bone; the legs as upright cylinders from
+// the sole to the elbow or stifle. Rest measures of the trunk (y above 0.7): the
+// underline at 0.88-0.97 m, the topline at 1.55-1.6 m, 0.25-0.28 m either side.
+const OCC_SPHERES = [
+  ['thorax', [0.45, 1.2, 0], 0.3],
+  ['body', [-0.05, 1.2, 0], 0.3],
+  ['pelvis', [-0.55, 1.2, 0], 0.3],
+  ['head', headPt(0.3, 0.08), 0.13],
+];
+const OCC_LEGS = [
+  ['fhoof_R', 'radius_R'],
+  ['fhoof_L', 'radius_L'],
+  ['hhoof_R', 'tibia_R'],
+  ['hhoof_L', 'tibia_L'],
+];
+const _o = new THREE.Vector3();
+const _t = new THREE.Vector3();
+
 export class Horse {
   constructor(baked, { coat } = {}) {
     this.group = new THREE.Group();
@@ -132,6 +151,22 @@ export class Horse {
 
     this.eyes = new Eyes(this);
     this.setCoatColors(coat);
+  }
+
+  // the occluders for contact occlusion, in world space, from this frame's
+  // bones (call after updateMatrixWorld): spheres (centre, radius) and legs
+  // (hoof x, z, sole and top heights), as World.occUniforms takes them
+  occluders(spheres, legs) {
+    OCC_SPHERES.forEach(([name, p, r], i) => {
+      const b = this.bones[name], rest = b.userData.rest;
+      b.localToWorld(_o.set(p[0] - rest[0], p[1] - rest[1], p[2] - rest[2]));
+      spheres[i].set(_o.x, _o.y, _o.z, r);
+    });
+    OCC_LEGS.forEach(([hoof, top], i) => {
+      this.bones[hoof].getWorldPosition(_o);
+      this.bones[top].getWorldPosition(_t);
+      legs[i].set(_o.x, _o.z, _o.y - 0.05, _t.y);
+    });
   }
 
   // linear blend skinning instead of centres of rotation, for comparison (?lbs)

@@ -61,6 +61,7 @@ float fadeAt(float d, float dcam){ return clamp((d - dcam) / uFade + 0.5, 0.0, 1
 const GRASS_LIGHT = /* glsl */ `
 varying vec3 vViewPosition;
 struct LambertMaterial { vec3 diffuseColor; float specularStrength; };
+float gAO = 1.0; // sky light the horse leaves (contactAO)
 void RE_Direct_Lambert(const in IncidentLight directLight, const in vec3 geometryPosition, const in vec3 geometryNormal, const in vec3 geometryViewDir, const in vec3 geometryClearcoatNormal, const in LambertMaterial material, inout ReflectedLight reflectedLight) {
   float nl = dot(geometryNormal, directLight.direction);
   vec3 c = material.diffuseColor;
@@ -78,7 +79,7 @@ void RE_Direct_Lambert(const in IncidentLight directLight, const in vec3 geometr
 }
 void RE_IndirectDiffuse_Lambert(const in vec3 irradiance, const in vec3 geometryPosition, const in vec3 geometryNormal, const in vec3 geometryViewDir, const in vec3 geometryClearcoatNormal, const in LambertMaterial material, inout ReflectedLight reflectedLight) {
   // less of the sky reaches the base of the clump
-  reflectedLight.indirectDiffuse += irradiance * BRDF_Lambert(material.diffuseColor) * mix(0.5, 1.0, smoothstep(0.0, 0.6, vGH));
+  reflectedLight.indirectDiffuse += gAO * irradiance * BRDF_Lambert(material.diffuseColor) * mix(0.5, 1.0, smoothstep(0.0, 0.6, vGH));
 }
 #define RE_Direct RE_Direct_Lambert
 #define RE_IndirectDiffuse RE_IndirectDiffuse_Lambert
@@ -94,6 +95,7 @@ float gCover; // share of the view taken by grass rather than the soil and thatc
 float gFar = 0.0; // 1 where the surface stands for a whole canopy seen from afar (far ground, hills)
 float gCloud = 1.0; // sunlight left under the cloud shadows
 float gGlow = 1.0; // scales the glow toward the sun (more where the grass stands thin against the sky)
+float gAO = 1.0; // sky light the horse leaves (contactAO; near ground only)
 void RE_Direct_Lambert(const in IncidentLight directLight, const in vec3 geometryPosition, const in vec3 geometryNormal, const in vec3 geometryViewDir, const in vec3 geometryClearcoatNormal, const in LambertMaterial material, inout ReflectedLight reflectedLight) {
   vec3 c = material.diffuseColor;
   float irr = 0.3 + 0.5 * saturate(dot(geometryNormal, directLight.direction));
@@ -107,10 +109,40 @@ void RE_Direct_Lambert(const in IncidentLight directLight, const in vec3 geometr
   reflectedLight.directDiffuse += gCloud * wHot(geometryViewDir, directLight.direction) * directLight.color * BRDF_Lambert(e);
 }
 void RE_IndirectDiffuse_Lambert(const in vec3 irradiance, const in vec3 geometryPosition, const in vec3 geometryNormal, const in vec3 geometryViewDir, const in vec3 geometryClearcoatNormal, const in LambertMaterial material, inout ReflectedLight reflectedLight) {
-  reflectedLight.indirectDiffuse += irradiance * BRDF_Lambert(material.diffuseColor);
+  reflectedLight.indirectDiffuse += gAO * irradiance * BRDF_Lambert(material.diffuseColor);
 }
 #define RE_Direct RE_Direct_Lambert
 #define RE_IndirectDiffuse RE_IndirectDiffuse_Lambert
+`;
+
+// Contact occlusion: the sky light the horse hides from the ground and the
+// grass around it (it multiplies only their ambient term; the sun's shadow is
+// the shadow map's). Each frame Horse.occluders() sets spheres for the trunk
+// and the head and upright cylinders for the legs. Receivers count as level
+// (normal up): for the grass, whose ambient light is mostly sky, that is near
+// enough.
+const OCC_FN = /* glsl */ `
+uniform vec4 uOccS[4]; // spheres: centre, radius
+uniform vec4 uOccL[4]; // legs: x and z of the hoof, heights of the sole and the top
+#define OCC_LEG_R 0.055
+float contactAO(vec3 p) {
+  float far = length(p.xz - uOccS[1].xz);
+  if (far > 3.5) return 1.0;
+  float ao = 1.0;
+  for (int i = 0; i < 4; i++) {
+    // a sphere above the horizon of a level surface hides cos(elevation)·(r/l)² of its sky
+    vec3 d = uOccS[i].xyz - p;
+    float il2 = 1.0 / max(dot(d, d), 1e-4);
+    ao *= 1.0 - clamp(d.y * sqrt(il2) * uOccS[i].w * uOccS[i].w * il2, 0.0, 1.0);
+    // an upright cylinder: the share of the horizon it spans, times the
+    // cosine-weighted share of the sky between the elevations of its ends
+    vec4 g = uOccL[i];
+    float dd = max(length(g.xy - p.xz), OCC_LEG_R * 1.1), dd2 = dd * dd;
+    float h1 = max(g.z - p.y, 0.0), h2 = max(g.w - p.y, 0.0);
+    ao *= 1.0 - asin(OCC_LEG_R / dd) / PI * (h2 * h2 / (h2 * h2 + dd2) - h1 * h1 / (h1 * h1 + dd2));
+  }
+  return mix(ao, 1.0, smoothstep(2.5, 3.5, far));
+}
 `;
 
 // Fog for the grass, ground and hills: one density for all, thinning with
@@ -247,6 +279,12 @@ export class World {
       uHazeSun: { value: new THREE.Color() },
     };
 
+    // contact occlusion (OCC_FN): no occluders until Horse.occluders() fills them
+    this.occUniforms = {
+      uOccS: { value: Array.from({ length: 4 }, () => new THREE.Vector4()) },
+      uOccL: { value: Array.from({ length: 4 }, () => new THREE.Vector4()) },
+    };
+
     this.buildGround();
     this.buildGrass();
     this.buildFarGrass();
@@ -305,12 +343,12 @@ export class World {
     geo.rotateX(-Math.PI / 2);
     const mat = new THREE.MeshLambertMaterial({ color: '#ffffff' });
     mat.onBeforeCompile = (sh) => {
-      Object.assign(sh.uniforms, this.fieldUniforms, this.hazeUniforms);
+      Object.assign(sh.uniforms, this.fieldUniforms, this.hazeUniforms, this.occUniforms);
       sh.vertexShader = sh.vertexShader
         .replace('#include <common>', '#include <common>\nvarying vec3 vWPos;')
         .replace('#include <worldpos_vertex>', '#include <worldpos_vertex>\nvWPos = (modelMatrix * vec4(transformed, 1.0)).xyz;');
       sh.fragmentShader = sh.fragmentShader
-        .replace('#include <common>', '#include <common>\nvarying vec3 vWPos;\nuniform float uTime;\nuniform vec2 uWind;\n#define HAZE_EDGE\n' + HAZE_PARS + GROUND_FN + CLOUD_FN)
+        .replace('#include <common>', '#include <common>\nvarying vec3 vWPos;\nuniform float uTime;\nuniform vec2 uWind;\n#define HAZE_EDGE\n' + HAZE_PARS + GROUND_FN + CLOUD_FN + OCC_FN)
         .replace(
           '#include <color_fragment>',
           `#include <color_fragment>
@@ -364,6 +402,7 @@ export class World {
           c *= 1.0 + 0.16 * gust * gCover + far * (0.02 + 0.06 * lean) * (0.5 * gust + g2);
           // cloud shadows only far out, so the horse and the grass around it never go dark
           if (camD > 40.0) gCloud = mix(1.0, wCloud(vWPos), smoothstep(40.0, 120.0, camD));
+          gAO = contactAO(vWPos);
           diffuseColor.rgb = c;`
         )
         .replace(
@@ -473,7 +512,7 @@ export class World {
       uFade: { value: 3 }, // metres over which a blade or comb grows in or sinks (FADE_FN)
     };
     mat.onBeforeCompile = (sh) => {
-      Object.assign(sh.uniforms, this.grassUniforms, this.hazeUniforms);
+      Object.assign(sh.uniforms, this.grassUniforms, this.hazeUniforms, this.occUniforms);
       sh.vertexShader = sh.vertexShader
         .replace(
           '#include <common>',
@@ -598,7 +637,8 @@ export class World {
           varying vec3 vGUp, vGFace, vGRound;
           varying vec3 vWPos;
           ${HAZE_PARS}
-          ${GROUND_FN}`
+          ${GROUND_FN}
+          ${OCC_FN}`
         )
         .replace('#include <lights_lambert_pars_fragment>', GRASS_LIGHT)
         .replace('#include <fog_fragment>', HAZE_FRAGMENT)
@@ -632,7 +672,8 @@ export class World {
           // gusts lay the blades over and show their paler sides
           col *= 1.0 + 0.18 * vGInfo.w * t;
           diffuseColor.rgb = col;
-          diffuseColor.a = max(vCov, 0.25);`
+          diffuseColor.a = max(vCov, 0.25);
+          gAO = contactAO(vWPos);`
         )
         .replace(
           '#include <normal_fragment_begin>',

@@ -14,10 +14,10 @@ Improve and merge
 
 ## Plan
 
-1. Occluders: `World.setOccluders()` fills `uOcc` (8 × vec4, world centre + radius) each frame from bone world positions: chest, belly, quarters, head, four hooves. Check: logged centres sit inside the trunk, at the head and on the ground at each hoof, standing and galloping.
-2. Shader: `contactAO(p)` = product of (1 − clamp(dot(up, d/l)·(r/l)², 0, 1)) over the spheres, early-out beyond 3 m from the horse; it multiplies only the indirect diffuse of the near ground (CANOPY_LIGHT via a global `gAO`) and the grass (GRASS_LIGHT). Check: about 20–30 % darker ambient under the belly, a soft ring at each hoof, nothing 3 m away.
-3. Screenshots standing (`?still`) and galloping, low sun and noon, before and after. Check: the horse reads as standing on the grass, no hard edge at 3 m, no dark blobs where the horse isn't.
-4. Cost: GPU ms on the phone profile if measurable here (otherwise say so); `low` may use fewer spheres. Check: numbers in Verification.
+1. Occluders: `Horse.occluders()` fills `World.occUniforms` each frame from the bones: 3 trunk spheres (r 0.3) and a head sphere (r 0.13), placed in rest space and carried by their bones, and 4 upright leg cylinders (R 0.055, sole to elbow/stifle). Check: logged centres inside the trunk and at the head, soles on the ground, standing and galloping. **Done** (standing: trunk spheres at y 1.2, head (1.17, 1.7); gallop: trunk 1.01–1.11, swing soles 0.09–0.17).
+2. Shader: `contactAO(p)` (World.js `OCC_FN`) = product of the sphere and cylinder terms, early-out beyond 3.5 m from the belly sphere, faded 2.5–3.5 m; multiplies only the indirect diffuse of the ground (`CANOPY_LIGHT`) and the grass (`GRASS_LIGHT`) via a global `gAO`. Check: no shader errors; darker ambient under the belly and around the legs, nothing beyond 3.5 m. **Done.**
+3. Screenshots standing and galloping, low sun and noon, before and after. Check: grounded, no edge at 3.5 m, no stray blobs. **Done** (subtle: see Verification).
+4. Cost. **Done** as far as possible here (SwiftShader; phone GPU ms unverified).
 5. `npm run test:motion`, build, size, smoke (new baselines on purpose if the look moves them). Check: all pass.
 6. Docs (render-perf.md P6 Status, IMPROVEMENTS row and item 10, README rendering), PR, green, merge, `main` CI and deploy.
 
@@ -66,6 +66,7 @@ Improve and merge
 - **Facial hairs (look 5):** `strandMaterial` in `FacialHairs.js` is a `MeshStandardMaterial` on `LineSegments` with `RE_Direct_Strand` (Kajiya-Kay on the segment tangent). Line alpha = root width × taper (1 → 0.4 along `aHair.x`) / pixel size; pixel size `2·(−mvPosition.z)/(projectionMatrix[1][1]·uViewH)` in the vertex shader, `uViewH` from `renderer.getCurrentViewport()` in `onBeforeRender`. A group is skipped once its thickest hair covers < 3 % of a pixel (`update()`); there is no distance fade. Widths (mm at the root): lashes 0.16–0.24, lower 0.1–0.15, supraorbital 0.25–0.35, whiskers 0.26–0.38, ear locks 0.2–0.35.
 - **Head-swing measurements** (gallop #11, canter #13): figures and method in `docs/VIDEO-REFERENCE.md`. Only differential measures (head above withers) are camera-independent; footage withers height carries camera motion.
 - **Scratch tools** (this session's scratchpad `/tmp/claude-0/-home-user/d50c5ecc-…/scratchpad`, not in the repo): `tools/csil.sh name [gp] [speed]` does the same for the canter (25 frames a stride, contact from the LH stance flags); `tools/strides.py` (same arguments as `headbob.py`) fits the stride sine per stride and over all frames; `tools/gsil.sh name [gp] [speed]` captures our gallop at 25 fps (11 frames a stride, `?nohair`, mirrored) and runs `tools/headbob.py`; `heights.mjs gait speed key=val…` gives skeleton heights by phase; the no-reload Vite server is `vite.nohmr.mjs` on port 5174.
+- **Contact occlusion** (this task): the scene's only ambient is `HemisphereLight(…, 0.25)` (World.js, Lambert ignores `scene.environment`), so on open ground the ambient is about 25 % of the light at low sun and 6–8 % at noon. The darkening is therefore subtle in sunlight and strongest inside the horse's own shadow. Physical sizes: about 17 % less sky under the belly; a leg hides about 18 % at 10 cm, 5 % at 30 cm, under 1 % at 1 m. Kept physical, not boosted.
 - **History** (`git log --first-parent main`):
   - #1 procedural Thoroughbred (sculpt, rig, gaits, mane/tail, scene)
   - #2 GPL licence
@@ -98,13 +99,15 @@ Improve and merge
 
 ## Changes
 
-- `contact-occlusion` (from `main` dd78988): plan (this commit).
+- `contact-occlusion` (from `main` dd78988): plan (bba632a); occluders, shader and wiring in `src/horse/Horse.js` (`OCC_SPHERES`, `OCC_LEGS`, `occluders()`), `src/world/World.js` (`OCC_FN`, `occUniforms`, `gAO` in `GRASS_LIGHT` and `CANOPY_LIGHT`), `src/main.js` (both update paths) (this commit).
 - Merged before this task: #41 standing life (dd78988), #40 gallop footfalls (7cfa9e9), #39 acceleration and braking posture (b602451) and earlier; details in git.
 
 ## Verification
 
-- Nothing run yet for this task.
-- Screenshot-baseline noise (from earlier runs): CI computer mean about 0.5, cells over 8 about 0.25 %, over 24 under 0.1 %; phone 0.7 / 0.00 / 0.00. Limits 2 %, 0.5 %, mean 2. A darker patch under the horse may move them; then the baselines change on purpose in this PR.
+- Screenshots (capture mode, high, cinematic shots 0/4/7, standing and gallop, sun 0.045 and 0.5, before/after in one session): luminance drop at the hooves (shot 7) mean 2.9 levels (p99 17) standing at low sun, 2.05 at noon; gallop 5.4 / 3.3; wide shots 0.1–0.65. No edge at 3.5 m and no stray dark patches in ×8 difference maps; the rest of the difference is head/ear randomness, camera lag and grain.
+- Cost (SwiftShader, same page, real occluders against occluders parked 10 km away so every fragment takes the early-out; medians of 6 × 8 frames): low shot 4 571 vs 567 ms, low shot 0 745 vs 749, high shot 4 1166 vs 1142; spread ±5 %, so within noise. Phone GPU ms not measured (no phone here).
+- Still to run: motion, build, size, smoke.
+- Screenshot-baseline noise (from earlier runs): CI computer mean about 0.5, cells over 8 about 0.25 %, over 24 under 0.1 %; phone 0.7 / 0.00 / 0.00. Limits 2 %, 0.5 %, mean 2.
 
 ## Dead ends
 
