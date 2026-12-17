@@ -18,8 +18,8 @@ Improve and merge
 2. Shader: `contactAO(p)` (World.js `OCC_FN`) = product of the sphere and cylinder terms, early-out beyond 3.5 m from the belly sphere, faded 2.5–3.5 m; multiplies only the indirect diffuse of the ground (`CANOPY_LIGHT`) and the grass (`GRASS_LIGHT`) via a global `gAO`. Check: no shader errors; darker ambient under the belly and around the legs, nothing beyond 3.5 m. **Done.**
 3. Screenshots standing and galloping, low sun and noon, before and after. Check: grounded, no edge at 3.5 m, no stray blobs. **Done** (subtle: see Verification).
 4. Cost. **Done** as far as possible here (SwiftShader; phone GPU ms unverified).
-5. `npm run test:motion`, build, size, smoke (new baselines on purpose if the look moves them). Check: all pass. **Done locally**; phone baseline to renew from CI.
-6. Docs (render-perf.md P6 Status, IMPROVEMENTS row and item 10, README rendering), PR, green, merge, `main` CI and deploy.
+5. `npm run test:motion`, build, size, smoke (new baselines on purpose if the look moves them). Check: all pass. **Done**: all pass locally; on CI the phone frame differed as expected and its baseline is renewed from the CI candidate.
+6. Docs (render-perf.md P6 Status, IMPROVEMENTS row and item 10, README rendering), PR, green, merge, `main` CI and deploy. **Docs done; PR [mselin/horse#42](https://github.com/mselin/horse/pull/42) open**, to merge once green.
 
 ## Established
 
@@ -99,7 +99,7 @@ Improve and merge
 
 ## Changes
 
-- `contact-occlusion` (from `main` dd78988): plan (bba632a); occluders, shader and wiring in `src/horse/Horse.js` (`OCC_SPHERES`, `OCC_LEGS`, `occluders()`), `src/world/World.js` (`OCC_FN`, `occUniforms`, `gAO` in `GRASS_LIGHT` and `CANOPY_LIGHT`), `src/main.js` (both update paths) (this commit).
+- `contact-occlusion` (from `main` dd78988), [mselin/horse#42](https://github.com/mselin/horse/pull/42): plan (bba632a); occluders, shader and wiring in `src/horse/Horse.js` (`OCC_SPHERES`, `OCC_LEGS`, `occluders()`), `src/world/World.js` (`OCC_FN`, `occUniforms`, `gAO` in `GRASS_LIGHT` and `CANOPY_LIGHT`), `src/main.js` (both update paths) (cd6dfa7); docs (6cc24a1); `tests/baselines/3-phone.png` from the CI candidate and this finished handover (last commit).
 - Merged before this task: #41 standing life (dd78988), #40 gallop footfalls (7cfa9e9), #39 acceleration and braking posture (b602451) and earlier; details in git.
 
 ## Verification
@@ -107,6 +107,7 @@ Improve and merge
 - Screenshots (capture mode, high, cinematic shots 0/4/7, standing and gallop, sun 0.045 and 0.5, before/after in one session): luminance drop at the hooves (shot 7) mean 2.9 levels (p99 17) standing at low sun, 2.05 at noon; gallop 5.4 / 3.3; wide shots 0.1–0.65. No edge at 3.5 m and no stray dark patches in ×8 difference maps; the rest of the difference is head/ear randomness, camera lag and grain.
 - Cost (SwiftShader, same page, real occluders against occluders parked 10 km away so every fragment takes the early-out; medians of 6 × 8 frames): low shot 4 571 vs 567 ms, low shot 0 745 vs 749, high shot 4 1166 vs 1142; spread ±5 %, so within noise. Phone GPU ms not measured (no phone here).
 - Local checks on cd6dfa7: `test:motion` passed (freeform ik max 17.0 cm, NaN 0); build ok; size JS 246.5 of 248.0 kB, CSS 4.5 of 6.0, mesh 3.29 of 3.43 MiB; smoke: computer baseline matches (mean 1.05, 1.06 % over 8, 0.07 % over 24), phone DIFFERS (mean 1.45, 2.60 % over 8, 0.01 % over 24, max 27). Its diff is the soft darkening around the hooves and under the belly, the intended change, so the phone baseline is renewed from the CI candidate (README "Checks and publishing").
+- CI on 6cc24a1 (job 154751428355): motion, build, size passed; smoke computer matches (mean 1.01, 0.96 % over 8, 0.06 % over 24), phone DIFFERS (mean 1.18, 2.23 % over 8, max 28). `node tools/baselines-from-log.mjs` wrote the CI phone candidate; it differs from the local candidate by 0.69 mean. The computer baseline was kept (it passes; its candidate is printed only on failure and the artifact host is not reachable from here), so its margin is now about 1 % of the 2 % limit: renew it in the next PR that changes the look near the horse.
 - Screenshot-baseline noise (from earlier runs): CI computer mean about 0.5, cells over 8 about 0.25 %, over 24 under 0.1 %; phone 0.7 / 0.00 / 0.00. Limits 2 %, 0.5 %, mean 2.
 
 ## Dead ends
@@ -134,9 +135,10 @@ Improve and merge
 
 ## Next
 
-Standing life is finished on `standing-life` (PR merged when green). Candidates, in order:
-1. Contact occlusion (render P6 in `docs/research/render-perf.md`, the rest of suggested PR 10): about 8 analytic sphere occlusions from the bones multiply the ambient terms of the ground and grass shaders in `src/world/World.js`; verify with standing and gallop screenshots at low sun and noon, and the phone's GPU ms.
-2. Other open items in `docs/IMPROVEMENTS.md` (motion P7 grazing and chewing, P8 pivot turns, P11 slowing into turns; look and render items without a "done" note).
+Contact occlusion is finished on `contact-occlusion` (#42, merged when green). Candidates, in order:
+1. Motion P7 grazing and chewing (`docs/research/motion.md` P7): the graze posture exists (`Actions.js`), but the head does not crop, chew or step between bites.
+2. Motion P8 pivot turns and P11 slowing into turns (`docs/research/motion.md`).
+3. Other open look and render items in `docs/IMPROVEMENTS.md` without a "done" note; measure the phone GPU ms of render P2, P4, P5 and P6 when a phone is at hand (PerfStats).
 
 ## Subagent files
 
