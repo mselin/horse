@@ -643,7 +643,7 @@ function updateCondition(dt) {
   const inhale = THREE.MathUtils.smoothstep(loco.breath, -0.2, 1);
   u.uFlare.value = effort * inhale;
   // the lower jaw (grazing bites and chewing, Actions.js)
-  u.uJaw.value.set(loco.act.o.jaw, loco.act.o.jawSide);
+  u.uJaw.value.set(loco.act.o.jaw, loco.act.o.jawSide, loco.act.o.jawPart);
 }
 
 // ---------------------------------------------------------------------------

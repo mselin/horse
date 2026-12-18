@@ -30,12 +30,14 @@ const sbump = (w, peak) => (w <= 0 || w >= 1 ? 0 : w < peak ? smootherstep(w / p
 const envelope = (t, rise, end, fall) => smootherstep(t / rise) * smootherstep((end - t) / fall);
 const TAU = Math.PI * 2;
 // grazing: how far a fore stands ahead of its rest spot (the fores stand
-// about 30 cm apart fore and aft), and the jaw's swing (rad: about 1 cm at
-// the lips chewing, 3 cm biting)
+// about 30 cm apart fore and aft), and the jaw's swing (rad: the chin drops
+// about 1 cm chewing and 2.5 cm biting, and swings about 1.2 cm sideways;
+// the lips part about 1 cm at a bite and stay together chewing)
 const STAGGER = 0.15;
 const CHEW_OPEN = 0.02;
 const CHEW_SIDE = 0.025;
-const BITE_OPEN = 0.06;
+const BITE_OPEN = 0.05;
+const BITE_PART = 0.025;
 
 const SHOULDER = [FORE.shoulder[0] - SPINE.body[0], FORE.shoulder[1] - SPINE.body[1]];
 const HIP = [HIND.hip[0] - SPINE.body[0], HIND.hip[1] - SPINE.body[1]];
@@ -73,8 +75,9 @@ const ZERO = {
   noCock: false, // no resting hind leg
   creep: 0, // a floor on the speed that keeps the standing logic (m/s): only legs left behind step
   stagger: 0, // the left fore stands this far ahead of its rest spot, the right fore as far behind (m)
-  jaw: 0, // lower jaw opening (rad) and sideways swing (rad, + toward the left), for the coat shader
+  jaw: 0, // lower jaw opening (rad), sideways swing (rad, + toward the left) and lips parted (rad), for the coat shader
   jawSide: 0,
+  jawPart: 0,
   // effort (0-1, both sides) that swells the muscles (muscles.js), on top of
   // the gait's: hindquarters, forehand, back and neck base
   mHind: 0,
@@ -487,7 +490,9 @@ export class Actions {
     const u = j.u;
     if (j.bite) {
       // open over the first 40 %, snap shut, then tear
-      o.jaw = BITE_OPEN * (u < 0.4 ? smootherstep(u / 0.4) : smootherstep((0.5 - u) / 0.1));
+      const open = u < 0.4 ? smootherstep(u / 0.4) : smootherstep((0.5 - u) / 0.1);
+      o.jaw = BITE_OPEN * open;
+      o.jawPart = BITE_PART * open;
       o.jawSide = 0;
       const reach = sbump(u / 0.5, 0.8); // down into the grass, deepest as the teeth close
       const tear = sbump((u - 0.45) / 0.45, 0.3); // a quick jerk up and back

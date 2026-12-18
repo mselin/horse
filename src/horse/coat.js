@@ -45,7 +45,7 @@ export const MANE_COLORS = {
 const VERT_PARS = /* glsl */ `
 uniform vec3 uJiggle;
 uniform float uFlare;
-uniform vec2 uJaw; // lower jaw: open, side (rad; jaw.js)
+uniform vec3 uJaw; // lower jaw: open, side, lips parted (rad; jaw.js)
 uniform vec3 uHeadJ, uHeadU, uHeadV;
 uniform vec3 uNosO, uNosN, uNosL, uNosW;
 uniform vec4 uMuscle[5]; // 0-15 muscle groups, 16-19 load on LF RF LH RH (Locomotion.js)
@@ -133,7 +133,7 @@ if (uFlare > 0.001) {
   transformed += uFlare * ring * (L * dir.x * 0.004 + W * dir.y * 0.0055 + N * 0.0015);
 }
 // the lower jaw turns about the TMJ (jaw.js); normals are left as they are
-if (uJaw.x != 0.0 || uJaw.y != 0.0) transformed += jawWeight(position) * jawMove(position);
+if (uJaw.x != 0.0 || uJaw.y != 0.0) transformed += jawMove(position, jawWeights(position));
 vMats = mats;
 vAoCurv = vec2(aoCurv.x * (1.0 - (0.15 + 0.15 * tension) * smoothstep(0.004, 0.03, sharp.z)), aoCurv.y);
 vRest = restPos;
@@ -593,7 +593,7 @@ export function createCoatMaterial(coatName = 'chestnut') {
     uVeins: { value: 0.5 },
     uJiggle: { value: new THREE.Vector3() },
     uFlare: { value: 0 },
-    uJaw: { value: new THREE.Vector2() },
+    uJaw: { value: new THREE.Vector3() },
     uMuscle: { value: new Float32Array(20) }, // activation per muscle group and side (muscles.js), load per leg
     uBulge: { value: 0.015 }, // metres of swelling at full activation
     uTwitch: { value: new THREE.Vector4() },

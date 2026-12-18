@@ -9,7 +9,7 @@
 
 import * as THREE from 'three';
 import { EAR, EYE, EYE_LID, HEAD, eyeFrame, eyePoint, headPt } from './rig.js';
-import { JAW_GLSL, jawWeight } from './jaw.js';
+import { JAW_GLSL, jawWeights } from './jaw.js';
 
 const DEG = Math.PI / 180;
 const sub = (a, b) => [a[0] - b[0], a[1] - b[1], a[2] - b[2]];
@@ -40,7 +40,7 @@ function rng(seed) {
 const bucket = () => ({ pos: [], tan: [], nrm: [], hair: [], white: [], jaw: [] });
 
 // A curved hair: `segs` line segments, bending from d0 by `bend` per segment toward `toward`.
-function hairLine(b, root, d0, len, toward, bend, segs, { n, width, shade = 1, white = 0, jaw = 0 }) {
+function hairLine(b, root, d0, len, toward, bend, segs, { n, width, shade = 1, white = 0, jaw = [0, 0] }) {
   let p = root, d = nrm(d0);
   const nn = nrm(n);
   for (let i = 0; i < segs; i++) {
@@ -50,7 +50,7 @@ function hairLine(b, root, d0, len, toward, bend, segs, { n, width, shade = 1, w
     b.nrm.push(...nn, ...nn);
     b.hair.push(i / segs, width, shade, (i + 1) / segs, width, shade);
     b.white.push(white, white);
-    b.jaw.push(jaw, jaw);
+    b.jaw.push(...jaw, ...jaw);
     p = q;
     d = nrm(addv(d, sc(toward, bend)));
   }
@@ -63,9 +63,9 @@ const STRAND_VERT_PARS = /* glsl */ `
 attribute vec3 aTan;
 attribute vec3 aHair; // t along the hair, root width (mm), shade
 attribute float aWhite;
-attribute float aJaw; // the root's share of the lower jaw (jaw.js)
+attribute vec2 aJaw; // the root's jaw weights (jaw.js)
 uniform float uViewH;
-uniform vec2 uJaw;
+uniform vec3 uJaw;
 uniform vec3 uHeadJ, uHeadU, uHeadV, uHeadRest;
 varying vec3 vStrandT;
 varying float vCov, vShade, vWhite;
@@ -74,7 +74,7 @@ ${JAW_GLSL}
 // a chin whisker turns with the jaw as a whole (head lines: position + the
 // head's rest position is the rest-space point)
 const STRAND_JAW = /* glsl */ `
-if (aJaw > 0.0) transformed += aJaw * jawMove(position + uHeadRest);
+if (aJaw.x > 0.0) transformed += jawMove(position + uHeadRest, aJaw);
 `;
 const STRAND_VERT = /* glsl */ `
 vStrandT = normalize((modelViewMatrix * vec4(aTan, 0.0)).xyz);
@@ -215,7 +215,7 @@ export function addFacialHairs(horse, { color = '#1c130e' } = {}) {
     roots.push(p);
     const n = [N[i * 3], N[i * 3 + 1], N[i * 3 + 2]];
     const d0 = addv(addv(sc(n, 0.75), sc(u, 0.35)), sc(v, 0.25));
-    hairLine(whisk, p, d0, 0.022 + 0.035 * r() * r(), [0, -1, 0], 0.12, 5, { n, width: 0.26 + 0.12 * r(), shade: 0.85 + 0.3 * r(), white: inBlaze(p), jaw: jawWeight(...p) });
+    hairLine(whisk, p, d0, 0.022 + 0.035 * r() * r(), [0, -1, 0], 0.12, 5, { n, width: 0.26 + 0.12 * r(), shade: 0.85 + 0.3 * r(), white: inBlaze(p), jaw: jawWeights(...p) });
   }
 
   // ---- ear hair: pale tufts filling the hollow of each ear ----
@@ -267,7 +267,7 @@ export function addFacialHairs(horse, { color = '#1c130e' } = {}) {
     g.setAttribute('aTan', new THREE.BufferAttribute(tan, 3));
     g.setAttribute('aHair', new THREE.BufferAttribute(new Float32Array(b.hair), 3));
     g.setAttribute('aWhite', new THREE.BufferAttribute(new Float32Array(b.white), 1));
-    g.setAttribute('aJaw', new THREE.BufferAttribute(new Float32Array(b.jaw), 1));
+    g.setAttribute('aJaw', new THREE.BufferAttribute(new Float32Array(b.jaw), 2));
     if (!mats.includes(mat)) mats.push(mat);
     const l = new THREE.LineSegments(g, mat);
     l.frustumCulled = false;
