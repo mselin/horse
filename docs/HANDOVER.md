@@ -10,16 +10,17 @@ and "Known gaps" at the end of `docs/MOTION-NOTES.md`.
 
 Improve and merge
 
-(Picked: contact occlusion, render P6 in `docs/research/render-perf.md` (:408), the rest of suggested PR 10 in `docs/IMPROVEMENTS.md`. Branch `contact-occlusion` from `main` dd78988. "Improve and merge" authorizes merging this PR (merge commit) once every check is green; owner-only settings are reported, never changed from here; no branch deletion.)
+Then, mid-turn: "Is there better way to improve uniformity and drawing distance of grass? Now the lines and different sets of grass do feel too different in different distances." (screenshot: default orbit view, medium, sun 0.045, canter)
+
+(Picked first, before motion P7: even grass across distance and a longer reach. Branch `grass-uniformity` from `main` 77ae29f. "Improve and merge" authorizes merging this PR (merge commit) once every check is green; owner-only settings are reported, never changed from here; no branch deletion.)
 
 ## Plan
 
-1. Occluders: `Horse.occluders()` fills `World.occUniforms` each frame from the bones: 3 trunk spheres (r 0.3) and a head sphere (r 0.13), placed in rest space and carried by their bones, and 4 upright leg cylinders (R 0.055, sole to elbow/stifle). Check: logged centres inside the trunk and at the head, soles on the ground, standing and galloping. **Done** (standing: trunk spheres at y 1.2, head (1.17, 1.7); gallop: trunk 1.01–1.11, swing soles 0.09–0.17).
-2. Shader: `contactAO(p)` (World.js `OCC_FN`) = product of the sphere and cylinder terms, early-out beyond 3.5 m from the belly sphere, faded 2.5–3.5 m; multiplies only the indirect diffuse of the ground (`CANOPY_LIGHT`) and the grass (`GRASS_LIGHT`) via a global `gAO`. Check: no shader errors; darker ambient under the belly and around the legs, nothing beyond 3.5 m. **Done.**
-3. Screenshots standing and galloping, low sun and noon, before and after. Check: grounded, no edge at 3.5 m, no stray blobs. **Done** (subtle: see Verification).
-4. Cost. **Done** as far as possible here (SwiftShader; phone GPU ms unverified).
-5. `npm run test:motion`, build, size, smoke (new baselines on purpose if the look moves them). Check: all pass. **Done**: all pass locally; on CI the phone frame differed as expected and its baseline is renewed from the CI candidate.
-6. Docs (render-perf.md P6 Status, IMPROVEMENTS row and item 10, README rendering), PR, green, merge, `main` CI and deploy. **Docs done; PR [mselin/horse#42](https://github.com/mselin/horse/pull/42) open**, to merge once green.
+1. Reproduce and measure: default orbit view (medium, sun 0.045) plus a low and a wide view; per distance band, the mean colour and the share of blade pixels (grass on/off). Check: a profile showing where the steps are. **In progress.**
+2. Fix the steps it shows (expected: blade density falls about 6× past the inner tile while width only grows 1.4×; blade colour vs the ground's canopy colour; the blade → comb → ground hand-overs). Check: the profile changes smoothly with distance; no new popping (FADE_FN fades kept).
+3. Longer reach, if the budget allows. Check: frame time within noise of before (SwiftShader), triangle count noted.
+4. `npm run test:motion`, build, size, smoke (baselines renewed from CI on purpose). Check: all pass.
+5. Docs (README world, IMPROVEMENTS, grass research note), PR, green, merge, `main` CI and deploy.
 
 ## Established
 
