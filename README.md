@@ -205,7 +205,8 @@ browser and the quality in use.
      flow coherence fades the lobes out
    - **muzzle**: light wraps round the terminator on the bare skin, wider in
      red, like light scattered under thin skin; sparse short hairs over it;
-     moist, glossy nostril rims and lip line
+     moist, glossy nostril rims and lip line; the inner faces of the mouth
+     slit are dark, so lips parted at a bite open on a dark gap
    - **veins**: the facial, jugular, spur, cephalic and saphenous veins are
      snapped onto the skin at bake time; a fine noise network covers the
      belly, inner legs and face. Both are bump-mapped and stand out more with
@@ -302,7 +303,9 @@ browser and the quality in use.
      procedural gaits.
    - **Actions** (`Actions.js`, `loco.perform(name)`) lay a pose on top of
      the gait, one at a time, blended in and out: graze and an alert look
-     (postures that hold until ended), a head toss and a shake, a buck and a
+     (postures that hold until ended; grazing bites, tears and chews at the
+     published rates, sweeps the head slowly and steps now and then with the
+     fores staggered), a head toss and a shake, a buck and a
      leap timed to the canter's footfalls (the buck starts at the first
      hind's lift-off, the croup rises 20–25° about the planted fore while
      the neck holds the poll near withers height), and
@@ -362,7 +365,10 @@ browser and the quality in use.
      every distance instead of thick in front and thin behind. Squares out
      of view are skipped, and past 16 m four squares are drawn as one.
      About 42k / 76k / 104k blades are drawn (`low` / `medium` / `high`),
-     and blades are rounded across their width on both faces
+     and blades are rounded across their width on both faces. The horse
+     pushes the grass aside, and a grazing head parts it: blades near the
+     lowered muzzle lean away and those under it are pressed down, so no
+     blade stands through the face
    - the blades end raggedly at 26–31 / 37–44 / 45–53 m from the camera
      (`low` / `medium` / `high`): whole clumps sink, and small fan-shaped
      clumps come up in their place. Blades thinner than a pixel are drawn
@@ -451,7 +457,9 @@ request). Security problems can be reported privately: see
 `preview.html` is a development page for inspecting the sculpt
 (`?view=side|front|back|top|q34|head|eyeclose|muzzle|ear…`, `?gait=gallop&t=2`,
 `?blink=0..1` to hold the lids part-closed, `?flare=0..1` to hold the nostrils
-flared, `?nohair` to leave out mane and tail, `?bulge=0.02` to set the
+flared, `?jaw=open,side,part` to hold the lower jaw open and to the side
+and the lips parted (radians, e.g. `?jaw=0.05,0,0.025` for a bite), `?nohair`
+to leave out mane and tail, `?bulge=0.02` to set the
 muscle swelling in metres and `?bulge=0` to turn it off, `?blaze=0` to hide
 the blaze, `?bakefile` to load the mesh from the built file rather than
 bake it, `?lbs` to skin with plain linear blend skinning for comparison).

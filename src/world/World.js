@@ -539,9 +539,18 @@ export class World {
       uD0: { value: D0 },
       uCS: { value: CS },
       uHorse: { value: new THREE.Vector3() },
+      // The head parts the grass where it is down in it: a capsule from the middle of the
+      // head to the muzzle (centre, radius at each end; Horse.occluders() sets it, far off
+      // until then). Blades near it lean away, those under it are pressed down to just
+      // below it. Only blades that reach its underside within 0.7 m of the muzzle are
+      // touched, so with the head up, or away from it, the field skips the test alike.
+      uHeadG: { value: new THREE.Vector4(0, -9, 0, 0) },
+      uMuzG: { value: new THREE.Vector4(0, -9, 0, 0) },
       uPx: { value: 1e-3 }, // width of a pixel per metre of distance, set each frame
       uFade: { value: FADE },
     };
+    // Horse.occluders() fills these two
+    this.grassHead = [this.grassUniforms.uHeadG.value, this.grassUniforms.uMuzG.value];
     const compile = (sh) => {
       Object.assign(sh.uniforms, this.grassUniforms, this.hazeUniforms, this.occUniforms);
       sh.vertexShader = sh.vertexShader
@@ -552,6 +561,7 @@ export class World {
           attribute vec4 aMeta;
           uniform float uTime, uEdge, uP, uD0, uCS;
           uniform vec3 uHorse;
+          uniform vec4 uHeadG, uMuzG;
           uniform vec2 uWind;
           uniform float uSunSin, uPx;
           varying float vGH, vCov;
@@ -633,6 +643,19 @@ export class World {
           // the horse pushes grass aside
           vec2 dh = wpos - uHorse.xz;
           bend += normalize(dh + 1e-4) * smoothstep(1.2, 0.25, length(dh)) * 0.9;
+          // the head parts it (uHeadG)
+          if (h > min(uHeadG.y - uHeadG.w, uMuzG.y - uMuzG.w) && distance(wpos, uMuzG.xz) < 0.7) {
+            vec3 hd = uMuzG.xyz - uHeadG.xyz;
+            float ht = clamp(dot(wpos - uHeadG.xz, hd.xz) / max(dot(hd.xz, hd.xz), 1e-4), 0.0, 1.0);
+            vec3 hc = uHeadG.xyz + hd * ht;
+            float hr = mix(uHeadG.w, uMuzG.w, ht);
+            vec2 dm = wpos - hc.xz;
+            float dd = length(dm);
+            float low = hc.y - hr;
+            float into = clamp((h - low) / 0.06, 0.0, 1.0);
+            bend += dm / max(dd, 1e-3) * (1.0 - smoothstep(hr * 0.5, hr + 0.12, dd)) * into * 1.1;
+            h = mix(h, min(h, max(low, 0.015) * 1.6), (1.0 - smoothstep(hr * 0.6, hr * 1.1, dd)) * into);
+          }
           float bl = length(bend);
           if (bl > 1.1) bend *= 1.1 / bl;
           // curved blade: offset grows with t^2, height drops to keep the length

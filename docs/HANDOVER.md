@@ -10,19 +10,25 @@ and "Known gaps" at the end of `docs/MOTION-NOTES.md`.
 
 Improve and merge
 
-Then, mid-turn: "Is there better way to improve uniformity and drawing distance of grass? Now the lines and different sets of grass do feel too different in different distances." (screenshot: default orbit view, medium, sun 0.045, canter)
+(The answer to "Want me to merge the grazing pull request into main?" on PR #44, branch `grazing`, head e8b01c2. This says merge: improve, wait for green, then merge with a merge commit.)
 
-(Picked first, before motion P7: even grass across distance and a longer reach. Branch `grass-uniformity` from `main` 77ae29f. "Improve and merge" authorizes merging this PR (merge commit) once every check is green; owner-only settings are reported, never changed from here; no branch deletion.)
+Earlier task on this branch: "Yes, please do" (grazing and chewing, motion P7); its plan steps 1–6 are done (bite cycle, sealed-lip shader jaw, steps between bites, docs, PR green).
 
 ## Plan
 
-1. Reproduce and measure: default orbit view (medium, sun 0.045) plus a low and a wide view; per distance band, the mean colour and the share of blade pixels (grass on/off). Check: a profile showing where the steps are. **Done:** at 16 m, 1.8 m high, sun behind (medium), blade share 80 % at 6–8 m, 50 % at 14–17 m, 57 % at 28–33 m, 3 % past 48 m; luminance sd 44 near, 29 at 20–24 m, 13 at 28–33 m (cliff where blades end), 9–12 beyond; the gaps show ground lit as a flat floor, 1.7× darker than sun-facing blades.
-2. Fix the steps it shows. Check: the profile changes smoothly with distance; no new popping. **Done:** chunked world-grid grass with distance LOD (Established, "Grass now"); medium user view L 104–133 in every band, blade share 71–87 % from 6 to 40 m (was 80 → 50 % at 14 m, blades ended near 30 m); pop model 0 pops / 0 missed on all shots at low, medium and high.
-3. Longer reach, if the budget allows. Check: frame time within noise of before (SwiftShader), draw calls and triangles noted. **Reach done** (medium blades end at 37–44 m, was 24–31; combs at 53–69 m, was about 43–56); **Cost measured:** SwiftShader frame +11–20 % against `main`, all of it vertex work (Verification); kept, with a cheaper far blade left as follow-up.
-4. `npm run test:motion`, build, size, smoke (baselines renewed from CI on purpose). Check: all pass. **Local:** motion, build, size pass; smoke differs only in the two baselines (expected); renewed from the CI log (PR #43).
-5. Docs (README world, IMPROVEMENTS, grass research note), PR, green, merge, `main` CI and deploy.
+1. Baseline: grazing in the real scene (main app, `?capture`, muzzle close-up `shot=9` and low side `shot=0`). Check: captures show where blades meet the head. **Done:** `$S/gg/sheet-base.png`; some blades and a flower head cross the lower muzzle, the body push (1.2 m round the root) does not reach the head.
+2. The grass parts around the muzzle: the grass vertex shader bends blades away from the lower head and presses down those under it, faded by how low the head is. Check: no blade tips through the face in the captures; grass cost unchanged within noise. **Done:** Horse.js `GRASS_HEAD` capsule (headPt(0.28, 0.08) r 0.11 → headPt(0.5, 0.09) r 0.07) → World.js `uHeadG`/`uMuzG`; same-frame on/off captures `$S/gg/cmp-ab4.png` show the lower muzzle clear of blades. Skipped unless the blade reaches the capsule's underside and is within 0.7 m of the muzzle (coherent branch), so the head-up field pays one compare.
+3. If time: the parting at a bite reads as a dark mouth, not brown stair-steps (cavity shading in the slit). Check: below and side jaw captures. **Done:** coat.js `gCav` (within 3–6 mm of the mouth line, faces across or along the line, not out to the side, the front of the lips left) darkens albedo, direct light (×0.15) and ambient (×0.25); key `horse-coat-v11`. `$S/jaw4/zoom.png`: the bite gap is dark, the stepped faces mostly so; the notches behind the corner (pre-existing) remain.
+4. `npm run test:motion`, build, size (≤ 250.0 kB JS), smoke. Check: all pass. **Done:** all pass (Verification).
+5. Docs (README grass, MOTION-NOTES, motion P7), HANDOVER finished state, push, wait for green, merge. Check: merged, main's checks and "Publish the horse" green. **Done on the branch:** docs and this file; the merge follows green checks.
 
 ## Established
+
+- **Grazing (this task):** `Actions.graze` neck −2.15e, pitch −0.08e, and the neck 1.5e·yaw² lower again when it swings sideways (a swung, lowered neck lifts the muzzle: lip at bites was up to 8.4 cm). Jaw cycles at 1.4 Hz (84/min taken as all cycles); a cycle is a bite (open `BITE_OPEN` 0.05 rad, lips parted `BITE_PART` 0.025, small tear) only with the muzzle down (e > 0.85) and no step; otherwise a chew (open 0.02, side 0.025, rotary, side switches every ~12 cycles). Bites: 55 % per cycle but never more than two chews in a row (plain 50–60 % coin flips gave 27–46 bites/min by seed). Steps: `creep` speed with `stagger` 0.15 (fore `standOff` ±side) every 3–8 s (`c.nextStep`); breakover is eased off (`leg.boKeep`, Locomotion.js ~:752) on a leg that will stay planted, or it lifts its heel and snaps flat (24 mm in one frame). This touches every stop.
+- **Jaw (`src/horse/jaw.js`):** rotation about the TMJ head-frame (0.085, 0.04): da = −o·b − s·z, db = o·a, dz = s·a with o = turn·open − lag·part, s = turn·side. `jawWeights` → [turn, lag]: turn rises across a band around the mouth line `b = 0.106 − 0.1(a − 0.51)` from `GAP + SEAL` (0.004 + 0.025) above it, so the upper lip turns with the jaw and the lips stay sealed while chewing (a real horse chews with closed lips); the band widens behind the corner (0.456, 0.1114) and a ramus plane (n (0.9594, −0.2822) through (0.07, 0.04), ±0.0125) cuts it off at the back, off below b 0.21–0.26. lag = the upper-lip share of turn, only from 0.5 cm to 5 cm in front of the corner and away from the midline seam: `part` holds that lip back, so the lips part at a bite in front of the corner only. Normals unchanged; the depth material skips it. Whiskers get `aJaw` = `jawWeights` at the root (FacialHairs.js, `uHeadRest`). Keys `horse-coat-v11`, `horse-strand-v2`. `preview.html?jaw=open,side,part` freezes it.
+- **Grass and head (this task):** `GRASS_HEAD` (Horse.js) is a capsule carried by the head bone, headPt(0.28, 0.08) r 0.11 → headPt(0.5, 0.09) r 0.07; `horse.occluders(…, world.grassHead)` writes it into `uHeadG`/`uMuzG` each frame (main.js, both calls). The grass shader bends blades away from its axis and presses those under it down to 1.6× its underside, only for blades taller than the underside and within 0.7 m of the muzzle. Long notes are JS comments: GLSL text ships in the bundle verbatim.
+- **Mouth slit (this task):** coat.js `gCav` = muzzle × within 3–6 mm of the lip line × faces across the line (|N·v| 0.45–0.8) or along it where the mesh steps (|N.z| < 0.3–0.6, a < 0.5), from a 0.43–0.45: albedo → dark red-brown (0.7), direct light × (1 − 0.85 gCav), ambient × (1 − 0.75 gCav), moisture off.
+- Grazing numbers (search summaries, not fetched): bites 37–58/min, fewer on taller sward (NZ racehorse turf study, uknowledge.uky.edu igc 1993 s37); chews 84/min on pasture, 69 on hay (chew sensor, pubmed 32303328); "a step or two every 3 to 8 seconds" (horsecognition blog 2013, informal); jaw opens towards the balancing side, closes towards the chewing side, lateral 4–30 mm, mean about 12 mm (Bonin thesis, MSU 2001).
 
 - **Project:** a procedurally sculpted, rigged and animated horse in three.js/WebGL2, built entirely in code. GPL-3.0-or-later. Live at https://mselin.github.io/horse/ (README.md:1, LICENSE).
 - **Pipeline** (README.md:73–197): rig on anatomical landmarks (`src/horse/rig.js`) → SDF sculpt (`anatomy.js`, `sdf.js`) → Surface Nets bake in a worker (`bake.js`, `mesher.js`), head meshed finer and zipped to the body (`stitch.js`; `HEAD_CUT_X` bake.js:17, `HEAD_CELL_SCALE` bake.js:20) → coat shader (`coat.js`) → locomotion (`gaits.js`, `Locomotion.js`) → hair (`Hair.js`) → world (`main.js`).
@@ -68,44 +74,23 @@ Then, mid-turn: "Is there better way to improve uniformity and drawing distance 
 - **Head-swing measurements** (gallop #11, canter #13): figures and method in `docs/VIDEO-REFERENCE.md`. Only differential measures (head above withers) are camera-independent; footage withers height carries camera motion.
 - **Scratch tools** (this session's scratchpad `/tmp/claude-0/-home-user/d50c5ecc-…/scratchpad`, not in the repo): `tools/csil.sh name [gp] [speed]` does the same for the canter (25 frames a stride, contact from the LH stance flags); `tools/strides.py` (same arguments as `headbob.py`) fits the stride sine per stride and over all frames; `tools/gsil.sh name [gp] [speed]` captures our gallop at 25 fps (11 frames a stride, `?nohair`, mirrored) and runs `tools/headbob.py`; `heights.mjs gait speed key=val…` gives skeleton heights by phase; the no-reload Vite server is `vite.nohmr.mjs` on port 5174.
 - **Contact occlusion** (this task): the scene's only ambient is `HemisphereLight(…, 0.25)` (World.js, Lambert ignores `scene.environment`), so on open ground the ambient is about 25 % of the light at low sun and 6–8 % at noon. The darkening is therefore subtle in sunlight and strongest inside the horse's own shadow. Physical sizes: about 17 % less sky under the belly; a leg hides about 18 % at 10 cm, 5 % at 30 cm, under 1 % at 1 m. Kept physical, not boosted.
-- **History** (`git log --first-parent main`):
-  - #1 procedural Thoroughbred (sculpt, rig, gaits, mane/tail, scene)
-  - #2 GPL licence
-  - #3 flowing motion (sprung trunk, swing retraction, leg-by-leg gait changes)
-  - #4 head and face (separate fine head mesh, nostrils, lips, eyes, blinks)
-  - #5 footage-measured gaits (canter timing and rocking)
-  - #6 slow motion (1–16×), gallop from footage, performance overlay
-  - #7 trot tracks up, hind-leg artefact removed
-  - #8 hock opens with the stifle in stance; longer walk stride
-  - #9 canter rocking about the hindquarters, low neck, hind follow-through, leads and flying changes; gait-timing head-position fix
-  - #10 handover docs
-  - #11 gallop neck swings as far as in the footage (`nod` 0.45, `nodPeak` 0.6)
-  - #12 Gait dropdown follows the gait; smoke test checks it
-  - #13 canter head swing re-measured: already matches the footage (docs only)
-  - #14 touch controls, browser and device checks, auto low quality on phones
-  - #15 prairie grass: clumped curved blades, light through the grass, ground, hills and haze to match
-  - #16 exposure follows the light (sky gain, incident-light meter, capped bloom); distant grass (ragged field edge, 1 px blades, canopy ground, cloud shadows, hills with draws and brush, one haze)
-  - #17 far grass: comb clumps out to about 55 m, grass and bush fringe on the hill skylines (merge e9dde0c)
-  - #18 grass back faces rounded outward; fuller near grass on `low` (merge ebd099e)
-  - #19 improvement research (`docs/IMPROVEMENTS.md`, `docs/research/`); #20 grass keyed to the camera (ccf667a); #22 grass-popping research (0ee4ea8); #23 grass grows in and sinks instead of popping (f53445b)
-  - #21 CI hardening (bfc7bfa): tested `dist/` deployed by a deploy-only Pages job; its first `main` run 46623984753 deployed on the first try
-  - #25 CSP and referrer `<meta>`, lil-gui stylesheet as a file and its theme fixed, `stats.js` without `innerHTML`, `rolldownOptions` (0aea7ea)
-  - #28 motion quick wins: turn lean at the physical angle about the ground, gallop pitch with speed, speed steps with the stride, flatter gallop pastern (7fac9de)
-  - #26 smoke-test screenshots as a CI artifact
-  - #29 freeform mode: grazing, kicks, bucks at random (30cc18f); #30 back and muscles move with the legs (ca74e08)
-  - #31 random freeform gait changes every 5 s–1 min (8d7c602); #32 startup overlap and mane/tail LOD (e9d2ccd)
-  - #33 look shaders: coat strands, muzzle, facial hairs (7c3cfea); #27 Dependabot html-validate 11.22.1, playwright 1.65.1 (c5f05f6)
-  - #34 precomputed bake per quality, own codec (d3a07ca); #35 CoR skinning (de5fed6); #36 sharp-SDF normals and load tension (e9ddb10)
-  - #37 screenshot baselines (add3ea9); #38 HANDOVER refresh (8483bf8); #39 acceleration and braking posture (b602451)
+- **History:** `git log --first-parent main` (#1 sculpt and gaits … #43 chunked grass, ccd9e97).
 
 ## Changes
 
-- `grass-uniformity` (from `main` 77ae29f): plan (dade4fe); chunked grass, combs on the shared end, quality reach and density (`src/world/World.js`, `src/main.js`), stats row "Grass … blades drawn" (`src/stats.js:153`), `tools/grass-pop-check.mjs` rewritten for the chunks (runs the real `placeGrass`) (bec5a28); docs: README world section, `docs/research/grass-popping.md` "Chunked field", render-perf P5 status, IMPROVEMENTS P5 row.
-- Merged before this task: #42 contact occlusion (77ae29f), #41 standing life (dd78988), #40 gallop footfalls (7cfa9e9) and earlier; details in git.
+- `grazing` (from `main` ccd9e97), PR #44: plan c2e7d65; jaw shader, graze cycle, steps, breakover gate 69f4a9d; sealed-lip jaw 72eacc4; docs and size budget e8b01c2 (`tools/size-check.mjs` JS 248 → 250 kB gzip on purpose, +1.9 kB); grass parted by the head and dark mouth slit (last commit; Horse.js, main.js, World.js, coat.js, README, MOTION-NOTES, motion P7, IMPROVEMENTS).
+- Merged before this task: #43 even grass with a longer reach (ccd9e97), #42 contact occlusion (77ae29f), #41 standing life (dd78988) and earlier; details in git.
 
 ## Verification
 
-- Band profile (`$S/grass-prof.cjs`, capture mode, user view 16 m / 1.8 m / A 0, grass on vs off): medium L 104–133 in every band, sd 41 → 24 over 10–40 m, blade share 71–87 % at 6–40 m, 68 % at 40–48 m, 44 % at 48–58 m, combs 15 % at 58–70 m; near 4–6 m about 50 % (ground between tufts, left as is). Low 42,030 drawn / 43 chunks, grass to about 40 m; high 103,029 / 64, to about 70 m. Screenshots into the sun, noon, low and 12 m up: no seams or repeats; from above the field ends raggedly at about 40 m (combs drop out in steep views, as before).
+- This task, probe `$S/graze-stats.mjs 60 <seed>` (55 s window), seeds 5 7 11 23 31 99: bites 39–48/min (source 37–58), chew-only cycles 36–45/min, jaw cycles 84/min, lip at bites 3.4–5.4 cm, jaw max 0.060 / side 0.025 rad (0.050 after `BITE_OPEN` 0.05: seeds 7 and 23 bites 40.4/min, lip 3.4–5.1 cm, steps 4.3–8.9 s, toe 2.95 mm), LF−RF ±0.29–0.32 m, step intervals 4.3–9.0 s, worst stance hoof move 2.95 mm/frame (heel lift before a real lift-off). `node --check` on all changed files.
+- Jaw captures (`$S/jaw-shot.cjs`, preview, views side/front/q/below/head, jaws 0 · bite 0.05,0,0.025 · chew 0.02,0.025,0 · 0.08,0,0.04 stress), with and without hair: chewing keeps the slit as closed as at rest; a bite shows a narrow dark parting in front of the corner, a few stretched ridges along the lower lip from below and a faint glint at the lower lip from the front; the chin whiskers move with the jaw. At jaw 0 the mesh (also on `main`) already shows streaky shading at the corner and the slit from below.
+- Local: `test:motion` passes (stand slip 0.2 cm, freeform both runs pass), build passes, size js 249.5 of 250.0 kB, css 4.5 of 6.0; smoke passes with both baselines matching (computer mean 0.56, phone 0.68).
+- Head parts the grass: `$S/graze-grass.cjs` same-frame captures with the capsule on and off (y −9), views side, front, q, far at t 4 s: `$S/gg/cmp-fin.png` shows blades and a flower crossing the lower muzzle without it and the muzzle clear with it. Capsule at t 4: head (1.028, 0.31, −0.113) r 0.11, muzzle (1.041, 0.092, −0.146) r 0.07.
+- Dark slit: `$S/jaw-shot.cjs` bite 0.05,0,0.025 below and side, `$S/jaw4/zoom.png` old vs new: the bite gap reads dark, the stair-steps mostly dark; at rest the mouth line is a darker line. The pre-existing notches behind the corner remain.
+- Local after both: `test:motion` passes (freeform 43 changes, ik max 17.2 cm, NaN 0), build passes, size JS 249.9 of 250.0 kB (long GLSL comments moved to JS), CSS 4.5 of 6.0, bake 3.29 of 3.43 MiB; smoke passes (computer mean 0.51, cells over 8 0.22 %, phone 0.69).
+- Unverified: CI; phones and real GPUs (grass cost of the head test not timed; the head-up path is one compare per blade vertex); a capture against grazing footage (none measured).
+- Grass (#43, merged; full notes in `docs/research/grass-popping.md`): band profile (`$S/grass-prof.cjs`, capture mode, user view 16 m / 1.8 m / A 0, grass on vs off): medium L 104–133 in every band, sd 41 → 24 over 10–40 m, blade share 71–87 % at 6–40 m, 68 % at 40–48 m, 44 % at 48–58 m, combs 15 % at 58–70 m; near 4–6 m about 50 % (ground between tufts, left as is). Low 42,030 drawn / 43 chunks, grass to about 40 m; high 103,029 / 64, to about 70 m. Screenshots into the sun, noon, low and 12 m up: no seams or repeats; from above the field ends raggedly at about 40 m (combs drop out in steep views, as before).
 - Pop model (`node tools/grass-pop-check.mjs`, five 3 s shots): 0 blade pops, 0 comb pops, 0 missed at medium (60 fps), low and high (30 fps). Hard mode (every test a step) at medium 60 fps: trot 8,805 / gallop 24,591 / canter 3,065 / orbit 4,101 blade pops/s, so the tool catches pops. In view about 32k blades on medium from 71–77k placed (old field about 15.8k in view from 76k).
 - Frame-time A/B (`$S/grass-cost.cjs`, SwiftShader, sequential, medians of 6 × 8 frames, grass on − off; table in `grass-popping.md`): whole frame `low` +11–18 %, medium +12–20 % at 640×400; medium default view +5 % at 1280×800. The extra grass time is 73–91 ms at 320×200, 640×400 and 1280×800 alike, so it is vertex work (the old field dropped off-view blades at the first test). Draw calls +32–48; triangles medium −5 to +2 %, `low` grass +7–23 %; `placeGrass` about 0.01 ms. GPU and phone cost unmeasured.
 - Local: `test:motion` passes, build passes, size js 247.6 of 248.0 kB, css 4.5 of 6.0; smoke: everything passes except the two baselines (computer mean 8.9, phone 8.7: the grass now reaches the hills). CI run on a80ee19 failed only on those two; renewed from its candidates with `tools/baselines-from-log.mjs`.
@@ -133,15 +118,12 @@ Then, mid-turn: "Is there better way to improve uniformity and drawing distance 
 - Hind duty 0.21 at 16 m/s from the reach model alone (P10 hind): a wider hind cap margin gains at most 0.01 of duty; the limit is the trunk motion (Established, "Hind reach at the gallop").
 - Gallop trunk pitch from footage: only `seg03` is side-on; the other gallop clips cannot separate pitch from neck motion.
 - Skin twitch looks: concentric rings from a point (read as a raindrop) and one set of parallel ridges 8 cm apart (read as ribs on a thin horse). Three crossing ripples read as a shiver.
+- Open-slit jaw (lower lip only, upper lip fixed): opening the slit showed its flat stair-step inner faces as a dark box, the corner tore into streaks and from below the blocky inside showed. Replaced by sealed lips that part only in front of the corner.
 - Two no-reload Vite servers at once: the second took another port and the shots came from the first (old code). The scratch config now has `strictPort: true`.
 
 ## Next
 
-Even grass is finished on `grass-uniformity` (merged when green). Candidates, in order:
-1. Motion P7 grazing and chewing (`docs/research/motion.md` P7): the graze posture exists (`Actions.js`), but the head does not crop, chew or step between bites.
-2. Motion P8 pivot turns and P11 slowing into turns (`docs/research/motion.md`).
-3. A cheaper blade for the far 8 m squares (render P5 rest), cross-faded so the switch does not pop; measure on a GPU.
-4. Other open look and render items in `docs/IMPROVEMENTS.md` without a "done" note; measure the phone GPU ms of render P2, P4, P5 and P6 when a phone is at hand (PerfStats).
+Finished state: grazing with bites, chews and steps, the grass parting round the lowered head and a dark mouth slit, merged from PR #44 (the user said "Improve and merge"). Candidate next tasks: adaptive pixel ratio from frame time (render P4, Tier 2 in IMPROVEMENTS), pivot turns about the forehand (motion P8), eye iris parallax and wet lid line (look 7), licking or chewing at rest (P7 leftovers), the jagged notches behind the mouth corner (mesh, also on `main`), timing the grass head test on a real GPU. The JS budget has 0.1 kB left: the next feature needs a deliberate raise in `tools/size-check.mjs` or a saving.
 
 ## Subagent files
 

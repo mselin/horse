@@ -642,6 +642,8 @@ function updateCondition(dt) {
   const effort = Math.min(1, 0.12 + 0.55 * state.sweat + 0.8 * Math.max(0, Math.min(1, (v - 4) / 9)));
   const inhale = THREE.MathUtils.smoothstep(loco.breath, -0.2, 1);
   u.uFlare.value = effort * inhale;
+  // the lower jaw (grazing bites and chewing, Actions.js)
+  u.uJaw.value.set(loco.act.o.jaw, loco.act.o.jawSide, loco.act.o.jawPart);
 }
 
 // ---------------------------------------------------------------------------
@@ -672,7 +674,7 @@ if (params.has('sim')) {
     hair.update(1 / 60, vel, world.sunDir.clone().negate());
     updateCondition(1 / 60);
     updateCamera(1 / 60);
-    horse.occluders(world.occUniforms.uOccS.value, world.occUniforms.uOccL.value);
+    horse.occluders(world.occUniforms.uOccS.value, world.occUniforms.uOccL.value, world.grassHead);
     world.update(1 / 60, focus, horse.group.position, camera);
   }
   if (params.has('freeze')) loco.update = () => {};
@@ -732,7 +734,7 @@ function frame() {
   updateCondition(dt);
   facial.update(camera);
   updateCamera(dt);
-  horse.occluders(world.occUniforms.uOccS.value, world.occUniforms.uOccL.value);
+  horse.occluders(world.occUniforms.uOccS.value, world.occUniforms.uOccL.value, world.grassHead);
   world.update(dt, focus, horse.group.position, camera);
   grade.uniforms.uTime.value = clock.getElapsed();
 

@@ -329,7 +329,11 @@ export class Locomotion {
     // (an action can hold the horse to a slower speed, or halt it)
     // Speeding up is capped by grip from a stand and by power at speed: about
     // 4.5 m/s², falling as 20 / v above 4.4 m/s (1.5 m/s² near a full gallop).
-    const want = Math.min(this.targetSpeed, this.act.o.speedCap);
+    // (a grazing horse creeps on a step at a time: `creep` is a floor on the
+    // speed that keeps the standing logic below, so only legs left behind
+    // step)
+    const creep = this.act.o.creep;
+    const want = Math.max(Math.min(this.targetSpeed, this.act.o.speedCap), creep);
     const up = want > this.speed;
     const rate = up ? Math.min(4.5, 20 / Math.max(this.speed, 1)) : 4.2;
     const aMean = dt > 0 ? clamp(want - this.speed, -rate * dt, rate * dt) / dt : 0;
@@ -401,11 +405,15 @@ export class Locomotion {
     for (const k in g.phase) ph[k] = g.phase[k] + ((g.phaseFast ?? g.phase)[k] - g.phase[k]) * sv;
 
     // standing / stopping logic
-    const stopping = want < 0.05 && v < 0.6;
+    const stopping = (want < 0.05 || (creep > 0 && want <= creep)) && v < 0.6;
     let anyFar = false;
     this.root.updateMatrixWorld(true);
     for (const leg of this.legs) {
-      const n = _v.copy(leg.restToe).applyMatrix4(this.root.matrixWorld);
+      // an action can set a fore ahead of the other (the grazing stance)
+      leg.standOff = leg.fore ? -leg.side * this.act.o.stagger : 0;
+      const n = _v.copy(leg.restToe);
+      n.x += leg.standOff;
+      n.applyMatrix4(this.root.matrixWorld);
       leg.neutralDist = Math.hypot(n.x - leg.toe.x, n.z - leg.toe.z);
       if (!leg.stance || leg.neutralDist > 0.07) anyFar = true;
     }
@@ -473,7 +481,7 @@ export class Locomotion {
       leg.leadOff += ((leg.side === this.lead ? 1 : -1) * p.leadReach - leg.leadOff) * Math.min(1, dt * 3);
       // braking, the hinds land further under the trunk
       const under = leg.fore ? 0 : POSTURE.under * Math.max(-this.aLong, 0);
-      const wantCentre = leg.restCoffinRel + (stopping ? 0 : (p.stanceShift[leg.key] + leg.leadOff) * mv + under);
+      const wantCentre = leg.restCoffinRel + leg.standOff + (stopping ? 0 : (p.stanceShift[leg.key] + leg.leadOff) * mv + under);
       const half = Math.min(travel / 2, X * 0.95);
       const centre = clamp(wantCentre, -X + half, X - half);
       leg.landRel.set(leg.pivot[0] + centre + half, leg.toeToCoffin[1], leg.restToe.z);
@@ -741,7 +749,12 @@ export class Locomotion {
       if (leg.stance) {
         const cocked = leg.name === this.cockLeg ? this.cock : 0;
         // (a stomp lifts the hoof toe down and brings it down on the same spot)
-        const bo = leg.hold ? -0.6 * cocked - 0.4 * leg.stomp : -p.breakover * smootherstep((leg.s - 0.6) / 0.4);
+        // (no breakover on a leg that will stay planted when its stance ends:
+        // it would lift its heel and snap flat again; eased, as the
+        // neutral distance can cross the limit during the stance)
+        const keep = stopping && leg.neutralDist < 0.07 ? 0 : 1;
+        leg.boKeep = (leg.boKeep ?? 1) + (keep - (leg.boKeep ?? 1)) * Math.min(1, dt * 10);
+        const bo = leg.hold ? -0.6 * cocked - 0.4 * leg.stomp : -p.breakover * leg.boKeep * smootherstep((leg.s - 0.6) / 0.4);
         leg.hoofPitch = bo;
         const cx = leg.toeToCoffin[0] * Math.cos(bo) - leg.toeToCoffin[1] * Math.sin(bo);
         const cy = leg.toeToCoffin[0] * Math.sin(bo) + leg.toeToCoffin[1] * Math.cos(bo);

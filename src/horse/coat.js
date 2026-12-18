@@ -20,6 +20,7 @@ import * as THREE from 'three';
 import { HEAD, headPt, BONE_DEFS } from './rig.js';
 import { NOSTRIL } from './anatomy.js';
 import { corShader } from './cor.js';
+import { JAW_GLSL } from './jaw.js';
 
 export const COATS = {
   bay: { body: '#6a3317', dark: '#3a190b', points: '#0f0b0a', sheen: '#c08a6a', dapple: 0.25, skin: '#1d1918', hoof: '#2a2522' },
@@ -44,6 +45,8 @@ export const MANE_COLORS = {
 const VERT_PARS = /* glsl */ `
 uniform vec3 uJiggle;
 uniform float uFlare;
+uniform vec3 uJaw; // lower jaw: open, side, lips parted (rad; jaw.js)
+uniform vec3 uHeadJ, uHeadU, uHeadV;
 uniform vec3 uNosO, uNosN, uNosL, uNosW;
 uniform vec4 uMuscle[5]; // 0-15 muscle groups, 16-19 load on LF RF LH RH (Locomotion.js)
 uniform float uBulge;
@@ -60,6 +63,7 @@ varying vec3 vRest;
 varying vec3 vRestN;
 varying vec4 vRestT; // rest flow; w: its coherence (bake.js)
 varying vec4 vVein;
+${JAW_GLSL}
 `;
 
 // Muscle bulge (rest space, before skinning): the vertex's muscle group
@@ -128,6 +132,8 @@ if (uFlare > 0.001) {
   vec2 dir = e / max(rho, 1e-4);
   transformed += uFlare * ring * (L * dir.x * 0.004 + W * dir.y * 0.0055 + N * 0.0015);
 }
+// the lower jaw turns about the TMJ (jaw.js); normals are left as they are
+if (uJaw.x != 0.0 || uJaw.y != 0.0) transformed += jawMove(position, jawWeights(position));
 vMats = mats;
 vAoCurv = vec2(aoCurv.x * (1.0 - (0.15 + 0.15 * tension) * smoothstep(0.004, 0.03, sharp.z)), aoCurv.y);
 vRest = restPos;
@@ -171,6 +177,7 @@ float gHair = 0.0;     // weight of the hair lobes (hairy, not wet or dirty)
 float gStrand = 1.0;   // per-strand lobe breakup (close range)
 float gGapOcc = 1.0;   // light lost in the gaps between strands (close range)
 float gSkin = 0.0;     // bare skin: wrapped diffuse
+float gCav = 0.0;      // inside the mouth slit
 float gWrap = 0.0;     // how far the light wraps (by curvature)
 vec3 gHairT = vec3(0.0); // view-space hair flow, root to tip, in the surface
 
@@ -294,6 +301,10 @@ vec3 bumpNormal(vec3 n, float h) {
 }
 `;
 
+// The mouth slit's inner faces (gCav: within 3-6 mm of the lip line, facing across
+// it, or along it where the mesh steps, not out to the side; the front of the lips
+// left out) are shaded like the inside of a mouth: dark albedo, little direct or
+// ambient light. Lips parted at a bite then open on a dark gap, not on lit skin.
 const COLOR_MAIN = /* glsl */ `
 float mCoat = vMats.x, mHoof = vMats.y, mSkin = vMats.z, mPts = vMats.w;
 vec3 rp = vRest;
@@ -387,8 +398,12 @@ if (muzzle > 0.001) {
   // the lip line (head frame, as in FacialHairs.js)
   float lip = abs(hb - 0.106 + 0.1 * (ha - 0.51));
   float wetLip = (1.0 - smoothstep(0.003, 0.009, lip)) * smoothstep(0.43, 0.46, ha);
-  moist = muzzle * max(wetNos, wetLip);
+  // the slit's inner faces are dark (COLOR_MAIN)
+  float inner = max(smoothstep(0.45, 0.8, abs(dot(rN, uHeadV))), (1.0 - smoothstep(0.3, 0.6, abs(rN.z))) * (1.0 - smoothstep(0.5, 0.53, ha)));
+  gCav = muzzle * (1.0 - smoothstep(0.003, 0.006, lip)) * inner * smoothstep(0.43, 0.45, ha);
+  moist = muzzle * max(wetNos, wetLip) * (1.0 - gCav);
   col *= 1.0 - 0.15 * moist;
+  col = mix(col, vec3(0.09, 0.045, 0.04), 0.7 * gCav);
 }
 
 // ---- hoof horn: growth rings & pigment stripes ----
@@ -508,7 +523,7 @@ void RE_Direct_Coat(const in IncidentLight directLight, const in vec3 geometryPo
   vec3 N = geometryNormal, L = directLight.direction, V = geometryViewDir;
   float NL = dot(N, L);
   IncidentLight dl = directLight;
-  dl.color *= mix(1.0, gGapOcc, 1.0 - 0.6 * saturate(NL));
+  dl.color *= mix(1.0, gGapOcc, 1.0 - 0.6 * saturate(NL)) * (1.0 - 0.85 * gCav);
   PhysicalMaterial m = material;
   m.specularColorBlended *= 1.0 - 0.45 * gHair;
   RE_Direct_Physical(dl, geometryPosition, N, V, geometryClearcoatNormal, m, reflectedLight);
@@ -538,7 +553,7 @@ void RE_Direct_Coat(const in IncidentLight directLight, const in vec3 geometryPo
 
 const AO_MAIN = /* glsl */ `
 {
-  float ambientOcclusion = vAoCurv.x * hairOcc;
+  float ambientOcclusion = vAoCurv.x * hairOcc * (1.0 - 0.75 * gCav);
   reflectedLight.indirectDiffuse *= ambientOcclusion;
   #if defined( USE_CLEARCOAT )
   clearcoatSpecularIndirect *= ambientOcclusion;
@@ -587,6 +602,7 @@ export function createCoatMaterial(coatName = 'chestnut') {
     uVeins: { value: 0.5 },
     uJiggle: { value: new THREE.Vector3() },
     uFlare: { value: 0 },
+    uJaw: { value: new THREE.Vector3() },
     uMuscle: { value: new Float32Array(20) }, // activation per muscle group and side (muscles.js), load per leg
     uBulge: { value: 0.015 }, // metres of swelling at full activation
     uTwitch: { value: new THREE.Vector4() },
@@ -622,7 +638,7 @@ export function createCoatMaterial(coatName = 'chestnut') {
       .replace('#include <lights_physical_pars_fragment>', '#include <lights_physical_pars_fragment>\n' + COAT_LIGHT)
       .replace('#include <aomap_fragment>', AO_MAIN);
   };
-  mat.customProgramCacheKey = () => 'horse-coat-v9';
+  mat.customProgramCacheKey = () => 'horse-coat-v11';
   return mat;
 }
 

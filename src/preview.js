@@ -97,6 +97,11 @@ window.__horse = horse;
 if (params.has('blaze')) horse.material.userData.uniforms.uBlaze.value = parseFloat(params.get('blaze'));
 // ?flare=0..1 holds the nostrils flared
 if (params.has('flare')) horse.material.userData.uniforms.uFlare.value = parseFloat(params.get('flare'));
+// ?jaw=open,side,part holds the lower jaw and parts the lips (rad; jaw.js)
+if (params.has('jaw')) {
+  const [open = 0, side = 0, part = 0] = params.get('jaw').split(',').map(parseFloat);
+  horse.material.userData.uniforms.uJaw.value.set(open, side, part);
+}
 // ?bulge=metres sets the muscle swelling at full activation (0: off)
 if (params.has('bulge')) horse.material.userData.uniforms.uBulge.value = parseFloat(params.get('bulge'));
 // ?lbs skins the body linearly (no centres of rotation), for comparison
@@ -150,6 +155,7 @@ if (params.has('gait')) {
     loco.update(dt);
     horse.material.userData.uniforms.uMuscle.value.set(loco.muscle);
     horse.material.userData.uniforms.uTwitch.value.copy(loco.twitch);
+    if (!params.has('jaw')) horse.material.userData.uniforms.uJaw.value.set(loco.act.o.jaw, loco.act.o.jawSide, loco.act.o.jawPart);
     horse.group.updateMatrixWorld(true);
     vel.set(Math.cos(loco.yaw), 0, -Math.sin(loco.yaw)).multiplyScalar(loco.speed);
     if (hair) hair.update(dt, vel, sunDir);
