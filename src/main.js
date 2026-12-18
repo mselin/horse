@@ -35,14 +35,13 @@ if (support.missing.length) {
   problem("This browser can't show the horse.", describeMissing(support), { note: `${SUPPORTED_BROWSERS} This one is ${support.browser}.` });
   await halt();
 }
-// mesh cell size (m), hair density, grass blades (the share of them in the dense
-// tile just ahead of the camera, that tile's half-width and the outer tile's, in m),
-// shadow map, max pixel ratio. Low keeps more of its fewer blades in smaller
-// tiles, so the grass in front of the camera looks as full as on medium.
+// mesh cell size (m), hair density, grass (blades per m² near the camera and the
+// scale of their reach in m; the far combs reach 1.6 times as far), shadow map, max
+// pixel ratio. About 42k / 76k / 104k blades are drawn in a wide view.
 const QUALITY = {
-  low: { cell: CELL.low, hair: 0.5, grass: 36000, nearShare: 0.6, nearTile: 7.5, farTile: 17, shadow: 2048, dpr: 1 },
-  medium: { cell: CELL.medium, hair: 0.8, grass: 76000, nearShare: 0.45, shadow: 4096, dpr: 1.5 },
-  high: { cell: CELL.high, hair: 1, grass: 115000, nearShare: 0.43, shadow: 4096, dpr: 2 },
+  low: { cell: CELL.low, hair: 0.5, grassDensity: 70, grassReach: 32, shadow: 2048, dpr: 1 },
+  medium: { cell: CELL.medium, hair: 0.8, grassDensity: 100, grassReach: 45, shadow: 4096, dpr: 1.5 },
+  high: { cell: CELL.high, hair: 1, grassDensity: 120, grassReach: 55, shadow: 4096, dpr: 2 },
 };
 // ?quality wins; otherwise phones, tablets and small-memory devices start low
 const autoQuality = !QUALITY[params.get('quality')];
@@ -88,7 +87,7 @@ const scene = new THREE.Scene();
 const camera = new THREE.PerspectiveCamera(38, innerWidth / innerHeight, 0.05, 5000);
 camera.position.set(4.5, 1.6, 5.5);
 
-const world = new World(renderer, scene, { grass: Q.grass, nearShare: Q.nearShare, nearTile: Q.nearTile, farTile: Q.farTile, shadowSize: Math.min(Q.shadow, support.maxTexture) });
+const world = new World(renderer, scene, { grassDensity: Q.grassDensity, grassReach: Q.grassReach, shadowSize: Math.min(Q.shadow, support.maxTexture) });
 
 // half float keeps highlights for the bloom and grade; without float render
 // targets, 8 bits still draws everything
@@ -247,7 +246,7 @@ const perf = new PerfStats(renderer, {
     vertices: horse.geometry.attributes.position.count,
     strands: state.hair ? hair.strandsDrawn || hair.strandCount : 0, // drawn, after the level of detail
     strandsAll: hair.strandCount,
-    grass: Q.grass,
+    grass: world.grassDrawn, // blades in the chunks drawn this frame
     sim: `${state.slowmo > 1 ? `${+state.slowmo.toFixed(1)}× slow · ` : ''}step ${(simDt * 1000).toFixed(2)} ms`,
   }),
 });
