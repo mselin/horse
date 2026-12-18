@@ -20,6 +20,7 @@ import * as THREE from 'three';
 import { HEAD, headPt, BONE_DEFS } from './rig.js';
 import { NOSTRIL } from './anatomy.js';
 import { corShader } from './cor.js';
+import { JAW_GLSL } from './jaw.js';
 
 export const COATS = {
   bay: { body: '#6a3317', dark: '#3a190b', points: '#0f0b0a', sheen: '#c08a6a', dapple: 0.25, skin: '#1d1918', hoof: '#2a2522' },
@@ -44,6 +45,8 @@ export const MANE_COLORS = {
 const VERT_PARS = /* glsl */ `
 uniform vec3 uJiggle;
 uniform float uFlare;
+uniform vec2 uJaw; // lower jaw: open, side (rad; jaw.js)
+uniform vec3 uHeadJ, uHeadU, uHeadV;
 uniform vec3 uNosO, uNosN, uNosL, uNosW;
 uniform vec4 uMuscle[5]; // 0-15 muscle groups, 16-19 load on LF RF LH RH (Locomotion.js)
 uniform float uBulge;
@@ -60,6 +63,7 @@ varying vec3 vRest;
 varying vec3 vRestN;
 varying vec4 vRestT; // rest flow; w: its coherence (bake.js)
 varying vec4 vVein;
+${JAW_GLSL}
 `;
 
 // Muscle bulge (rest space, before skinning): the vertex's muscle group
@@ -128,6 +132,8 @@ if (uFlare > 0.001) {
   vec2 dir = e / max(rho, 1e-4);
   transformed += uFlare * ring * (L * dir.x * 0.004 + W * dir.y * 0.0055 + N * 0.0015);
 }
+// the lower jaw turns about the TMJ (jaw.js); normals are left as they are
+if (uJaw.x != 0.0 || uJaw.y != 0.0) transformed += jawWeight(position) * jawMove(position);
 vMats = mats;
 vAoCurv = vec2(aoCurv.x * (1.0 - (0.15 + 0.15 * tension) * smoothstep(0.004, 0.03, sharp.z)), aoCurv.y);
 vRest = restPos;
@@ -587,6 +593,7 @@ export function createCoatMaterial(coatName = 'chestnut') {
     uVeins: { value: 0.5 },
     uJiggle: { value: new THREE.Vector3() },
     uFlare: { value: 0 },
+    uJaw: { value: new THREE.Vector2() },
     uMuscle: { value: new Float32Array(20) }, // activation per muscle group and side (muscles.js), load per leg
     uBulge: { value: 0.015 }, // metres of swelling at full activation
     uTwitch: { value: new THREE.Vector4() },
@@ -622,7 +629,7 @@ export function createCoatMaterial(coatName = 'chestnut') {
       .replace('#include <lights_physical_pars_fragment>', '#include <lights_physical_pars_fragment>\n' + COAT_LIGHT)
       .replace('#include <aomap_fragment>', AO_MAIN);
   };
-  mat.customProgramCacheKey = () => 'horse-coat-v9';
+  mat.customProgramCacheKey = () => 'horse-coat-v10';
   return mat;
 }
 

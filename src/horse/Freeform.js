@@ -131,7 +131,6 @@ export class Freeform {
     // laps circle one way; the lead follows the turn
     this.circle = (this.rand() < 0.5 ? -1 : 1) * (0.3 + 0.25 * this.rand());
     this.trickAt = this.nextTrick();
-    this.shuffle = 0; // graze: the next few steps
     this.moods[mood] = (this.moods[mood] ?? 0) + 1;
     this.last[mood] = this.clock;
   }
@@ -188,12 +187,7 @@ export class Freeform {
     let steer = 0;
     switch (this.mood) {
       case 'graze': {
-        // head down for a while, a few slow steps, head down again
-        if (this.shuffle > 0) {
-          this.shuffle -= dt;
-          gait = 1; // the graze action holds the walk to a shuffle
-          steer = this.noise(0.6);
-        } else if (this.rand() < dt / 9) this.shuffle = 1 + 1.5 * this.rand();
+        // head down for a while (the graze action takes its own steps)
         if (!L.action && v < 1.4 && this.t < this.dur - 2) this.ask('graze', { dur: Math.max(3, this.dur - this.t) });
         if (this.t > this.dur && L.action === 'graze') L.act.cancel();
         break;

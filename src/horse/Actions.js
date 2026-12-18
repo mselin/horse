@@ -6,7 +6,8 @@
 // "Play" footage in docs/VIDEO-REFERENCE.md.
 //
 // Each frame `update` fills `o`, a set of offsets Locomotion adds to the
-// neck, head, trunk, tail and ears, and sets three things on each leg:
+// neck, head, trunk, tail and ears (and the jaw, which main.js hands to the
+// coat shader), and sets three things on each leg:
 //   leg.air   0-1, how far the leg's IK target moves from the gait's target
 //             to leg.airT (in the leg's parent bone frame: thorax or pelvis)
 //   leg.airJ  the carpus / hock, fetlock and coffin angles it blends toward
@@ -28,6 +29,13 @@ const sbump = (w, peak) => (w <= 0 || w >= 1 ? 0 : w < peak ? smootherstep(w / p
 // rises over `rise` s from 0, ends at `end` s after falling for `fall` s
 const envelope = (t, rise, end, fall) => smootherstep(t / rise) * smootherstep((end - t) / fall);
 const TAU = Math.PI * 2;
+// grazing: how far a fore stands ahead of its rest spot (the fores stand
+// about 30 cm apart fore and aft), and the jaw's swing (rad: about 1 cm at
+// the lips chewing, 3 cm biting)
+const STAGGER = 0.15;
+const CHEW_OPEN = 0.02;
+const CHEW_SIDE = 0.025;
+const BITE_OPEN = 0.06;
 
 const SHOULDER = [FORE.shoulder[0] - SPINE.body[0], FORE.shoulder[1] - SPINE.body[1]];
 const HIP = [HIND.hip[0] - SPINE.body[0], HIND.hip[1] - SPINE.body[1]];
@@ -63,6 +71,10 @@ const ZERO = {
   earsFwd: 0, // 0-1: ears pricked forward
   speedCap: Infinity, // the horse slows to this while the action runs
   noCock: false, // no resting hind leg
+  creep: 0, // a floor on the speed that keeps the standing logic (m/s): only legs left behind step
+  stagger: 0, // the left fore stands this far ahead of its rest spot, the right fore as far behind (m)
+  jaw: 0, // lower jaw opening (rad) and sideways swing (rad, + toward the left), for the coat shader
+  jawSide: 0,
   // effort (0-1, both sides) that swells the muscles (muscles.js), on top of
   // the gait's: hindquarters, forehand, back and neck base
   mHind: 0,
@@ -78,6 +90,11 @@ export class Actions {
     this.next = null; // asked for while a posture fades out
     this.o = { ...ZERO };
     this.count = Object.fromEntries(ACTION_NAMES.map((n) => [n, 0]));
+    // the jaw's chewing cycle runs on after a graze ends, until the mouthful is down
+    this.jaw = { u: 0, on: false, bite: false, run: 0, chewLeft: 0, side: 1, sideLeft: 12, twist: 1 };
+    this.bites = 0; // counts, for the headless checks
+    this.chews = 0;
+    this.steps = 0;
     for (const leg of loco.legs) {
       leg.air = 0;
       leg.airT = new THREE.Vector3();
@@ -167,6 +184,16 @@ export class Actions {
   }
 
   update(dt, v) {
+    this.act(dt, v);
+    this.chew(dt);
+  }
+
+  // true while a graze step is under way (no bites then)
+  get stepping() {
+    return !!(this.cur && this.cur.stepping);
+  }
+
+  act(dt, v) {
     const L = this.loco;
     const o = Object.assign(this.o, ZERO);
     for (const leg of L.legs) leg.air = 0;
@@ -204,24 +231,64 @@ export class Actions {
 
   // ---- postures --------------------------------------------------------------
   // Grazing (seg14, seg03): neck 45-50° below horizontal, bent mostly at its
-  // base, face near vertical, muzzle in the grass; the forehand sinks a
-  // little as the trunk tips about the hips. The horse tears at the grass in
-  // small jerks and sweeps its head slowly from side to side; it walks on
-  // slowly between bites (Freeform) and stops grazing above a walk.
+  // base, face near vertical, muzzle in the grass; the forehand sinks as the
+  // trunk tips about the hips, which brings the lips down to the sward. The
+  // horse sweeps its head slowly from side to side and bites about 40 times a
+  // minute: the muzzle pushes into the grass, the jaw closes and the head
+  // jerks up and back to tear (chew); docs/research/motion.md P7. One fore
+  // stands ahead of the other; every 4-10 s the trailing fore steps past it
+  // and the hinds follow (`grazeStep`). It stops grazing above a walk.
   graze(o, c, t, v) {
     if (v > 1.5 && !this.next) this.cancel();
     const e = envelope(t, 1.3, c.dur, FALL.graze);
-    o.neck = -2.1 * e;
+    c.e = e;
+    o.neck = -2.15 * e;
     o.neckReach = e;
     o.faceW = e;
     o.face = -0.42; // 80° below horizontal
-    o.head = e * 0.05 * Math.max(0, Math.sin(t * 6.5)) ** 2;
     o.neckYaw = e * (0.25 * Math.sin(t * 0.7 + c.look * 4) + c.look * 0.3);
-    o.pitch = -0.05 * e;
+    // (the lowered neck swung to the side lifts the muzzle: the neck goes a
+    // little lower to keep it in the grass)
+    o.neck -= 1.5 * e * o.neckYaw * o.neckYaw;
+    o.pitch = -0.08 * e;
     [o.px, o.py] = HIP;
     o.ears = 0.25 * e;
     o.speedCap = 0.9;
     o.noCock = true;
+    this.grazeStep(o, c, t, v);
+  }
+
+  // A step while grazing. The trunk creeps forward; the planted fore's rest
+  // spot moves back along it as fast as the trunk goes on, so that fore stays
+  // put while the trailing fore steps past it to the mirrored spot. The hinds
+  // step once they are left behind (Locomotion's standing logic).
+  grazeStep(o, c, t, v) {
+    const L = this.loco;
+    if (c.sigma === undefined) {
+      c.sigma = 0;
+      c.nextStep = 0.4; // the first step sets the fores apart
+      c.dir = Math.random() < 0.5 ? -1 : 1;
+    }
+    if (!c.stepping && t >= c.nextStep && t < c.dur - FALL.graze && v < 0.5) {
+      c.stepping = true;
+      c.stepT = t;
+      c.from = L.root.position.clone();
+      c.sigma0 = c.sigma;
+      if (c.sigma) c.dir = -Math.sign(c.sigma);
+      this.steps++;
+    }
+    if (c.stepping) {
+      const dx = L.root.position.x - c.from.x;
+      const dz = L.root.position.z - c.from.z;
+      const d = Math.max(0, dx * Math.cos(L.yaw) - dz * Math.sin(L.yaw));
+      c.sigma = c.sigma0 + c.dir * d;
+      if (c.dir * c.sigma >= STAGGER || t - c.stepT > 3 || t >= c.dur - FALL.graze) {
+        c.sigma = clamp(c.sigma, -STAGGER, STAGGER);
+        c.stepping = false;
+        c.nextStep = t + 3 + Math.random() * 5;
+      } else o.creep = 0.25;
+    }
+    o.stagger = c.sigma;
   }
 
   // Alert (seg10): neck 65-70° up, face about 45° below horizontal, ears
@@ -383,5 +450,74 @@ export class Actions {
     o.mHind = e;
     o.mBack = e;
     o.mNeck = 0.6 * e;
+  }
+
+  // ---- the jaw -------------------------------------------------------------
+  // Runs every frame after the action. A cycle is a bite or a chew; grazing,
+  // about half the cycles are bites (84 jaw movements and about 40 bites a
+  // minute on pasture), none while the horse steps; after a graze it chews
+  // on for a few seconds, a little slower. Chewing is rotary: the jaw opens
+  // toward the balancing side and grinds back across toward the chewing side
+  // as it closes (lateral swing about 1 cm at the lips); the chewing side
+  // changes every 10-20 cycles. A bite opens wider, the muzzle pushes into the
+  // grass, the jaw snaps shut and the head jerks up and back with a twist.
+  chew(dt) {
+    const j = this.jaw;
+    const o = this.o;
+    const c = this.cur;
+    const e = c && c.name === 'graze' ? c.e ?? 0 : 0;
+    // the jaw starts with a bite once the muzzle is down in the grass
+    if (e > 0.85) j.chewLeft = 4 + Math.random() * 4;
+    else j.chewLeft -= dt;
+    if (!j.on) {
+      if (j.chewLeft <= 0) return;
+      j.on = true;
+      j.u = 0;
+      this.newCycle(e, c, true);
+    }
+    j.u += dt * (e > 0.5 ? 1.4 : 1.15);
+    if (j.u >= 1) {
+      j.u -= 1;
+      if (j.chewLeft <= 0) {
+        j.on = false;
+        return;
+      }
+      this.newCycle(e, c);
+    }
+    const u = j.u;
+    if (j.bite) {
+      // open over the first 40 %, snap shut, then tear
+      o.jaw = BITE_OPEN * (u < 0.4 ? smootherstep(u / 0.4) : smootherstep((0.5 - u) / 0.1));
+      o.jawSide = 0;
+      const reach = sbump(u / 0.5, 0.8); // down into the grass, deepest as the teeth close
+      const tear = sbump((u - 0.45) / 0.45, 0.3); // a quick jerk up and back
+      o.neck += e * (0.08 * tear - 0.12 * reach);
+      o.head += e * (0.07 * tear - 0.03 * reach);
+      o.headRoll += e * 0.06 * tear * j.twist;
+      o.neckYaw += e * 0.03 * tear * j.twist;
+    } else {
+      const s = Math.sin(TAU * u);
+      o.jaw = CHEW_OPEN * (0.5 - 0.5 * Math.cos(TAU * u)) ** 1.5;
+      o.jawSide = -CHEW_SIDE * s * j.side;
+    }
+  }
+
+  newCycle(e, c, first = false) {
+    const j = this.jaw;
+    // bite, chew once or twice, bite again (never more than two chews
+    // between bites while the muzzle is down): about 60 % of the cycles
+    j.bite = e > 0.85 && !c.stepping && (first || j.run >= 2 || Math.random() < 0.55);
+    if (j.bite) {
+      j.run = 0;
+      this.bites++;
+      j.twist = Math.random() < 0.5 ? -1 : 1;
+    } else {
+      j.run++;
+      this.chews++;
+    }
+    if (--j.sideLeft <= 0) {
+      j.side = -j.side;
+      j.sideLeft = 10 + Math.floor(Math.random() * 11);
+    }
   }
 }

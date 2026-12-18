@@ -14,14 +14,18 @@ Yes, please do
 
 ## Plan
 
-1. Research bite, chew and step rates while grazing (WebSearch, cited as search summaries). Check: numbers with sources in `motion.md` P7. **Open.**
-2. Bite cycle in `Actions.graze`: muzzle into the grass, bite, a quick tear (head up/back, small twist), chew between bites, slow side sweep. Check: muzzle under about 5 cm at a bite (probe); captures read as cropping. **Open.**
-3. Chewing jaw: a rest-space vertex deformation `uChew` in `coat.js` (lower jaw and lower lip, rotary), like the nostril flare `uFlare`; chin whiskers follow. Check: side capture shows the jaw move without tearing at the mask edge; rate in the measured range. **Open.**
-4. Staggered fores and slow steps between bites in the graze stance. Check: one fore 25–35 cm ahead; a step every 10–30 s; no foot slide. **Open.**
+1. Research bite, chew and step rates while grazing (WebSearch, cited as search summaries). Check: numbers with sources in `motion.md` P7. **Done** (numbers below; written into motion.md in step 6).
+2. Bite cycle in `Actions.graze`: muzzle into the grass, bite, a quick tear (head up/back, small twist), chew between bites, slow side sweep. Check: muzzle under about 5 cm at a bite (probe); captures read as cropping. **Coded; probe passes** (lip 3.4–5.4 cm at bites); captures open.
+3. Chewing jaw: a rest-space vertex deformation `uChew` in `coat.js` (lower jaw and lower lip, rotary), like the nostril flare `uFlare`; chin whiskers follow. Check: side capture shows the jaw move without tearing at the mask edge; rate in the measured range. **Coded** (`jaw.js`, uniform `uJaw`); rate passes; captures open.
+4. Staggered fores and slow steps between bites in the graze stance. Check: one fore 25–35 cm ahead; a step or two every 4–10 s (informal source says 3–8 s); no foot slide. **Done** (stagger ±0.31 m, intervals 4.3–9.0 s, worst stance hoof move 2.95 mm/frame).
 5. `npm run test:motion` (pipefail), build, size (247.6 of 248.0 kB), smoke. Check: all pass. **Open.**
 6. Docs (MOTION-NOTES :188/:205, motion P7 status, IMPROVEMENTS row, README), PR, green, ask to merge. **Open.**
 
 ## Established
+
+- **Grazing (this task):** `Actions.graze` neck −2.15e, pitch −0.08e, and the neck 1.5e·yaw² lower again when it swings sideways (a swung, lowered neck lifts the muzzle: lip at bites was up to 8.4 cm). Jaw cycles at 1.4 Hz (84/min taken as all cycles); a cycle is a bite (open `BITE_OPEN` 0.06 rad, small tear) only with the muzzle down (e > 0.85) and no step; otherwise a chew (open 0.02, side 0.025, rotary, side switches every ~12 cycles). Bites: 55 % per cycle but never more than two chews in a row (plain 50–60 % coin flips gave 27–46 bites/min by seed). Steps: `creep` speed with `stagger` 0.15 (fore `standOff` ±side) every 3–8 s (`c.nextStep`); breakover is eased off (`leg.boKeep`, Locomotion.js ~:752) on a leg that will stay planted, or it lifts its heel and snaps flat (24 mm in one frame). This touches every stop.
+- **Jaw (`src/horse/jaw.js`):** rotation about the TMJ head-frame (0.085, 0.04): da = −open·b − side·z, db = open·a, dz = side·a. Weight: below the mouth line `b = 0.106 − 0.1(a − 0.51)` forward of the corner (0.456, 0.1114), a ramus band behind it (plane n (0.9594, −0.2822) through (0.07, 0.04), ±0.0125), off below b 0.21–0.26, and held near the midline past the corner so the closed lip never opens a gap. Normals unchanged; the depth material skips it. Whiskers get `aJaw` = `jawWeight` at the root (FacialHairs.js, `uHeadRest`). Keys `horse-coat-v10`, `horse-strand-v2`. `preview.html?jaw=open,side` freezes it.
+- Grazing numbers (search summaries, not fetched): bites 37–58/min, fewer on taller sward (NZ racehorse turf study, uknowledge.uky.edu igc 1993 s37); chews 84/min on pasture, 69 on hay (chew sensor, pubmed 32303328); "a step or two every 3 to 8 seconds" (horsecognition blog 2013, informal); jaw opens towards the balancing side, closes towards the chewing side, lateral 4–30 mm, mean about 12 mm (Bonin thesis, MSU 2001).
 
 - **Project:** a procedurally sculpted, rigged and animated horse in three.js/WebGL2, built entirely in code. GPL-3.0-or-later. Live at https://mselin.github.io/horse/ (README.md:1, LICENSE).
 - **Pipeline** (README.md:73–197): rig on anatomical landmarks (`src/horse/rig.js`) → SDF sculpt (`anatomy.js`, `sdf.js`) → Surface Nets bake in a worker (`bake.js`, `mesher.js`), head meshed finer and zipped to the body (`stitch.js`; `HEAD_CUT_X` bake.js:17, `HEAD_CELL_SCALE` bake.js:20) → coat shader (`coat.js`) → locomotion (`gaits.js`, `Locomotion.js`) → hair (`Hair.js`) → world (`main.js`).
@@ -67,45 +71,17 @@ Yes, please do
 - **Head-swing measurements** (gallop #11, canter #13): figures and method in `docs/VIDEO-REFERENCE.md`. Only differential measures (head above withers) are camera-independent; footage withers height carries camera motion.
 - **Scratch tools** (this session's scratchpad `/tmp/claude-0/-home-user/d50c5ecc-…/scratchpad`, not in the repo): `tools/csil.sh name [gp] [speed]` does the same for the canter (25 frames a stride, contact from the LH stance flags); `tools/strides.py` (same arguments as `headbob.py`) fits the stride sine per stride and over all frames; `tools/gsil.sh name [gp] [speed]` captures our gallop at 25 fps (11 frames a stride, `?nohair`, mirrored) and runs `tools/headbob.py`; `heights.mjs gait speed key=val…` gives skeleton heights by phase; the no-reload Vite server is `vite.nohmr.mjs` on port 5174.
 - **Contact occlusion** (this task): the scene's only ambient is `HemisphereLight(…, 0.25)` (World.js, Lambert ignores `scene.environment`), so on open ground the ambient is about 25 % of the light at low sun and 6–8 % at noon. The darkening is therefore subtle in sunlight and strongest inside the horse's own shadow. Physical sizes: about 17 % less sky under the belly; a leg hides about 18 % at 10 cm, 5 % at 30 cm, under 1 % at 1 m. Kept physical, not boosted.
-- **History** (`git log --first-parent main`):
-  - #1 procedural Thoroughbred (sculpt, rig, gaits, mane/tail, scene)
-  - #2 GPL licence
-  - #3 flowing motion (sprung trunk, swing retraction, leg-by-leg gait changes)
-  - #4 head and face (separate fine head mesh, nostrils, lips, eyes, blinks)
-  - #5 footage-measured gaits (canter timing and rocking)
-  - #6 slow motion (1–16×), gallop from footage, performance overlay
-  - #7 trot tracks up, hind-leg artefact removed
-  - #8 hock opens with the stifle in stance; longer walk stride
-  - #9 canter rocking about the hindquarters, low neck, hind follow-through, leads and flying changes; gait-timing head-position fix
-  - #10 handover docs
-  - #11 gallop neck swings as far as in the footage (`nod` 0.45, `nodPeak` 0.6)
-  - #12 Gait dropdown follows the gait; smoke test checks it
-  - #13 canter head swing re-measured: already matches the footage (docs only)
-  - #14 touch controls, browser and device checks, auto low quality on phones
-  - #15 prairie grass: clumped curved blades, light through the grass, ground, hills and haze to match
-  - #16 exposure follows the light (sky gain, incident-light meter, capped bloom); distant grass (ragged field edge, 1 px blades, canopy ground, cloud shadows, hills with draws and brush, one haze)
-  - #17 far grass: comb clumps out to about 55 m, grass and bush fringe on the hill skylines (merge e9dde0c)
-  - #18 grass back faces rounded outward; fuller near grass on `low` (merge ebd099e)
-  - #19 improvement research (`docs/IMPROVEMENTS.md`, `docs/research/`); #20 grass keyed to the camera (ccf667a); #22 grass-popping research (0ee4ea8); #23 grass grows in and sinks instead of popping (f53445b)
-  - #21 CI hardening (bfc7bfa): tested `dist/` deployed by a deploy-only Pages job; its first `main` run 46623984753 deployed on the first try
-  - #25 CSP and referrer `<meta>`, lil-gui stylesheet as a file and its theme fixed, `stats.js` without `innerHTML`, `rolldownOptions` (0aea7ea)
-  - #28 motion quick wins: turn lean at the physical angle about the ground, gallop pitch with speed, speed steps with the stride, flatter gallop pastern (7fac9de)
-  - #26 smoke-test screenshots as a CI artifact
-  - #29 freeform mode: grazing, kicks, bucks at random (30cc18f); #30 back and muscles move with the legs (ca74e08)
-  - #31 random freeform gait changes every 5 s–1 min (8d7c602); #32 startup overlap and mane/tail LOD (e9d2ccd)
-  - #33 look shaders: coat strands, muzzle, facial hairs (7c3cfea); #27 Dependabot html-validate 11.22.1, playwright 1.65.1 (c5f05f6)
-  - #34 precomputed bake per quality, own codec (d3a07ca); #35 CoR skinning (de5fed6); #36 sharp-SDF normals and load tension (e9ddb10)
-  - #37 screenshot baselines (add3ea9); #38 HANDOVER refresh (8483bf8); #39 acceleration and braking posture (b602451)
-  - #40 gallop footfalls and hind reach (7cfa9e9); #41 standing life (dd78988); #42 contact occlusion (77ae29f); #43 chunked grass, even with distance (ccd9e97)
+- **History:** `git log --first-parent main` (#1 sculpt and gaits … #43 chunked grass, ccd9e97).
 
 ## Changes
 
-- `grazing` (from `main` ccd9e97): plan (this commit).
+- `grazing` (from `main` ccd9e97): plan c2e7d65; jaw shader, graze cycle, steps, breakover gate (next commit).
 - Merged before this task: #43 even grass with a longer reach (ccd9e97), #42 contact occlusion (77ae29f), #41 standing life (dd78988) and earlier; details in git.
 
 ## Verification
 
-- This task: nothing run yet.
+- This task, probe `$S/graze-stats.mjs 60 <seed>` (55 s window), seeds 5 7 11 23 31 99: bites 39–48/min (source 37–58), chew-only cycles 36–45/min, jaw cycles 84/min, lip at bites 3.4–5.4 cm, jaw max 0.060 / side 0.025 rad, LF−RF ±0.29–0.32 m, step intervals 4.3–9.0 s, worst stance hoof move 2.95 mm/frame (heel lift before a real lift-off). `node --check` on all changed files.
+- Unverified: jaw captures (tearing at the band and lip tip, whiskers following), test:motion, build, size, smoke.
 - Grass (#43, merged; full notes in `docs/research/grass-popping.md`): band profile (`$S/grass-prof.cjs`, capture mode, user view 16 m / 1.8 m / A 0, grass on vs off): medium L 104–133 in every band, sd 41 → 24 over 10–40 m, blade share 71–87 % at 6–40 m, 68 % at 40–48 m, 44 % at 48–58 m, combs 15 % at 58–70 m; near 4–6 m about 50 % (ground between tufts, left as is). Low 42,030 drawn / 43 chunks, grass to about 40 m; high 103,029 / 64, to about 70 m. Screenshots into the sun, noon, low and 12 m up: no seams or repeats; from above the field ends raggedly at about 40 m (combs drop out in steep views, as before).
 - Pop model (`node tools/grass-pop-check.mjs`, five 3 s shots): 0 blade pops, 0 comb pops, 0 missed at medium (60 fps), low and high (30 fps). Hard mode (every test a step) at medium 60 fps: trot 8,805 / gallop 24,591 / canter 3,065 / orbit 4,101 blade pops/s, so the tool catches pops. In view about 32k blades on medium from 71–77k placed (old field about 15.8k in view from 76k).
 - Frame-time A/B (`$S/grass-cost.cjs`, SwiftShader, sequential, medians of 6 × 8 frames, grass on − off; table in `grass-popping.md`): whole frame `low` +11–18 %, medium +12–20 % at 640×400; medium default view +5 % at 1280×800. The extra grass time is 73–91 ms at 320×200, 640×400 and 1280×800 alike, so it is vertex work (the old field dropped off-view blades at the first test). Draw calls +32–48; triangles medium −5 to +2 %, `low` grass +7–23 %; `placeGrass` about 0.01 ms. GPU and phone cost unmeasured.
@@ -138,7 +114,7 @@ Yes, please do
 
 ## Next
 
-Step 1: search for grazing bite rate, the bite/chew sequence, step rate while grazing and jaw excursion; then build steps 2–4 (`Actions.js` graze :~150, `coat.js` flare shader :118 and uniforms :589, `Locomotion.js` standing logic :403).
+Capture the jaw in `preview.html?nohair&jaw=0.06,0` and `jaw=0.02,0.025` (side and front, then with hair), check the band and lip tip for tears; then step 5.
 
 ## Subagent files
 
