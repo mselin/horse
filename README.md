@@ -302,7 +302,9 @@ browser and the quality in use.
      procedural gaits.
    - **Actions** (`Actions.js`, `loco.perform(name)`) lay a pose on top of
      the gait, one at a time, blended in and out: graze and an alert look
-     (postures that hold until ended), a head toss and a shake, a buck and a
+     (postures that hold until ended; grazing bites, tears and chews at the
+     published rates, sweeps the head slowly and steps now and then with the
+     fores staggered), a head toss and a shake, a buck and a
      leap timed to the canter's footfalls (the buck starts at the first
      hind's lift-off, the croup rises 20–25° about the planted fore while
      the neck holds the poll near withers height), and
@@ -451,7 +453,9 @@ request). Security problems can be reported privately: see
 `preview.html` is a development page for inspecting the sculpt
 (`?view=side|front|back|top|q34|head|eyeclose|muzzle|ear…`, `?gait=gallop&t=2`,
 `?blink=0..1` to hold the lids part-closed, `?flare=0..1` to hold the nostrils
-flared, `?nohair` to leave out mane and tail, `?bulge=0.02` to set the
+flared, `?jaw=open,side,part` to hold the lower jaw open and to the side
+and the lips parted (radians, e.g. `?jaw=0.05,0,0.025` for a bite), `?nohair`
+to leave out mane and tail, `?bulge=0.02` to set the
 muscle swelling in metres and `?bulge=0` to turn it off, `?blaze=0` to hide
 the blaze, `?bakefile` to load the mesh from the built file rather than
 bake it, `?lbs` to skin with plain linear blend skinning for comparison).

@@ -97,7 +97,7 @@ window.__horse = horse;
 if (params.has('blaze')) horse.material.userData.uniforms.uBlaze.value = parseFloat(params.get('blaze'));
 // ?flare=0..1 holds the nostrils flared
 if (params.has('flare')) horse.material.userData.uniforms.uFlare.value = parseFloat(params.get('flare'));
-// ?jaw=open,side holds the lower jaw (rad; jaw.js)
+// ?jaw=open,side,part holds the lower jaw and parts the lips (rad; jaw.js)
 if (params.has('jaw')) {
   const [open = 0, side = 0, part = 0] = params.get('jaw').split(',').map(parseFloat);
   horse.material.userData.uniforms.uJaw.value.set(open, side, part);

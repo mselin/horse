@@ -25,7 +25,7 @@ reference material to compare it against.
 | Eyes | `Eyes.js` | Upper-lid blinks: full and half blinks a few seconds apart (relaxed horses make about 8–9 full blinks a minute), an extra blink on large gaze shifts, lids drooping a little at a long rest and half closed while the horse dozes. Fast close (~85 ms), slower opening (~200 ms). The eyes make small saccades and lead the head into turns |
 | Standing life | `Locomotion.js`, `coat.js` | One fly pressure (0–1, the **Flies** slider) sets how often flies land, as a Poisson process; each landing brings a swish at its side, a skin twitch (three crossing ripples over a patch, in the vertex shader), a stomp on the same spot or a turn of the head to the flank, at published rates, and flicks the ear on that side back. After 20 s at rest the horse dozes, less with flies about: the neck lowers, the lids half close, the breath slows and the ears droop sideways. One hind rests, changing every 30–120 s |
 | Mane and tail hair | `Hair.js` | Verlet guide strands with shape matching, air drag from the horse's own speed, gusts and flutter, and collision spheres. Thousands of GPU-expanded strands follow the guides |
-| Actions | `Actions.js` | One pose at a time laid over the gait and blended in and out: graze and alert (postures held until ended), head toss, shake, buck and leap (timed to the canter's footfalls), kick-out and rear (from a square stand). Angles and timings measured from paddock footage (`VIDEO-REFERENCE.md`, "Play") |
+| Actions | `Actions.js` | One pose at a time laid over the gait and blended in and out: graze (bites, chewing and steps between bites) and alert (postures held until ended), head toss, shake, buck and leap (timed to the canter's footfalls), kick-out and rear (from a square stand). Angles and timings measured from paddock footage (`VIDEO-REFERENCE.md`, "Play") |
 | Freeform | `Freeform.js` | Moods (graze, rest, wander, trot, laps, sprint, kick, rear) chosen at random, weighted by the last mood, an energy level and how long each mood has not come up. Each sets a gait and a route and asks for actions now and then. Random gaits (an option): each gait lasts a random lo–hi s (5–60 on the panel) and the next is one of the other four |
 
 ## Measurements (`npm run test:motion`)
@@ -185,7 +185,8 @@ could not be fetched from the build environment.
 - ✓ The ears swivel independently and pin back at speed; one flicks back when a fly lands on its side, and both droop sideways while the horse dozes.
 - ✓ The eyes blink, full and half, and lead head turns.
 - ✓ The nostrils flare with each breath, more with effort.
-- ✗ No chewing, lip movement or licking.
+- ✓ The jaw chews while the horse grazes: 84 jaw cycles a minute, a bite on 40–48 of them with the lips parted in front of the corner, rotary chews between them with the lips sealed and the chin whiskers moving with the jaw (a vertex deformation in the coat shader, `jaw.js`).
+- ✗ No licking, and no chewing away from grazing (hay, a bit).
 - ✓ The belly and flanks jiggle after footfalls.
 - ✓ The joints keep their volume as they bend (centres-of-rotation skinning): at a gallop the carpus keeps 0.99 of its rest distance across the joint, against 0.89 with linear blend skinning, the elbow 0.99 (0.94) and the hind fetlock 0.94 (0.88); the ear bases no longer pinch. Muscles still do not slide over the bones (pose correctives, look 10 in [IMPROVEMENTS.md](IMPROVEMENTS.md)).
 - ✓ The muscles swell as they work, each in its window of its own leg's stride: the hamstrings and gluteals through the hind's push, the triceps and shoulder through the fore's stance, the longissimus on the concave side of the back. A kick or a rear works the hindquarters and back at a stand.
@@ -202,7 +203,7 @@ could not be fetched from the build environment.
 **Play and behaviour**
 - ✓ The buck starts at the first hind's lift-off in the canter: the fores prop, the croup rises 20–25° above the withers about the planted fore, one hind kicks out with its cannon near horizontal and the other hangs flexed, and the neck holds the poll near withers height (footage: seg05 4.10–4.60).
 - ✓ The head toss takes about 0.42 s (up 0.1 s, hold 0.17 s, down 0.13 s, as measured) and leaves the stride unchanged.
-- ✓ Grazing carries the neck 45–50° below horizontal with the face near vertical and takes slow steps between bites.
+- ✓ Grazing carries the neck 45–50° below horizontal with the face near vertical: each bite takes the lip to 3–5 cm above the ground and tears with a short lift and twist, the head sweeps slowly from side to side, the fores stand staggered about 30 cm and a step or two comes every 4–9 s.
 - ✓ A rear comes from a square stand and, in freeform, is often followed by laps that open with a leap, as in the footage.
 - ✓ Freeform leaves the horse to itself: `tools/freeform-check.mjs` runs 20 simulated minutes (seeded) and every mood and action comes up, with no NaN and no hoof over 30 cm from its target; with random gaits every 5–60 s, every gait comes up and each change lands in the interval (up to about 3 s late while a buck or kick finishes).
 - ~ The half-rear is timed from footage seen from behind only. The kick-out from a stand is not in the footage: its hinds take the buck's kicking pose and its timing is by eye.

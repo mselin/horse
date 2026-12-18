@@ -18,8 +18,8 @@ Yes, please do
 2. Bite cycle in `Actions.graze`: muzzle into the grass, bite, a quick tear (head up/back, small twist), chew between bites, slow side sweep. Check: muzzle under about 5 cm at a bite (probe); captures read as cropping. **Done** (lip 3.4–5.4 cm at bites; side, head and below captures read as cropping).
 3. Chewing jaw: a rest-space vertex deformation `uChew` in `coat.js` (lower jaw and lower lip, rotary), like the nostril flare `uFlare`; chin whiskers follow. Check: side capture shows the jaw move without tearing at the mask edge; rate in the measured range. **Done** (`jaw.js`, uniform `uJaw` vec3; sealed lips; captures pass, whiskers follow).
 4. Staggered fores and slow steps between bites in the graze stance. Check: one fore 25–35 cm ahead; a step or two every 4–10 s (informal source says 3–8 s); no foot slide. **Done** (stagger ±0.31 m, intervals 4.3–9.0 s, worst stance hoof move 2.95 mm/frame).
-5. `npm run test:motion` (pipefail), build, size (247.6 of 248.0 kB), smoke. Check: all pass. **Open.**
-6. Docs (MOTION-NOTES :188/:205, motion P7 status, IMPROVEMENTS row, README), PR, green, ask to merge. **Open.**
+5. `npm run test:motion` (pipefail), build, size (247.6 of 248.0 kB), smoke. Check: all pass. **Done** (JS 249.5 kB: budget raised to 250.0 on purpose).
+6. Docs (MOTION-NOTES :188/:205, motion P7 status, IMPROVEMENTS row, README), PR, green, ask to merge. **Docs done; PR next.**
 
 ## Established
 
@@ -75,14 +75,15 @@ Yes, please do
 
 ## Changes
 
-- `grazing` (from `main` ccd9e97): plan c2e7d65; jaw shader, graze cycle, steps, breakover gate 69f4a9d; sealed-lip jaw (next commit).
+- `grazing` (from `main` ccd9e97): plan c2e7d65; jaw shader, graze cycle, steps, breakover gate 69f4a9d; sealed-lip jaw 72eacc4; docs and size budget (last commit). `tools/size-check.mjs` JS 248 → 250 kB gzip on purpose (+1.9 kB).
 - Merged before this task: #43 even grass with a longer reach (ccd9e97), #42 contact occlusion (77ae29f), #41 standing life (dd78988) and earlier; details in git.
 
 ## Verification
 
 - This task, probe `$S/graze-stats.mjs 60 <seed>` (55 s window), seeds 5 7 11 23 31 99: bites 39–48/min (source 37–58), chew-only cycles 36–45/min, jaw cycles 84/min, lip at bites 3.4–5.4 cm, jaw max 0.060 / side 0.025 rad (0.050 after `BITE_OPEN` 0.05: seeds 7 and 23 bites 40.4/min, lip 3.4–5.1 cm, steps 4.3–8.9 s, toe 2.95 mm), LF−RF ±0.29–0.32 m, step intervals 4.3–9.0 s, worst stance hoof move 2.95 mm/frame (heel lift before a real lift-off). `node --check` on all changed files.
 - Jaw captures (`$S/jaw-shot.cjs`, preview, views side/front/q/below/head, jaws 0 · bite 0.05,0,0.025 · chew 0.02,0.025,0 · 0.08,0,0.04 stress), with and without hair: chewing keeps the slit as closed as at rest; a bite shows a narrow dark parting in front of the corner, a few stretched ridges along the lower lip from below and a faint glint at the lower lip from the front; the chin whiskers move with the jaw. At jaw 0 the mesh (also on `main`) already shows streaky shading at the corner and the slit from below.
-- Unverified: test:motion, build, size, smoke.
+- Local: `test:motion` passes (stand slip 0.2 cm, freeform both runs pass), build passes, size js 249.5 of 250.0 kB, css 4.5 of 6.0; smoke passes with both baselines matching (computer mean 0.56, phone 0.68).
+- Unverified: CI; phones and real GPUs; a capture against grazing footage (none measured).
 - Grass (#43, merged; full notes in `docs/research/grass-popping.md`): band profile (`$S/grass-prof.cjs`, capture mode, user view 16 m / 1.8 m / A 0, grass on vs off): medium L 104–133 in every band, sd 41 → 24 over 10–40 m, blade share 71–87 % at 6–40 m, 68 % at 40–48 m, 44 % at 48–58 m, combs 15 % at 58–70 m; near 4–6 m about 50 % (ground between tufts, left as is). Low 42,030 drawn / 43 chunks, grass to about 40 m; high 103,029 / 64, to about 70 m. Screenshots into the sun, noon, low and 12 m up: no seams or repeats; from above the field ends raggedly at about 40 m (combs drop out in steep views, as before).
 - Pop model (`node tools/grass-pop-check.mjs`, five 3 s shots): 0 blade pops, 0 comb pops, 0 missed at medium (60 fps), low and high (30 fps). Hard mode (every test a step) at medium 60 fps: trot 8,805 / gallop 24,591 / canter 3,065 / orbit 4,101 blade pops/s, so the tool catches pops. In view about 32k blades on medium from 71–77k placed (old field about 15.8k in view from 76k).
 - Frame-time A/B (`$S/grass-cost.cjs`, SwiftShader, sequential, medians of 6 × 8 frames, grass on − off; table in `grass-popping.md`): whole frame `low` +11–18 %, medium +12–20 % at 640×400; medium default view +5 % at 1280×800. The extra grass time is 73–91 ms at 320×200, 640×400 and 1280×800 alike, so it is vertex work (the old field dropped off-view blades at the first test). Draw calls +32–48; triangles medium −5 to +2 %, `low` grass +7–23 %; `placeGrass` about 0.01 ms. GPU and phone cost unmeasured.
@@ -116,7 +117,7 @@ Yes, please do
 
 ## Next
 
-Step 5: `set -o pipefail; npm run test:motion | tail`, `npm run build`, `npm run test:size` (247.6 of 248.0 kB before; raise deliberately), `npm run test:smoke`; then step 6 docs.
+Finished state: the `grazing` PR is open; wait for its checks, then ask the user before merging (this task's answer did not say merge). Candidate next tasks: adaptive pixel ratio from frame time (render P4, Tier 2 in IMPROVEMENTS), pivot turns about the forehand (motion P8), eye iris parallax and wet lid line (look 7), licking or chewing at rest (P7 leftovers).
 
 ## Subagent files
 

@@ -206,6 +206,7 @@ Ranking weighs visible gain on the live page (the demo cycles through the gaits 
 
 #### P7. Grazing posture and chewing (Medium, M–L, risk Medium)
 
+- **Status.** Done in `grazing`, with option (a): a shader jaw, no jaw bone (`src/horse/jaw.js`, uniform `uJaw` in `coat.js`; the chin whiskers follow through `aJaw` in `FacialHairs.js`). The graze posture itself came earlier with the freeform actions. Numbers used (all search summary): bites 37–58 a minute, fewer on taller sward (https://uknowledge.uky.edu/igc/1993/session37/1); 84 chews a minute on pasture and 69 on hay from a chew sensor (https://www.pubmed.gov/32303328/), taken here as all jaw cycles, bites included; "a step or two every 3 to 8 seconds" (https://horsecognition.blogspot.com/2013/09/grazing-in-motion.html, informal); the jaw opens towards the balancing side and closes towards the chewing side, 4–30 mm sideways, about 12 mm on average (Bonin, MSU thesis 2001, https://d.lib.msu.edu/etd/31113/FULL_TEXT/download). `Actions.graze` runs jaw cycles at 1.4 Hz. With the muzzle down and no step under way a cycle is a bite (55 %, but never more than two chews in a row: plain coin flips gave 27–46 bites a minute depending on the seed): the jaw opens 0.05 rad, the lips part in front of the corner of the mouth, the muzzle dips and the head tears with a short lift and twist. Otherwise it is a rotary chew, 0.02 rad open and 0.025 rad sideways, switching side about every 12 cycles. The jaw turns about the temporomandibular joint in the head's frame; the upper lip near the mouth line turns with it, so the lips stay sealed while chewing (opening the slit alone showed its stair-step inner faces as a dark box and tore the corner). The neck lowers a little more when it swings sideways, or the muzzle lifts (it reached 8.4 cm). The fores stand staggered about 30 cm and a slow step comes every 3–8 s; breakover is eased off on a leg that will stay planted, so it no longer lifts its heel and snaps flat. Measured over 55 s for six seeds: 39–48 bites a minute, lip 3.4–5.4 cm above the ground at a bite, steps 4.3–9.0 s apart, stagger ±0.29–0.32 m, worst stance hoof move 3 mm a frame. Not done: licking, chewing away from grazing, a capture compared with grazing footage.
 - **Evidence.**
   - There is no grazing posture and no jaw bone (src/horse/rig.js has no jaw or lip bone). MOTION-NOTES:175: "No chewing, lip movement or licking."
   - Chewing rates: 43–47 chews/min by sound recorders (https://agris.fao.org/search/en/records/68b6c33468d9e68067006d3a, search summary); 84 against 69 chews/min, depending on forage, by an automated chew sensor (https://madbarn.com/research/validation-and-implementation-of-an-automated-chew-sensor-based-remote-monitoring-device-as-tool-for-equine-grazing-research, search summary).
@@ -323,7 +324,7 @@ Ranking weighs visible gain on the live page (the demo cycles through the gaits 
 | :136 Speed changes not quantised to the stride | ✓ (`motion-quick-wins`) | P5 (and P4 for the limits) |
 | :143 Walk and trot nod tuned by eye | ~ | No change proposed: amplitudes are plausible (nose 8.4 cm, poll 6.6 cm at walk; nose 10.4 cm, poll 8.7 cm at trot). Rhodin 2022 gives timing (https://www.ncbi.nlm.nih.gov/pmc/articles/PMC9657284/, search summary) but no centimetre values were found. See Open questions. |
 | :163 Pastern not near horizontal at the gallop | ✓ (`motion-quick-wins`) | P9 |
-| :175 No chewing, lips or licking | ✗ | P7 |
+| :175 No chewing, lips or licking | ✓ chewing and lips (`grazing`); no licking | P7 |
 | :177 No muscle bulging | ✗ | P13 |
 | :178 No skin twitches | ✓ (`standing-life`) | P6 |
 | :181 Lean "tan θ ≈ v·ω/g" ✓ | ✓ (`motion-quick-wins`, 95 %) | P2 |
@@ -341,7 +342,7 @@ Ranking weighs visible gain on the live page (the demo cycles through the gaits 
 1. **Acceleration and braking posture, and the halt's posture** (P4). Halts already end square and take sensible distances; what is missing is the posture on the way there.
 2. **Standing life** (P6): bouts of response to flies, skin twitch, stomps, the head to the flank, ears driven by attention, alternating hind rest Done in `standing-life`.
 3. **Turning.** The lean is too small (P2), the pivot is missing (P8) and there is no slowing into turns (P11). The bend through the spine and the lead changes are already good.
-4. **Grazing and chewing** (P7).
+4. **Grazing and chewing** (P7). Done in `grazing`.
 5. **Transitions.** They are already reasonable. Gait changes happen leg by leg within about a stride. The trot-to-canter strike-off makes the outside hind the first canter beat, with one or two trot beats possible first. Nauwelaerts, Aerts & Clayton 2013 describe the trot-to-canter transition as taking about 2.5 strides and initiated by the forelimbs (https://thehorse.com/150974/examining-the-trot-to-canter-transition-step-by-step/, search summary). That is consistent if "initiated" refers to the forelimb timing changing first. No proposal: worth a check against the paper if it can be read.
 6. **Sliding stop** (P14).
 7. **Slopes** (P15).
@@ -444,6 +445,6 @@ None, research only. Later, P1, P2, P5 and P9 were implemented in `motion-quick-
 5. **PFERD Dataverse terms** (doi:10.7910/DVN/2EXONE). Do they allow offline measurement and publishing the derived numbers?
 6. **VHDC.** What are its licence and contents (host blocked)?
 7. **Pivot point** (P8). Should the default pivot be the forehand (RDR2 style) or the haunches?
-8. **Chewing** (P7). Is a jaw bone in the rig wanted, or is a shader deformation enough?
+8. **Chewing** (P7). Is a jaw bone in the rig wanted, or is a shader deformation enough? Answered in `grazing`: a shader deformation is enough for chewing and biting; a bone would pay only for a wide opening such as a yawn, where the inside of the mouth shows.
 9. **Fly pressure** (P6). Should it be a scene option (season or time of day) or always on at a low level? Answered in `standing-life`: always on at a low level (0.25), set by a panel slider or `?flies=`; tying it to the season or time of day is left open.
 10. **Access.** Allowing the journal hosts (ncbi, silverchair, mdpi, madbarn, arxiv, sicb, ora) would let the marked numbers be checked against the papers before tuning.
