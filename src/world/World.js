@@ -54,6 +54,15 @@ float isst(float y){ return 0.5 - sin(asin(1.0 - 2.0 * clamp(y, 0.0, 1.0)) / 3.0
 float fadeAt(float d, float dcam){ return clamp((d - dcam) / uFade + 0.5, 0.0, 1.0); }
 `;
 
+// Where the blades end: a ragged line fixed to the ground at 0.82-0.97 of uEdge, with a
+// band of GRASS_BAND * uEdge before it over which whole clumps sink (blades) or come up
+// (combs), each at its own distance. Both shaders share it, so the combs take over clump
+// for clump; the CPU's chunk counts rely on no blade being left past 0.97 * uEdge.
+const GRASS_END = /* glsl */ `
+#define GRASS_BAND 0.15
+float grassEnd(vec2 wpos){ return uEdge * (0.97 - 0.15 * wNoise(wpos * 0.09)); }
+`;
+
 // Lighting for thin grass blades (replaces Lambert's direct term): diffuse on
 // the lit side, light through the blade from behind, a bright forward glow
 // when looking toward the sun, and a faint waxy sheen. directLight.color
@@ -98,7 +107,15 @@ float gGlow = 1.0; // scales the glow toward the sun (more where the grass stand
 float gAO = 1.0; // sky light the horse leaves (contactAO; near ground only)
 void RE_Direct_Lambert(const in IncidentLight directLight, const in vec3 geometryPosition, const in vec3 geometryNormal, const in vec3 geometryViewDir, const in vec3 geometryClearcoatNormal, const in LambertMaterial material, inout ReflectedLight reflectedLight) {
   vec3 c = material.diffuseColor;
-  float irr = 0.3 + 0.5 * saturate(dot(geometryNormal, directLight.direction));
+  vec3 L = directLight.direction;
+  float nlUp = saturate(dot(geometryNormal, L));
+  vec3 sv = geometryViewDir - geometryNormal * dot(geometryViewDir, geometryNormal);
+  vec3 lt = L - geometryNormal * dot(L, geometryNormal);
+  float lh = length(lt);
+  float ca = dot(sv, lt) / max(length(sv) * lh, 1e-4);
+  float nlV = lh * (0.25 + 0.3925 * ca + 0.1425 * ca * ca);
+  float kUp = pow(1.0 - saturate(dot(geometryViewDir, geometryNormal)), 2.0);
+  float irr = 0.3 + 0.5 * mix(nlUp, nlV, kUp);
   // looking toward the sun, the grass glows with the light coming through it (as the blades do)
   float fwd = pow(saturate(dot(-geometryViewDir, directLight.direction)), 5.0) * 1.6;
   // a canopy is brighter seen edge-on than from above (the "bowl" of grassland
@@ -206,8 +223,8 @@ vec3 hillColor(vec2 hp, vec3 wpos, float fold, out float brush) {
 `;
 
 export class World {
-  constructor(renderer, scene, { grass = 76000, nearShare = 0.45, nearTile = 9, farTile = 22, shadowSize = 4096 } = {}) {
-    this.opts = { grass, nearShare, nearTile, farTile, shadowSize };
+  constructor(renderer, scene, { grassDensity = 100, grassReach = 45, shadowSize = 4096 } = {}) {
+    this.opts = { grassDensity, grassReach, shadowSize };
     this.renderer = renderer;
     this.scene = scene;
     this.center = new THREE.Vector3();
@@ -426,22 +443,23 @@ export class World {
     this.scene.add(this.ground);
   }
 
-  // Prairie grass: instanced blades in clumps (bunchgrass), wrapped around the
-  // camera. Two tiles, both a little ahead of it: a small dense one for the
-  // foreground and a wide sparse one out to the edge, where the combs and then
-  // the ground take over in the same colours.
+  // Prairie grass: instanced blades in clumps (bunchgrass) on a grid of chunks
+  // fixed to the ground around the camera. Every chunk draws the same patch of
+  // blades, turned or mirrored its own way, and only as many of them as its
+  // distance needs: the full density out to D0, then falling as D0 / distance to
+  // a ragged end, where the combs and then the ground take over in the same
+  // colours. Only chunks in view are drawn, so the blades go where the camera
+  // looks (wrapped tiles around the camera spent three quarters of them out of
+  // view or past their end).
   // Blades are curved and two-sided, with rounded normals, light that passes
   // through them, gusting wind and a few seed heads and flowers.
   buildGrass() {
-    const COUNT = this.opts.grass;
-    // Both tiles sit ahead of the camera by three quarters of their half-size, so most of
-    // each is in view: the outer one (22 m) reaches about 38 m forward and 22 m to the
-    // sides, which holds the blades' ragged end at 24-31 m from the camera (EDGE) across
-    // the 63-degree view. Blades outside the view skip the vertex shader early.
-    const R = this.opts.farTile; // outer tile half-size
-    const EDGE = R * 1.45; // scale of the blades' reach from the camera
-    const RI = this.opts.nearTile; // inner, denser tile
-    const INNER = Math.floor(COUNT * this.opts.nearShare);
+    const N0 = this.opts.grassDensity; // blades per square metre out to D0
+    const REACH = this.opts.grassReach; // scale of the blades' reach from the camera
+    const D0 = 8;
+    const CS = 4; // chunk size (m); cells of 2 × 2 chunks past SPLIT m are drawn as one
+    const SPLIT = 16;
+    const P = Math.round(N0 * CS * CS); // blades in the patch
     // blade: rows of two vertices at t = 0, .35, .65, .85 and a tip at t = 1
     // (x across the blade -0.5..0.5, y = t); the rows near the top shape seed heads
     const ROWS = [0, 0.35, 0.65, 0.85];
@@ -452,66 +470,79 @@ export class World {
     for (let i = 0; i < ROWS.length - 1; i++) idx.push(i * 2, i * 2 + 1, i * 2 + 3, i * 2, i * 2 + 3, i * 2 + 2);
     idx.push(ROWS.length * 2 - 2, ROWS.length * 2 - 1, ROWS.length * 2);
 
-    // aOff: x, z, facing angle, height scale (negative: inner tile)
-    // aMeta: lean x, lean z, kind + random (0 blade, 1 seed stem, 2 flower), clump random
-    const off = new Float32Array(COUNT * 4);
-    const meta = new Float32Array(COUNT * 4);
+    // the patch, in tight bunches of 4-12: [x, z (0..CS), facing angle, height scale,
+    // lean x, lean z, kind + random (0 blade, 1 seed stem, 2 flower), clump random]
+    const blades = [];
     const r = mulberry(11);
-    let i = 0;
-    while (i < COUNT) {
-      const inner = i < INNER;
-      const tile = inner ? RI : R;
-      const cx = (r() * 2 - 1) * tile;
-      const cz = (r() * 2 - 1) * tile;
+    while (blades.length < P) {
+      const cx = r() * CS;
+      const cz = r() * CS;
       const flower = r() < 0.02;
-      // near the camera, tight bunches of 4-12; further out, looser groups of 2-6 spread
-      // over a stride, so the blades cover the ground evenly instead of standing in tufts
-      const n = flower ? 1 + Math.floor(r() * 3) : inner ? 4 + Math.floor(r() * 9) : 2 + Math.floor(r() * 5);
-      const spread = flower ? 0.06 : inner ? 0.05 + r() * 0.15 : 0.15 + r() * 0.3;
+      const n = flower ? 1 + Math.floor(r() * 3) : 4 + Math.floor(r() * 9);
+      const spread = flower ? 0.06 : 0.05 + r() * 0.15;
       const hClump = flower ? 0.55 + r() * 0.3 : 0.6 + r() * 0.7;
       const cr = flower ? Math.floor(r() * 3) / 3 + 0.01 : r(); // flowers: colour in thirds
       const seeding = r() < 0.45 ? 0.22 : 0.03; // share of stems gone to seed in this clump
-      for (let k = 0; k < n && i < COUNT && i < INNER === inner; k++, i++) {
+      for (let k = 0; k < n && blades.length < P; k++) {
         const a = r() * Math.PI * 2;
         const d = Math.sqrt(r()) * spread;
         // blades fan out from the clump centre: outer ones lean further
         const la = a + (r() - 0.5) * 0.9;
         const lean = 0.06 + (0.2 + 0.45 * r()) * (d / spread);
         const kind = flower ? 2 : r() < seeding ? 1 : 0;
-        off[i * 4] = cx + Math.cos(a) * d;
-        off[i * 4 + 1] = cz + Math.sin(a) * d;
-        off[i * 4 + 2] = la - Math.PI / 2 + (r() - 0.5) * 0.6; // flat face toward the lean
-        off[i * 4 + 3] = hClump * (0.75 + r() * 0.5) * (kind === 1 ? 1.45 : 1) * (inner ? -1 : 1);
-        meta[i * 4] = Math.cos(la) * lean * (kind ? 0.35 : 1);
-        meta[i * 4 + 1] = Math.sin(la) * lean * (kind ? 0.35 : 1);
-        meta[i * 4 + 2] = kind + r() * 0.98;
-        meta[i * 4 + 3] = cr;
+        blades.push([
+          (((cx + Math.cos(a) * d) % CS) + CS) % CS,
+          (((cz + Math.sin(a) * d) % CS) + CS) % CS,
+          la - Math.PI / 2 + (r() - 0.5) * 0.6, // flat face toward the lean
+          hClump * (0.75 + r() * 0.5) * (kind === 1 ? 1.45 : 1),
+          Math.cos(la) * lean * (kind ? 0.35 : 1),
+          Math.sin(la) * lean * (kind ? 0.35 : 1),
+          kind + r() * 0.98,
+          cr,
+        ]);
       }
     }
-    const geo = new THREE.InstancedBufferGeometry();
-    geo.setIndex(idx);
-    geo.setAttribute('position', new THREE.Float32BufferAttribute(vtx, 3));
-    geo.setAttribute('normal', new THREE.Float32BufferAttribute(new Float32Array(vtx.length), 3));
-    geo.setAttribute('aOff', new THREE.InstancedBufferAttribute(off, 4));
-    geo.setAttribute('aMeta', new THREE.InstancedBufferAttribute(meta, 4));
-    geo.instanceCount = COUNT;
-    geo.boundingSphere = new THREE.Sphere(new THREE.Vector3(), 1e5);
-    // alpha to coverage (the scene target has 4 samples): a blade narrower than a pixel
-    // is drawn one pixel wide and covers only part of it, so far blades do not crawl
-    const mat = new THREE.MeshLambertMaterial({ color: '#ffffff', side: THREE.DoubleSide, alphaToCoverage: true });
+    // in random order, so the first k blades are an even sample of the patch: a blade's
+    // place is its rank u, and it drops out where the density falls below u * N0
+    for (let i = P - 1; i > 0; i--) {
+      const j = Math.floor(r() * (i + 1));
+      [blades[i], blades[j]] = [blades[j], blades[i]];
+    }
+    // a cell of 2 × 2 chunks drawn as one takes their blades interleaved (each four times, the
+    // shader places the copies), so it draws exactly what the four chunks would: none changes
+    // when a cell switches between them
+    const FADE = 3; // metres over which a blade or comb grows in or sinks (FADE_FN)
+    const P8 = Math.min(P, Math.ceil((P * D0) / (SPLIT - FADE / 2)) + 1);
+    const geoFor = (n, src) => {
+      const off = new Float32Array(n * 4);
+      const meta = new Float32Array(n * 4);
+      for (let i = 0; i < n; i++) {
+        const b = blades[src(i)];
+        off.set(b.slice(0, 4), i * 4);
+        meta.set(b.slice(4), i * 4);
+      }
+      const geo = new THREE.InstancedBufferGeometry();
+      geo.setIndex(idx);
+      geo.setAttribute('position', new THREE.Float32BufferAttribute(vtx, 3));
+      geo.setAttribute('normal', new THREE.Float32BufferAttribute(new Float32Array(vtx.length), 3));
+      geo.setAttribute('aOff', new THREE.InstancedBufferAttribute(off, 4));
+      geo.setAttribute('aMeta', new THREE.InstancedBufferAttribute(meta, 4));
+      return geo;
+    };
+    const base4 = geoFor(P, (i) => i);
+    const base8 = geoFor(P8 * 4, (i) => i >> 2);
     this.grassUniforms = {
       ...this.fieldUniforms,
-      uCenter: { value: new THREE.Vector3() },
-      uCenterI: { value: new THREE.Vector3() },
       uCenterC: { value: new THREE.Vector3() },
-      uR: { value: R },
-      uRI: { value: RI },
-      uEdge: { value: EDGE },
+      uEdge: { value: REACH },
+      uP: { value: P },
+      uD0: { value: D0 },
+      uCS: { value: CS },
       uHorse: { value: new THREE.Vector3() },
       uPx: { value: 1e-3 }, // width of a pixel per metre of distance, set each frame
-      uFade: { value: 3 }, // metres over which a blade or comb grows in or sinks (FADE_FN)
+      uFade: { value: FADE },
     };
-    mat.onBeforeCompile = (sh) => {
+    const compile = (sh) => {
       Object.assign(sh.uniforms, this.grassUniforms, this.hazeUniforms, this.occUniforms);
       sh.vertexShader = sh.vertexShader
         .replace(
@@ -519,8 +550,8 @@ export class World {
           `#include <common>
           attribute vec4 aOff;
           attribute vec4 aMeta;
-          uniform float uTime, uR, uRI, uEdge;
-          uniform vec3 uCenter, uCenterI, uHorse;
+          uniform float uTime, uEdge, uP, uD0, uCS;
+          uniform vec3 uHorse;
           uniform vec2 uWind;
           uniform float uSunSin, uPx;
           varying float vGH, vCov;
@@ -528,15 +559,30 @@ export class World {
           varying vec3 vGUp, vGFace, vGRound;
           varying vec3 vWPos;
           ${GROUND_FN}
-          ${FADE_FN}`
+          ${FADE_FN}
+          ${GRASS_END}`
         )
         // the whole blade is built here, before the normal is needed
         .replace(
           '#include <beginnormal_vertex>',
-          `float tileR = aOff.w < 0.0 ? uRI : uR;
-          vec2 tileC = aOff.w < 0.0 ? uCenterI.xz : uCenter.xz;
-          vec2 rel = mod(aOff.xy - tileC + tileR, 2.0 * tileR) - tileR;
-          vec2 wpos = tileC + rel;
+          `// the chunk's corner on the ground is its model matrix's offset (taken off again below)
+          vec2 morg = modelMatrix[3].xz;
+          int iid = gl_InstanceID;
+          vec2 corner = vec2(0.0);
+          #ifdef CHUNK8
+            // a cell of 2 × 2 chunks: each blade four times, once for each chunk
+            int sub = iid & 3;
+            iid >>= 2;
+            corner = vec2(float(sub & 1), float(sub >> 1)) * uCS;
+          #endif
+          // each chunk turns or mirrors the patch its own way (one of eight, by its place on
+          // the ground), so the repeats do not line up
+          vec2 cell = floor((morg + corner) / uCS + 0.5);
+          float sym = floor(wHash(cell * 0.173 + 0.31) * 8.0);
+          float sx = mod(sym, 2.0) < 0.5 ? 1.0 : -1.0;
+          float sz = mod(floor(sym * 0.5), 2.0) < 0.5 ? 1.0 : -1.0;
+          mat2 sm = sym >= 4.0 ? mat2(0.0, sz, sx, 0.0) : mat2(sx, 0.0, 0.0, sz);
+          vec2 wpos = morg + corner + 0.5 * uCS + sm * (aOff.xy - 0.5 * uCS);
           // outside the view, with a metre to spare for the blade's height and lean, it skips the rest
           vec4 vb = viewMatrix * vec4(wpos.x, 0.5, wpos.y, 1.0);
           float vw = -vb.z;
@@ -547,40 +593,34 @@ export class World {
           float kind = floor(aMeta.z);
           float rb = fract(aMeta.z);
           float t = position.y;
-          // all fades go by the distance from the camera, so the grass is densest in the
-          // foreground wherever the camera is: the inner tile thins out over 0.7-1.5 of its
-          // half-size, all blades by half from 9 to 24 m; fewer but wider blades far away.
-          // Blades also thin out before their tile's wrap edge (behind the camera or far to the
-          // side), so none pops when the tiles move with the camera. Each blade has its own
-          // distance for each test (FADE_FN) and sinks into the ground over uFade metres there;
-          // s is the share of its height that is left.
+          // the field thins by distance from the camera: full density out to uD0, then as
+          // uD0 / distance, which keeps about the same number of blades along a line of sight
+          // (it crosses more ground further away). The patch is in random order, so its first
+          // blades are an even sample: the blade of rank u (0..1) has its place out to uD0 / u,
+          // and like every test here it sinks into the ground over uFade metres around that
+          // distance (FADE_FN) instead of popping; s is the share of its height that is left
           float dcam = length(wpos - cameraPosition.xz);
-          float hsh = wHash(aOff.xy * 1.37);
           float hf = 0.5 * uFade; // no fade starts before its ramp does
-          // the wrap fade stays inside the old band, 0.86-0.98 of the half-size, so blades
-          // beside the camera keep their height
-          float s = clamp((0.92 + 0.06 * isst(hsh) - max(abs(rel.x), abs(rel.y)) / tileR) / 0.06, 0.0, 1.0);
-          if (aOff.w < 0.0) s = min(s, fadeAt(uRI * 0.7 + max(uRI * 0.8 * isst(hsh), hf), dcam));
-          if (hsh < 0.55) s = min(s, fadeAt(9.0 + max(15.0 * isst(hsh / 0.55), hf), dcam));
-          // the outer tile ends raggedly: its edge wanders between 0.75 and 0.97 of uEdge (fixed
-          // to the ground, so it does not swim), and toward it whole clumps sink rather than shrink
-          float er = uEdge * (0.97 - 0.22 * wNoise(wpos * 0.09));
-          float edge = aOff.w > 0.0 ? 1.0 - smoothstep(er - 0.25 * uEdge, er, dcam) : 1.0;
-          if (aOff.w > 0.0) s = min(s, fadeAt(er - 0.25 * uEdge + max(0.25 * uEdge * isst(1.0 - fract(aMeta.w * 61.7)), hf), dcam));
+          float s = fadeAt(uD0 * uP / (float(iid) + 0.5), dcam);
+          // the field ends raggedly (GRASS_END), and toward the end whole clumps sink rather than shrink
+          float er = grassEnd(wpos);
+          float eb = GRASS_BAND * uEdge;
+          float edge = 1.0 - smoothstep(er - eb, er, dcam);
+          s = min(s, fadeAt(er - eb + max(eb * isst(1.0 - fract(aMeta.w * 61.7)), hf), dcam));
           // a blade that is not drawn skips the rest (its triangles collapse off screen);
           // flowers only in a few patches (fixed to the ground, so that test stays hard)
           if (s <= 0.0 || kind > 1.5 && wNoise(wpos * 0.15) < 0.55) { gl_Position = vec4(0.0, 0.0, -2.0, 1.0); return; }
           // patches: bare ground where the noise is low, taller grass where it is high
           float patchN = wFbm3(wpos * 0.08);
           float dens = smoothstep(0.15, 0.5, patchN);
-          float h = 0.45 * abs(aOff.w) * (0.5 + 0.5 * dens) * (0.75 + 0.5 * wNoise(wpos * 0.35));
-          if (kind > 1.5) h = 0.42 * abs(aOff.w) * (0.8 + 0.4 * dens);
+          float h = 0.45 * aOff.w * (0.5 + 0.5 * dens) * (0.75 + 0.5 * wNoise(wpos * 0.35));
+          if (kind > 1.5) h = 0.42 * aOff.w * (0.8 + 0.4 * dens);
           if (dens < 0.02 && kind < 1.5 && rb < 0.6) h = 0.0;
           h *= mix(0.6, 1.0, edge) * s;
           // width profile: blades taper to a point; seed stems are thin with a spindle head; flowers a round head
           float w = 0.024 * (0.75 + 0.5 * rb) * (1.0 - pow(t, 1.4) * 0.9);
           if (kind > 0.5) w = t > 0.8 ? (kind > 1.5 ? 0.034 : 0.022) : (t > 0.6 ? 0.007 : 0.005);
-          // fewer but wider blades far away, and wider still where the field thins at its edge
+          // fewer but wider blades far away, and wider still where the field thins at its end
           w *= (1.0 + smoothstep(6.0, 22.0, dcam) * 1.2) * mix(1.6, 1.0, edge);
           // at least one pixel wide; the share of the pixel the blade really covers goes to alpha
           float wMin = uPx * dcam;
@@ -589,7 +629,7 @@ export class World {
           // wind: slow gusts roll across the field, each blade flutters a little
           float gust = smoothstep(0.3, 0.85, wNoise(wpos * 0.07 - uWind * uTime * 0.45));
           float flut = sin(uTime * (2.2 + rb * 1.6) + rb * 6.2832 + dot(wpos, uWind) * 0.9);
-          vec2 bend = aMeta.xy + uWind * (0.1 + 0.4 * gust + 0.07 * flut) + vec2(-uWind.y, uWind.x) * flut * 0.07;
+          vec2 bend = sm * aMeta.xy + uWind * (0.1 + 0.4 * gust + 0.07 * flut) + vec2(-uWind.y, uWind.x) * flut * 0.07;
           // the horse pushes grass aside
           vec2 dh = wpos - uHorse.xz;
           bend += normalize(dh + 1e-4) * smoothstep(1.2, 0.25, length(dh)) * 0.9;
@@ -597,8 +637,10 @@ export class World {
           if (bl > 1.1) bend *= 1.1 / bl;
           // curved blade: offset grows with t^2, height drops to keep the length
           float ca = cos(aOff.z), sa = sin(aOff.z);
-          vec2 across = vec2(ca, sa);
-          vec2 face = vec2(-sa, ca);
+          // a mirrored chunk would turn the triangles' front to the back: across is turned
+          // round with it (the blade is the same either way), so the lit face stays in front
+          vec2 face = sm * vec2(-sa, ca);
+          vec2 across = sm * vec2(ca, sa) * (sym >= 4.0 ? -sx * sz : sx * sz);
           // seed and flower heads turn toward the camera, so they are never seen edge-on
           if (kind > 0.5 && t > 0.6) {
             face = normalize(cameraPosition.xz - wpos);
@@ -627,7 +669,7 @@ export class World {
           // y: sunlight left at this height after passing through the grass above (Beer-Lambert)
           vGUp = vec3(0.25 + 0.6 * smoothstep(4.0, 26.0, dcam), exp(-0.35 * dens * (1.0 - t) / max(uSunSin, 0.1)), patchN);`
         )
-        .replace('#include <begin_vertex>', 'vec3 transformed = gp;');
+        .replace('#include <begin_vertex>', 'vec3 transformed = gp - vec3(morg.x, 0.0, morg.y);');
       sh.fragmentShader = sh.fragmentShader
         .replace(
           '#include <common>',
@@ -682,11 +724,93 @@ export class World {
           normal = normalize(mix(normal, normalize((viewMatrix * vec4(0.0, 1.0, 0.0, 0.0)).xyz), vGUp.x));`
         );
     };
-    this.grass = new THREE.Mesh(geo, mat);
-    this.grass.frustumCulled = false;
-    this.grass.receiveShadow = true;
-    this.grass.castShadow = false;
+    // alpha to coverage (the scene target has 4 samples): a blade narrower than a pixel
+    // is drawn one pixel wide and covers only part of it, so far blades do not crawl
+    const makeMat = (cell) => {
+      const m = new THREE.MeshLambertMaterial({ color: '#ffffff', side: THREE.DoubleSide, alphaToCoverage: true });
+      if (cell) m.defines = { CHUNK8: '' };
+      m.onBeforeCompile = compile;
+      return m;
+    };
+    // chunk meshes are taken from these pools each frame (placeGrass)
+    this.grassField = { CS, SPLIT, P, P8, D0, REACH, FADE, base4, base8, mat4: makeMat(false), mat8: makeMat(true), pool4: [], pool8: [] };
+    this.grassDrawn = 0;
+    this.grassFrustum = new THREE.Frustum();
+    this.grassBox = new THREE.Box3();
+    this.grassMat4 = new THREE.Matrix4();
+    this.grass = new THREE.Group();
     this.scene.add(this.grass);
+  }
+
+  // A chunk of grass: its own instance count over the shared patch buffers.
+  grassChunk(cell) {
+    const G = this.grassField;
+    const base = cell ? G.base8 : G.base4;
+    const geo = new THREE.InstancedBufferGeometry();
+    geo.setIndex(base.index);
+    for (const k in base.attributes) geo.setAttribute(k, base.attributes[k]);
+    const m = new THREE.Mesh(geo, cell ? G.mat8 : G.mat4);
+    m.frustumCulled = false; // placed only when in view
+    m.receiveShadow = true;
+    this.grass.add(m);
+    return m;
+  }
+
+  // Puts a chunk on every 4 m square in view within the blades' reach (one for each 2 × 2
+  // cell past SPLIT m), each drawing only the first blades of the patch that are still
+  // there anywhere on it: rank u stays out to D0 / u + FADE / 2 (none pops when its
+  // distance changes).
+  placeGrass(camera) {
+    const G = this.grassField;
+    const { CS, SPLIT, P, P8, D0, FADE } = G;
+    const hf = FADE / 2;
+    const far = 0.97 * G.REACH + hf; // no blade is left past this
+    camera.updateMatrixWorld();
+    this.grassMat4.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse);
+    this.grassFrustum.setFromProjectionMatrix(this.grassMat4);
+    const cx = camera.matrixWorld.elements[12], cz = camera.matrixWorld.elements[14];
+    const dist = (x, z, size) => Math.hypot(Math.max(x - cx, 0, cx - x - size), Math.max(z - cz, 0, cz - z - size));
+    // in view, with a metre to spare for the blades' lean and 1.6 m for their height
+    const box = this.grassBox;
+    const inView = (x, z, size) => {
+      box.min.set(x - 1, 0, z - 1);
+      box.max.set(x + size + 1, 1.6, z + size + 1);
+      return this.grassFrustum.intersectsBox(box);
+    };
+    const count = (d) => (d - hf > D0 ? Math.ceil((P * D0) / (d - hf)) : P);
+    const used = [0, 0];
+    let drawn = 0;
+    const place = (cell, x, z, n) => {
+      const pool = cell ? G.pool8 : G.pool4;
+      const m = pool[used[cell]] || (pool[used[cell]] = this.grassChunk(cell));
+      used[cell]++;
+      m.position.set(x, 0, z);
+      m.geometry.instanceCount = n;
+      m.visible = true;
+      drawn += n;
+    };
+    const C8 = 2 * CS;
+    for (let i = Math.floor((cx - far) / C8); i * C8 < cx + far; i++) {
+      for (let k = Math.floor((cz - far) / C8); k * C8 < cz + far; k++) {
+        const x = i * C8, z = k * C8;
+        const d = dist(x, z, C8);
+        if (d > far) continue;
+        if (d >= SPLIT) {
+          if (inView(x, z, C8)) place(1, x, z, 4 * Math.min(P8, count(d)));
+          continue;
+        }
+        for (let q = 0; q < 4; q++) {
+          const xs = x + (q & 1) * CS, zs = z + (q >> 1) * CS;
+          const ds = dist(xs, zs, CS);
+          if (ds <= far && inView(xs, zs, CS)) place(0, xs, zs, count(ds));
+        }
+      }
+    }
+    for (const cell of [0, 1]) {
+      const pool = cell ? G.pool8 : G.pool4;
+      for (let j = used[cell]; j < pool.length; j++) pool[j].visible = false;
+    }
+    this.grassDrawn = drawn;
   }
 
   // Past the blades: grass clumps as camera-facing "combs" (a low body with five
@@ -696,9 +820,9 @@ export class World {
   // patches, wind and light, and take the colours of the ground's canopy, so they
   // melt into it where they end.
   buildFarGrass() {
-    const COUNT = Math.round(this.opts.grass * 0.15);
-    const RC = 36; // tile half-size, ahead of the camera like the blade tiles
-    const REACH = 58; // scale of the clumps' reach from the camera (43-56 m)
+    const REACH = 1.6 * this.opts.grassReach; // scale of the clumps' reach from the camera (medium 55-69 m)
+    const RC = Math.round(0.6 * REACH); // tile half-size, 0.75 of it ahead of the camera
+    const COUNT = Math.round(2.2 * 4 * RC * RC); // 2.2 per square metre
     // a fan: narrow at the base, splayed at the tips, so no clump shows a long flat bottom edge.
     // x across, y = height share; z: -1 base corner, -2 notch, 0..4 spike tip
     const vtx = [-0.18, 0, -1, 0.18, 0, -1];
@@ -739,6 +863,7 @@ export class World {
           ${HAZE_PARS}
           ${GROUND_FN}
           ${FADE_FN}
+          ${GRASS_END}
           ${CLOUD_FN}`
         )
         .replace(
@@ -751,16 +876,18 @@ export class World {
           // ground or sinks into it over uFade metres there (FADE_FN); s is the share left
           float rr = fract(rnd * 61.7);
           float hf = 0.5 * uFade;
-          // the blades' ragged edge (as in their shader): the clumps take over as the blades sink
-          float er = uEdge * (0.97 - 0.22 * wNoise(wpos * 0.09));
-          float s = clamp((dcam - (er - 0.25 * uEdge + max(0.25 * uEdge * isst(rr), hf))) / uFade + 0.5, 0.0, 1.0);
+          // the blades' ragged end (GRASS_END): the clumps come up as the blades sink
+          float er = grassEnd(wpos);
+          float eb = GRASS_BAND * uEdge;
+          float s = clamp((dcam - (er - eb + max(eb * isst(rr), hf))) / uFade + 0.5, 0.0, 1.0);
           // and end raggedly themselves, where the ground's clump texture carries on, and before
           // their tile's wrap edge (that fade inside its old band, 0.88-0.98 of the half-size)
           float eo = uReach * (0.96 - 0.22 * wNoise(wpos * 0.05 + 3.7));
+          float ob = 0.2 * uReach;
           float cheb = max(abs(rel.x), abs(rel.y));
-          s = min(s, fadeAt(eo - 12.0 + min(12.0 * isst(1.0 - rr), 12.0 - hf), dcam));
+          s = min(s, fadeAt(eo - ob + min(ob * isst(1.0 - rr), ob - hf), dcam));
           s = min(s, clamp(((0.93 + 0.05 * isst(rr)) * uRC - cheb) / (0.05 * uRC), 0.0, 1.0));
-          float outer = (1.0 - smoothstep(eo - 12.0, eo, dcam)) * (1.0 - smoothstep(0.88, 0.98, cheb / uRC));
+          float outer = (1.0 - smoothstep(eo - ob, eo, dcam)) * (1.0 - smoothstep(0.88, 0.98, cheb / uRC));
           // they are upright cards made to be seen at a grazing angle: looked down on, they show as
           // flat spiky cut-outs, so there they give way to the ground's canopy, each at its own
           // slope of the view (height / distance 0.12-0.25), fading over 0.03 of it
@@ -1090,18 +1217,18 @@ export class World {
     this.fieldUniforms.uTime.value = this.time;
     if (this.sky.material.uniforms.time) this.sky.material.uniforms.time.value = this.time;
     // the grass follows the camera, not the horse: zoomed out, the camera would
-    // otherwise stand where the field thins out. The blade tiles and the combs' tile
-    // sit three quarters of their half-size ahead of it, so most of each is in view;
-    // looking straight down, on it.
+    // otherwise stand where the field thins out. The blades are chunks fixed to the
+    // ground and placed in view (placeGrass); the combs' tile sits three quarters of
+    // its half-size ahead of the camera, so most of it is in view; looking straight
+    // down, on it.
     const g = this.grassUniforms;
     const fwd = camera.getWorldDirection(this.fwd);
     fwd.y = 0;
     const fl = fwd.length();
     fwd.multiplyScalar(fl > 1e-4 ? (0.75 * THREE.MathUtils.smoothstep(fl, 0.1, 0.5)) / fl : 0);
     const cx = camera.position.x, cz = camera.position.z;
-    g.uCenter.value.set(cx, 0, cz).addScaledVector(fwd, g.uR.value);
-    g.uCenterI.value.set(cx, 0, cz).addScaledVector(fwd, g.uRI.value);
     g.uCenterC.value.set(cx, 0, cz).addScaledVector(fwd, this.combR);
+    this.placeGrass(camera);
     this.grassUniforms.uHorse.value.copy(horsePos);
     this.grassUniforms.uPx.value = (2 * Math.tan(THREE.MathUtils.degToRad(camera.fov) / 2)) / this.renderer.domElement.height;
     // keep big meshes centred on the action

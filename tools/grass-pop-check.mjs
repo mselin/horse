@@ -1,24 +1,28 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 Mika Selin
-// Grass popping check: a CPU copy of the blade and comb visibility tests in
-// src/world/World.js (buildGrass, buildFarGrass, update), run along moving-camera
-// paths. It counts blades and combs whose drawn size changes by more than 20 %
-// between two frames while their base stays in view (a "pop"), weighted by their
-// size on a 1920×1080 screen, and names the test that switched. Written for
-// docs/research/grass-popping.md; it copies the shader's logic, so it has to be
-// kept in step with World.js by hand.
+// Grass popping check. Along moving-camera paths it runs the real chunk placement of
+// src/world/World.js (placeGrass) and a CPU copy of the blade and comb visibility tests in
+// its shaders (buildGrass, buildFarGrass). It counts blades and combs whose drawn share
+// changes by more than 20 % between two frames while their base stays in view (a "pop"),
+// weighted by their size on a 1920×1080 screen, and names the test that switched. It also
+// counts "missed" blades: ones the shader would draw that no placed chunk covers (they
+// would come in as a pop when a chunk is placed). Written for
+// docs/research/grass-popping.md; the shader copy has to be kept in step with World.js by hand.
 //
-//   node tools/grass-pop-check.mjs                 the shader as it is: each blade and comb
-//                                                  grows in or sinks over 3 m (FADE_FN)
-//   node tools/grass-pop-check.mjs hard            the tests as they were before the fade
-//                                                  (hard on/off), for comparison
+//   node tools/grass-pop-check.mjs           as World.js: each blade and comb grows in or
+//                                            sinks over 3 m (FADE_FN)
+//   node tools/grass-pop-check.mjs hard      every test switched in one frame, for comparison
 //   options: --fps 30 (default 60), --only gallop (shots whose name contains it),
-//            --band 2 (fade band in metres, default 3 as the shader's uFade)
+//            --band 2 (the shader's fade band in metres, default 3 as uFade; the chunk
+//            counts stay those of World.js), --quality low|high (default medium)
+
+import * as THREE from 'three';
+import { World } from '../src/world/World.js';
 
 const args = process.argv.slice(2);
 const opt = (k, d) => { const i = args.indexOf(k); return i < 0 ? d : args.splice(i, 2)[1]; };
-const FPS = +opt('--fps', 60), ONLY = opt('--only', '');
-const B = +opt('--band', 3), MODE = args[0] === 'hard' ? 'hard' : 'fade';
+const FPS = +opt('--fps', 60), ONLY = opt('--only', ''), QUALITY = opt('--quality', 'medium');
+const B = +opt('--band', 3), HARD = args[0] === 'hard';
 
 // ---- the shader's helpers (World.js), in float32 where the hash depends on it ----
 const f32 = Math.fround, fract = (x) => x - Math.floor(x);
@@ -26,6 +30,10 @@ const clamp01 = (x) => Math.min(Math.max(x, 0), 1);
 const sstep = (e0, e1, x) => { const t = clamp01((x - e0) / (e1 - e0)); return t * t * (3 - 2 * t); };
 // inverse of smoothstep(0, 1, x): the x at which the smoothstep reaches y
 const isst = (y) => 0.5 - Math.sin(Math.asin(1 - 2 * clamp01(y)) / 3);
+// FADE_FN: the share left at camera distance dcam of something that goes at distance d
+const fadeAt = (d, dcam) => (HARD ? (dcam < d ? 1 : 0) : clamp01((d - dcam) / B + 0.5));
+// a fade in some other measure, centred on 0 (> 0 kept)
+const ramp = (x, band) => (HARD ? (x > 0 ? 1 : 0) : clamp01(x / band + 0.5));
 function wHash(x, y) {
   let px = fract(f32(x * 123.34)), py = fract(f32(y * 456.21));
   const d = px * (px + 45.32) + py * (py + 45.32);
@@ -42,130 +50,160 @@ function wNoise(x, y) {
 function wFbm3(x, y) { let s = 0, a = 0.5; for (let i = 0; i < 3; i++) { s += a * wNoise(x, y); x *= 2.07; y *= 2.07; a *= 0.5; } return s * 1.107; }
 function mulberry(seed) { let s = seed >>> 0; return () => { s = (s + 0x6d2b79f5) >>> 0; let t = s; t = Math.imul(t ^ (t >>> 15), t | 1); t ^= t + Math.imul(t ^ (t >>> 7), t | 61); return ((t ^ (t >>> 14)) >>> 0) / 4294967296; }; }
 
-// ---- instances as buildGrass and buildFarGrass make them, `medium` preset ----
+// ---- the patch as buildGrass makes it (quality presets as in main.js QUALITY) ----
 const W = 1920, H = 1080;
-const COUNT = 76000, nearShare = 0.45, R = 22, RI = 9, EDGE = R * 1.45, INNER = Math.floor(COUNT * nearShare);
-const off = new Float32Array(COUNT * 4), meta = new Float32Array(COUNT * 4);
+const [N0, REACH] = { low: [70, 32], medium: [100, 45], high: [120, 55] }[QUALITY];
+const D0 = 8, CS = 4, SPLIT = 16, FADE = 3, hf = FADE / 2;
+const P = Math.round(N0 * CS * CS);
+const blades = [];
 {
-  const r = mulberry(11); let i = 0;
-  while (i < COUNT) {
-    const inner = i < INNER, tile = inner ? RI : R;
-    const cx = (r() * 2 - 1) * tile, cz = (r() * 2 - 1) * tile, flower = r() < 0.02;
-    const n = flower ? 1 + Math.floor(r() * 3) : inner ? 4 + Math.floor(r() * 9) : 2 + Math.floor(r() * 5);
-    const spread = flower ? 0.06 : inner ? 0.05 + r() * 0.15 : 0.15 + r() * 0.3;
+  const r = mulberry(11);
+  while (blades.length < P) {
+    const cx = r() * CS, cz = r() * CS, flower = r() < 0.02;
+    const n = flower ? 1 + Math.floor(r() * 3) : 4 + Math.floor(r() * 9);
+    const spread = flower ? 0.06 : 0.05 + r() * 0.15;
     const hClump = flower ? 0.55 + r() * 0.3 : 0.6 + r() * 0.7;
     const cr = flower ? Math.floor(r() * 3) / 3 + 0.01 : r(), seeding = r() < 0.45 ? 0.22 : 0.03;
-    for (let k = 0; k < n && i < COUNT && i < INNER === inner; k++, i++) {
+    for (let k = 0; k < n && blades.length < P; k++) {
       const a = r() * Math.PI * 2, d = Math.sqrt(r()) * spread, la = a + (r() - 0.5) * 0.9;
       const lean = 0.06 + (0.2 + 0.45 * r()) * (d / spread), kind = flower ? 2 : r() < seeding ? 1 : 0;
-      off[i * 4] = cx + Math.cos(a) * d; off[i * 4 + 1] = cz + Math.sin(a) * d;
-      off[i * 4 + 2] = la - Math.PI / 2 + (r() - 0.5) * 0.6;
-      off[i * 4 + 3] = hClump * (0.75 + r() * 0.5) * (kind === 1 ? 1.45 : 1) * (inner ? -1 : 1);
-      meta[i * 4] = Math.cos(la) * lean * (kind ? 0.35 : 1); meta[i * 4 + 1] = Math.sin(la) * lean * (kind ? 0.35 : 1);
-      meta[i * 4 + 2] = kind + r() * 0.98; meta[i * 4 + 3] = cr;
+      blades.push([
+        (((cx + Math.cos(a) * d) % CS) + CS) % CS, (((cz + Math.sin(a) * d) % CS) + CS) % CS,
+        la - Math.PI / 2 + (r() - 0.5) * 0.6, hClump * (0.75 + r() * 0.5) * (kind === 1 ? 1.45 : 1),
+        Math.cos(la) * lean * (kind ? 0.35 : 1), Math.sin(la) * lean * (kind ? 0.35 : 1), kind + r() * 0.98, cr,
+      ]);
     }
   }
+  for (let i = P - 1; i > 0; i--) { const j = Math.floor(r() * (i + 1)); [blades[i], blades[j]] = [blades[j], blades[i]]; }
 }
-const CC = Math.round(COUNT * 0.15), RC = 36, REACH = 58, coff = new Float32Array(CC * 4);
+const P8 = Math.min(P, Math.ceil((P * D0) / (SPLIT - FADE / 2)) + 1);
+
+// ---- the combs as buildFarGrass makes them ----
+const CREACH = 1.6 * REACH, RC = Math.round(0.6 * CREACH), CC = Math.round(2.2 * 4 * RC * RC);
+const coff = new Float32Array(CC * 4);
 { const r = mulberry(23); for (let i = 0; i < CC; i++) { coff[i * 4] = (r() * 2 - 1) * RC; coff[i * 4 + 1] = (r() * 2 - 1) * RC; coff[i * 4 + 2] = r(); coff[i * 4 + 3] = 0.6 + r() * 0.7; } }
 
-// ---- camera and the tile centres (World.update) ----
-function camera(P, T, fovDeg) {
-  const fx = T[0] - P[0], fy = T[1] - P[1], fz = T[2] - P[2], fl = Math.hypot(fx, fy, fz);
+// ---- World.placeGrass, run on a stand-in for the World: pools of plain objects ----
+const field = {
+  grassField: { CS, SPLIT, P, P8, D0, REACH, FADE, pool4: [], pool8: [] },
+  grassFrustum: new THREE.Frustum(), grassBox: new THREE.Box3(), grassMat4: new THREE.Matrix4(), grassDrawn: 0,
+  grassChunk: () => ({ position: new THREE.Vector3(), geometry: { instanceCount: 0 }, visible: false }),
+};
+const cam3 = new THREE.PerspectiveCamera(38, W / H, 0.05, 5000);
+// the blade count each 4 m chunk draws this frame, keyed by its corner
+function placed(P0, T, fov) {
+  cam3.fov = fov; cam3.updateProjectionMatrix();
+  cam3.position.set(...P0); cam3.lookAt(...T);
+  World.prototype.placeGrass.call(field, cam3);
+  const m = new Map(), G = field.grassField;
+  let chunks = 0;
+  for (const c of G.pool4) if (c.visible) { m.set(`${c.position.x},${c.position.z}`, c.geometry.instanceCount); chunks++; }
+  for (const c of G.pool8) if (c.visible) {
+    chunks++;
+    for (let q = 0; q < 4; q++) m.set(`${c.position.x + (q & 1) * CS},${c.position.z + (q >> 1) * CS}`, c.geometry.instanceCount / 4);
+  }
+  return { m, chunks, drawn: field.grassDrawn };
+}
+
+// ---- camera, as World.update leads the combs' tile ----
+function camera(P0, T, fovDeg) {
+  const fx = T[0] - P0[0], fy = T[1] - P0[1], fz = T[2] - P0[2], fl = Math.hypot(fx, fy, fz);
   const f = [fx / fl, fy / fl, fz / fl];
   const rl = Math.hypot(f[2], f[0]), r = [-f[2] / rl, 0, f[0] / rl];
   const u = [r[1] * f[2] - r[2] * f[1], r[2] * f[0] - r[0] * f[2], r[0] * f[1] - r[1] * f[0]];
   const ty = Math.tan((fovDeg * Math.PI) / 360);
   let hx = f[0], hz = f[2]; const hl = Math.hypot(hx, hz);
   const k = hl > 1e-4 ? (0.75 * sstep(0.1, 0.5, hl)) / hl : 0; hx *= k; hz *= k;
-  return { P, f, r, u, P00: H / (W * ty), P11: 1 / ty, pxm: H / (2 * ty),
-    cO: [P[0] + hx * R, P[2] + hz * R], cI: [P[0] + hx * RI, P[2] + hz * RI], cC: [P[0] + hx * RC, P[2] + hz * RC] };
+  return { P: P0, f, r, u, P00: H / (W * ty), P11: 1 / ty, pxm: H / (2 * ty), cC: [P0[0] + hx * RC, P0[2] + hz * RC] };
 }
 function view(c, x, y, z) {
   const dx = x - c.P[0], dy = y - c.P[1], dz = z - c.P[2];
   return [dx * c.r[0] + dy * c.r[1] + dz * c.r[2], dx * c.u[0] + dy * c.u[1] + dz * c.u[2], dx * c.f[0] + dy * c.f[1] + dz * c.f[2]];
 }
 const inView = (c, v) => v[2] > 0.05 && Math.abs(v[0]) * c.P00 < v[2] && Math.abs(v[1]) * c.P11 < v[2];
-const wrapPos = (x, z, cx, cz, half) => [fract((x - cx + half) / (2 * half)) * 2 * half - half, fract((z - cz + half) / (2 * half)) * 2 * half - half];
 
-// ---- one blade: s = how much of it is drawn (0..1), its size in px, and which test decided ----
-function blade(c, i, o) {
-  const inner = off[i * 4 + 3] < 0, tileR = inner ? RI : R, tc = inner ? c.cI : c.cO;
-  const [rx, rz] = wrapPos(off[i * 4], off[i * 4 + 1], tc[0], tc[1], tileR);
-  const wx = tc[0] + rx, wz = tc[1] + rz;
+// ---- one blade of the chunk at (cx, cz), rank iid: as the shader builds it ----
+function blade(c, cx, cz, sm, iid, n) {
+  const b = blades[iid];
+  const lx = b[0] - 0.5 * CS, lz = b[1] - 0.5 * CS;
+  const wx = cx + 0.5 * CS + (sm.swap ? sm.sx * lz : sm.sx * lx), wz = cz + 0.5 * CS + (sm.swap ? sm.sz * lx : sm.sz * lz);
+  const base = inView(c, view(c, wx, 0.25, wz));
+  if (!base) return null; // a pop is only counted while the base is in view
   const vb = view(c, wx, 0.5, wz), vw = vb[2];
-  o.early = vw < -1 || Math.abs(vb[0]) * c.P00 > vw + c.P00 || Math.abs(vb[1]) * c.P11 > vw + c.P11;
-  o.base = inView(c, view(c, wx, 0.25, wz));
-  const dcam = Math.hypot(wx - c.P[0], wz - c.P[2]), cheb = Math.max(Math.abs(rx), Math.abs(rz));
-  const er = EDGE * (0.97 - 0.22 * wNoise(wx * 0.09, wz * 0.09));
-  const edge = inner ? 1 : 1 - sstep(er - 0.25 * EDGE, er, dcam);
-  const kind = Math.floor(meta[i * 4 + 2]), rb = fract(meta[i * 4 + 2]);
-  const hsh = wHash(off[i * 4] * 1.37, off[i * 4 + 1] * 1.37), cr = fract(meta[i * 4 + 3] * 61.7);
-  const t = {};
-  if (MODE === 'hard') {
-    // before the fade: hash below the thinning, or clump random above the edge -> gone
-    t['inner thinning'] = inner && hsh < sstep(RI * 0.7, RI * 1.5, dcam) ? 0 : 1;
-    t['tile wrap'] = hsh < sstep(0.86, 0.98, cheb / tileR) ? 0 : 1;
-    t['far thinning'] = hsh < sstep(9, 24, dcam) * 0.55 ? 0 : 1;
-    t['ragged edge'] = cr > edge ? 0 : 1;
-  } else {
-    // as the shader (FADE_FN): the distance at which the hard test would drop this blade,
-    // from the inverse of its smoothstep, never sooner than half a band past the start of
-    // the ramp; the blade fades linearly over B metres centred there. The wrap fade stays
-    // inside the hard test's band.
-    const fadeTo = (d) => clamp01((d - dcam) / B + 0.5);
-    t['inner thinning'] = inner ? fadeTo(RI * 0.7 + Math.max(RI * 0.8 * isst(hsh), B / 2)) : 1;
-    t['far thinning'] = hsh < 0.55 ? fadeTo(9 + Math.max(15 * isst(hsh / 0.55), B / 2)) : 1;
-    t['tile wrap'] = clamp01(((0.92 + 0.06 * isst(hsh)) * tileR - cheb) / (0.06 * tileR));
-    t['ragged edge'] = inner ? 1 : fadeTo(er - 0.25 * EDGE + Math.max(0.25 * EDGE * isst(1 - cr), B / 2));
-  }
-  o.t = t;
-  const flowerGone = kind > 1.5 && wNoise(wx * 0.15, wz * 0.15) < 0.55; // fixed to the ground
-  // skipped early, or at the camera behind the near plane
-  o.s = flowerGone || o.early || vw < 0.05 ? 0 : Math.min(...Object.values(t));
+  const early = vw < -1 || Math.abs(vb[0]) * c.P00 > vw + c.P00 || Math.abs(vb[1]) * c.P11 > vw + c.P11;
+  const dcam = Math.hypot(wx - c.P[0], wz - c.P[2]);
+  const er = REACH * (0.97 - 0.15 * wNoise(wx * 0.09, wz * 0.09)), eb = 0.15 * REACH;
+  const edge = 1 - sstep(er - eb, er, dcam);
+  const kind = Math.floor(b[6]), rb = fract(b[6]);
+  const t = {
+    'rank thinning': fadeAt((D0 * P) / (iid + 0.5), dcam),
+    'ragged end': fadeAt(er - eb + Math.max(eb * isst(1 - fract(b[7] * 61.7)), hf), dcam),
+    'view test': early || vw < 0.05 ? 0 : 1,
+    'not placed': iid < n ? 1 : 0,
+  };
+  const shader = kind > 1.5 && wNoise(wx * 0.15, wz * 0.15) < 0.55 ? 0 : Math.min(t['rank thinning'], t['ragged end'], t['view test']);
   // size on screen: height × max(width, 1 px), as the shader builds it
   const dens = sstep(0.15, 0.5, wFbm3(wx * 0.08, wz * 0.08));
-  let h = 0.45 * Math.abs(off[i * 4 + 3]) * (0.5 + 0.5 * dens) * (0.75 + 0.5 * wNoise(wx * 0.35, wz * 0.35));
-  if (kind > 1.5) h = 0.42 * Math.abs(off[i * 4 + 3]) * (0.8 + 0.4 * dens);
+  let h = 0.45 * b[3] * (0.5 + 0.5 * dens) * (0.75 + 0.5 * wNoise(wx * 0.35, wz * 0.35));
+  if (kind > 1.5) h = 0.42 * b[3] * (0.8 + 0.4 * dens);
   if (dens < 0.02 && kind < 1.5 && rb < 0.6) h = 0;
   h *= 0.6 + 0.4 * edge;
   const w = 0.024 * (0.75 + 0.5 * rb) * 0.6 * (1 + sstep(6, 22, dcam) * 1.2) * (1.6 - 0.6 * edge);
   const d = Math.max(vw, 0.3);
-  o.px = ((h * c.pxm) / d) * Math.max((w * c.pxm) / d, 1);
+  return { s: iid < n ? shader : 0, missed: shader > 0 && iid >= n, t, px: ((h * c.pxm) / d) * Math.max((w * c.pxm) / d, 1) };
 }
 
 // ---- one comb clump (far grass) ----
-function comb(c, i, o) {
-  const [rx, rz] = wrapPos(coff[i * 4], coff[i * 4 + 1], c.cC[0], c.cC[1], RC);
-  const wx = c.cC[0] + rx, wz = c.cC[1] + rz, dcam = Math.hypot(wx - c.P[0], wz - c.P[2]);
+function comb(c, i) {
+  const rel = (v, cc) => fract((v - cc + RC) / (2 * RC)) * 2 * RC - RC;
+  const rx = rel(coff[i * 4], c.cC[0]), rz = rel(coff[i * 4 + 1], c.cC[1]);
+  const wx = c.cC[0] + rx, wz = c.cC[1] + rz;
+  if (!inView(c, view(c, wx, 0.2, wz))) return null;
+  const dcam = Math.hypot(wx - c.P[0], wz - c.P[2]);
   const cheb = Math.max(Math.abs(rx), Math.abs(rz)), rnd = coff[i * 4 + 2], rr = fract(rnd * 61.7);
-  const er = EDGE * (0.97 - 0.22 * wNoise(wx * 0.09, wz * 0.09));
-  const eo = REACH * (0.96 - 0.22 * wNoise(wx * 0.05 + 3.7, wz * 0.05 + 3.7));
-  const ratio = c.P[1] / Math.max(dcam, 0.5);
+  const er = REACH * (0.97 - 0.15 * wNoise(wx * 0.09, wz * 0.09)), eb = 0.15 * REACH;
+  const eo = CREACH * (0.96 - 0.22 * wNoise(wx * 0.05 + 3.7, wz * 0.05 + 3.7)), ob = 0.2 * CREACH;
   const dens = sstep(0.15, 0.5, wFbm3(wx * 0.08, wz * 0.08));
-  const outer = (1 - sstep(eo - 12, eo, dcam)) * (1 - sstep(0.88, 0.98, cheb / RC));
-  const t = {};
-  if (MODE === 'hard') {
-    const take = sstep(er - 0.25 * EDGE, er, dcam), steep = 1 - sstep(0.12, 0.25, ratio);
-    const keep = rr <= take * outer * steep * (0.2 + 0.8 * dens) ? 1 : 0;
-    // name the test that is closest to its switch
-    t['take-over'] = rr <= take ? 1 : 0; t['steep view'] = rr <= steep ? 1 : 0; t['outer end'] = keep;
-    o.s = keep;
-  } else {
-    // as the shader: per-comb distances as for the blades; the steep test fades in its own
-    // ratio, by 0.03; the patch density is fixed to the ground and stays a hard test on a
-    // second random
-    t['take-over'] = clamp01((dcam - (er - 0.25 * EDGE + Math.max(0.25 * EDGE * isst(rr), B / 2))) / B + 0.5);
-    t['outer end'] = Math.min(clamp01((eo - 12 + Math.min(12 * isst(1 - rr), 12 - B / 2) - dcam) / B + 0.5),
-      clamp01(((0.93 + 0.05 * isst(rr)) * RC - cheb) / (0.05 * RC)));
-    t['steep view'] = clamp01((0.12 + 0.13 * isst(1 - rr) - ratio) / 0.03 + 0.5);
-    o.s = fract(rnd * 29.7) <= 0.2 + 0.8 * dens ? Math.min(...Object.values(t)) : 0;
-  }
-  o.t = t;
-  o.base = inView(c, view(c, wx, 0.2, wz));
+  const outer = (1 - sstep(eo - ob, eo, dcam)) * (1 - sstep(0.88, 0.98, cheb / RC));
+  const t = {
+    'take-over': ramp(dcam - (er - eb + Math.max(eb * isst(rr), hf)), B),
+    'outer end': fadeAt(eo - ob + Math.min(ob * isst(1 - rr), ob - hf), dcam),
+    'tile wrap': ramp((0.93 + 0.05 * isst(rr)) * RC - cheb, 0.05 * RC),
+    'steep view': ramp(0.12 + 0.13 * isst(1 - rr) - c.P[1] / Math.max(dcam, 0.5), 0.03),
+  };
+  const s = fract(rnd * 29.7) <= 0.2 + 0.8 * dens ? Math.min(...Object.values(t)) : 0;
   const h = 0.45 * coff[i * 4 + 3] * (0.5 + 0.5 * dens) * (0.75 + 0.5 * wNoise(wx * 0.35, wz * 0.35)) * (0.3 + 0.7 * outer);
   const d = Math.max(view(c, wx, 0, wz)[2], 0.3);
-  o.px = ((h * c.pxm) / d) * ((h * 1.4 * c.pxm) / d);
+  return { s, t, px: ((h * c.pxm) / d) * ((h * 1.4 * c.pxm) / d) };
+}
+
+// ---- every blade that could be drawn this frame, from every chunk near enough ----
+function frame(P0, T, fov) {
+  const c = camera(P0, T, fov), pl = placed(P0, T, fov), out = new Map();
+  const st = { missed: 0, drawn: 0, cover: 0 };
+  // 2 m more than the chunk counts allow, so the check does not lean on them
+  const far = 0.97 * REACH + hf + 2;
+  const dist = (x, z) => Math.hypot(Math.max(x - c.P[0], 0, c.P[0] - x - CS), Math.max(z - c.P[2], 0, c.P[2] - z - CS));
+  for (let i = Math.floor((c.P[0] - far) / CS); i * CS < c.P[0] + far; i++) {
+    for (let k = Math.floor((c.P[2] - far) / CS); k * CS < c.P[2] + far; k++) {
+      const cx = i * CS, cz = k * CS, d = dist(cx, cz);
+      if (d > far) continue;
+      const sym = Math.floor(wHash(f32(i * 0.173 + 0.31), f32(k * 0.173 + 0.31)) * 8);
+      const sm = { swap: sym >= 4, sx: sym % 2 < 0.5 ? 1 : -1, sz: Math.floor(sym * 0.5) % 2 < 0.5 ? 1 : -1 };
+      const n = pl.m.get(`${cx},${cz}`) || 0;
+      const top = d - hf - 2 > D0 ? Math.min(P, Math.ceil((P * D0) / (d - hf - 2))) : P;
+      for (let iid = 0; iid < top; iid++) {
+        const o = blade(c, cx, cz, sm, iid, n);
+        if (!o) continue;
+        out.set(`${i},${k},${iid}`, o);
+        if (o.missed) st.missed++;
+        if (o.s > 0) { st.drawn++; st.cover += o.s * o.px; }
+      }
+    }
+  }
+  const combs = new Array(CC);
+  for (let i = 0; i < CC; i++) combs[i] = comb(c, i);
+  return { out, combs, st, placed: pl };
 }
 
 // ---- camera paths, 3 s each; the horse runs along +x ----
@@ -177,33 +215,33 @@ const SHOTS = {
   'camera rising 2→8 m': (t) => [[-14, 2 + 2 * t, 3], [0, 1, 0], 38],
 };
 const SECS = 3, N = SECS * FPS, per = (x) => Math.round(x / SECS);
-console.log(`grass pop check: ${MODE === 'hard' ? 'hard on/off (as before the fade)' : `fade over ${B} m${B === 3 ? ' (as World.js)' : ''}`}, ${FPS} fps, medium (76k blades, ${CC} combs), ${W}×${H}`);
-console.log('a pop: a blade or comb whose drawn share changes by more than 20 % in one frame, base in view\n');
-console.log('shot                    pops/s  popped px/s   comb pops/s  comb px/s   blades drawn  cover px    popped px/s by cause');
+console.log(`grass pop check: ${HARD ? 'every test hard on/off' : `fade over ${B} m${B === 3 ? ' (as World.js)' : ''}`}, ${FPS} fps, ${QUALITY} (${N0} blades/m² to ${D0} m, reach ${REACH} m, ${CC} combs), ${W}×${H}`);
+console.log('a pop: a blade or comb whose drawn share changes by more than 20 % in one frame, base in view');
+console.log('missed: blades in view the shader would draw that no placed chunk covers\n');
+console.log('shot                    pops/s  popped px/s   comb pops/s  comb px/s   missed/s   chunks  placed   in view  cover px    popped px/s by cause');
 for (const [name, path] of Object.entries(SHOTS)) {
   if (ONLY && !name.includes(ONLY)) continue;
-  const st = { pops: 0, px: 0, cpops: 0, cpx: 0, drawn: 0, cover: 0, cause: {} };
-  let prevB = null, prevC = null;
+  const st = { pops: 0, px: 0, cpops: 0, cpx: 0, missed: 0, chunks: 0, placed: 0, drawn: 0, cover: 0, cause: {} };
+  let prev = null;
+  const count = (a, b, isComb) => {
+    if (!a || !b || Math.abs(b.s - a.s) <= 0.2) return;
+    const px = Math.max(a.px, b.px);
+    if (isComb) { st.cpops++; st.cpx += px; } else { st.pops++; st.px += px; }
+    const why = Object.keys(b.t).reduce((m, key) => (Math.abs(b.t[key] - a.t[key]) > Math.abs(b.t[m] - a.t[m]) ? key : m));
+    const key = (isComb ? 'comb ' : '') + why;
+    st.cause[key] = (st.cause[key] || 0) + px;
+  };
   for (let k = 0; k <= N; k++) {
-    const [P, T, fov] = path(k / FPS), c = camera(P, T, fov);
-    const curB = new Array(COUNT), curC = new Array(CC);
-    for (let i = 0; i < COUNT; i++) { const o = {}; blade(c, i, o); curB[i] = o; if (o.s > 0) { st.drawn++; st.cover += o.s * o.px; } }
-    for (let i = 0; i < CC; i++) { const o = {}; comb(c, i, o); curC[i] = o; }
-    if (prevB) {
-      for (const [prev, cur, isComb] of [[prevB, curB, false], [prevC, curC, true]]) {
-        for (let i = 0; i < cur.length; i++) {
-          const a = prev[i], b = cur[i];
-          if (!(a.base && b.base) || Math.abs(b.s - a.s) <= 0.2) continue;
-          const px = Math.max(a.px, b.px);
-          if (isComb) { st.cpops++; st.cpx += px; } else { st.pops++; st.px += px; }
-          const why = Object.keys(b.t).reduce((m, key) => (Math.abs(b.t[key] - a.t[key]) > Math.abs(b.t[m] - a.t[m]) ? key : m));
-          const key = (isComb ? 'comb ' : '') + why;
-          st.cause[key] = (st.cause[key] || 0) + px;
-        }
-      }
+    const cur = frame(...path(k / FPS));
+    st.missed += cur.st.missed; st.drawn += cur.st.drawn; st.cover += cur.st.cover;
+    st.chunks += cur.placed.chunks; st.placed += cur.placed.drawn;
+    if (prev) {
+      for (const [key, b] of cur.out) count(prev.out.get(key), b, false);
+      for (let i = 0; i < CC; i++) count(prev.combs[i], cur.combs[i], true);
     }
-    prevB = curB; prevC = curC;
+    prev = cur;
   }
+  const avg = (x) => String(Math.round(x / (N + 1)));
   const causes = Object.entries(st.cause).sort((x, y) => y[1] - x[1]).map(([k, v]) => `${k} ${per(v)}`).join(', ') || '-';
-  console.log(`${name.padEnd(22)} ${String(per(st.pops)).padStart(7)} ${String(per(st.px)).padStart(12)} ${String(per(st.cpops)).padStart(13)} ${String(per(st.cpx)).padStart(10)} ${String(Math.round(st.drawn / (N + 1))).padStart(14)} ${String(Math.round(st.cover / (N + 1))).padStart(10)}    ${causes}`);
+  console.log(`${name.padEnd(22)} ${String(per(st.pops)).padStart(7)} ${String(per(st.px)).padStart(12)} ${String(per(st.cpops)).padStart(13)} ${String(per(st.cpx)).padStart(10)} ${String(per(st.missed)).padStart(10)} ${avg(st.chunks).padStart(8)} ${avg(st.placed).padStart(7)} ${avg(st.drawn).padStart(9)} ${avg(st.cover).padStart(10)}    ${causes}`);
 }

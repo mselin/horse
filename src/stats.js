@@ -150,7 +150,7 @@ export class PerfStats {
           : row('JS heap', 'n/a'),
         sc.vertices != null && row('Horse mesh', `${big(sc.vertices)} verts`),
         sc.strands != null && row('Hair', `${big(sc.strands)} strands`, sc.strandsAll > sc.strands ? `of ${big(sc.strandsAll)}` : undefined),
-        sc.grass != null && row('Grass', `${big(sc.grass)} blades`),
+        sc.grass != null && row('Grass', `${big(sc.grass)} blades`, 'drawn'),
         sc.sim && row('Simulation', sc.sim),
       ].filter(Boolean),
     );

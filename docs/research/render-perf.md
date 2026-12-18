@@ -390,6 +390,12 @@ Impact is the expected effect for users. Effort: S < 1 day, M a few days, L a we
 
 #### P5. Grass: chunked outer tile with frustum culling, and a cheaper far blade
 
+- **Status: chunks done** in `grass-uniformity` (`grassChunk`, `placeGrass` and `buildGrass` in `src/world/World.js`); the cheaper far blade is still open. Differences from the proposal and results (details in [grass-popping.md](grass-popping.md#chunked-field-later-grass-uniformity)):
+  - The chunks sit on a fixed world grid (4 m squares, 8 m squares drawn as one past 16 m), not on the wrapped base tile, so there are no seams to split.
+  - Density falls as 1/d past 8 m, so the field drew about 76k blades and now shows about twice as many in view, reaching 37–44 m on medium instead of 24–31 m.
+  - Draw calls rose by 32–48 (one per square). Triangles submitted stayed about the same on medium (−5 to +2 %); `low` has 7–23 % more grass triangles.
+  - SwiftShader frame time rose 11–20 %, because the old field dropped off-view blades cheaply at the first vertex test. GPU and phone times are unmeasured.
+  - A 3-triangle blade at the 16 m switch would shift blades by 1–1.6 px (a small pop), so it was left for later.
 - **Impact: Medium.** **Effort: M.** **Risk: Low–Medium.**
 - **Now**
   - One draw of all blades, `frustumCulled = false` (`World.js:603`). The outer tile covers 52 × 52 m around the focus (`:384`), so most of it is behind the camera or off-screen.

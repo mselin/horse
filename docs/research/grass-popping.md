@@ -11,6 +11,10 @@ recommended here with a 3 m band. The measured results, including real renders,
 are in [Implementation results](#implementation-results). "Today" in the rest of
 this report means the shader before that change.
 
+**Later**, the two wrap tiles were replaced by a chunked field on a world grid
+(`grass-uniformity`); the tool was rewritten for it. See
+[Chunked field](#chunked-field-later-grass-uniformity).
+
 ## Scope
 
 The owner's request, verbatim: "most annoying thing wit the blades of grass is their sudden appearance and dissappearance in viewport. Research a method to fix that."
@@ -317,6 +321,47 @@ Branch `grass-fade`, against `main` at 0ee4ea8. The shader follows [The method](
 - The grass alone takes about 2 % longer on medium and 7 % longer on `low`. That is with everything but the grass and the ground hidden, 10 renders a run, two alternating runs, at the default orbit and a chase view; on `low`, orbit went from 517 to 553 ms and chase from 486 to 518 ms.
 - The whole frame on medium is unchanged within the run-to-run noise: 3,505 and 3,509 ms on `main`, 3,495 and 3,531 ms with the fade.
 - Software WebGL runs the vertex shader on the CPU, so the extra, partly grown blades weigh more here than they would on a GPU. GPU and phone frame times are still to measure.
+
+## Chunked field (later: `grass-uniformity`)
+
+The wrap tiles above were replaced, so the tables before this section describe the field as it was. The owner saw the grass change from tall, dense blades to sparse tufts to a flat plain with distance. Measured at the default view (medium, 16 m from the horse, 1.8 m up): the blades covered 80 % of the ground at 6–8 m but 50 % at 14–17 m, and ended at about 30 m. About three quarters of the blades in the two tiles were behind the camera or outside the view.
+
+**The field now** (`buildGrass`, `placeGrass` in `src/world/World.js`):
+
+- One shuffled patch of 4 m × 4 m is laid on a world grid. Each square draws the first blades of the patch: all of them out to D0 = 8 m from the camera, then `P·D0/d`. A line of sight crosses ground in proportion to the distance, so cover along it stays about even. Blade rank i has its own cut-off distance, D0·P/(i + ½), with the same 3 m grow-in and sink-out as before (`FADE_FN`).
+- The CPU draws `ceil(P·D0/(d − 1.5))` blades of a square whose nearest point is d away. That is never fewer than the shader keeps anywhere on it, so no blade is missing when the camera moves.
+- Past 16 m, a cell of 2 × 2 squares is one mesh whose geometry holds each blade four times, once per square. Its blades are exactly those the four squares would draw, so nothing changes when a cell switches between one mesh and four.
+- Squares out of the view frustum or past the ragged end are not drawn. Each square takes one of eight mirror and turn symmetries, so the 4 m patch does not repeat visibly.
+- The blades and the far combs share one ragged end (`GRASS_END`), clump for clump.
+
+**Pop model** (`node tools/grass-pop-check.mjs`, rewritten: it runs the real `placeGrass` on the CPU and copies the shader tests). It also counts "missed" blades, which the shader would draw but no placed square covers.
+
+| Shot | Pops/s, medium 60 fps | Missed | Blade / comb pops/s, `hard` |
+| --- | --- | --- | --- |
+| chase, trot 4 m/s | 0 | 0 | 8,805 / 834 |
+| side, canter 7 m/s | 0 | 0 | 3,065 / 242 |
+| chase, gallop 13 m/s | 0 | 0 | 24,591 / 2,069 |
+| orbit 30°/s | 0 | 0 | 4,101 / 371 |
+| camera rising 2→8 m | 0 | 0 | 0 / 155 |
+
+`low` and `high` at 30 fps also give 0 pops and 0 missed on every shot. Per frame on medium, 47–51 squares hold 71–77k blades, of which 27.5–32k are in view; the old tiles drew about 15.8k in view from 76k.
+
+**Evenness** (luminance and the share of pixels the grass changes, per distance band, same view): mean luminance 104–133 in every band on all three qualities. On medium the grass covers 71–87 % from 6 to 40 m, 68 % at 40–48 m and 44 % at 48–58 m (combs), and 15 % at 58–70 m. The blades end raggedly at 26–31 / 37–44 / 45–53 m (`low` / `medium` / `high`, was 24–31 m on medium), the combs at about 50 / 70 / 85 m.
+
+**Cost** (software WebGL, SwiftShader, 640×400; whole frame and grass alone = grass on minus off, medians of 6 × 8 frames; views: default, wide from 6 m up, and 12 m up):
+
+| Quality, view, size | Whole frame, `main` → branch (ms) | Grass alone, `main` → branch (ms) |
+| --- | --- | --- |
+| `low`, default, 640×400 | 452 → 503 (+11 %) | 140 → 191 |
+| `low`, wide | 419 → 475 (+13 %) | 82 → 141 |
+| `low`, 12 m up | 404 → 478 (+18 %) | 95 → 165 |
+| medium, default, 640×400 | 736 → 845 (+15 %) | 265 → 356 |
+| medium, wide | 708 → 848 (+20 %) | 182 → 309 |
+| medium, 12 m up | 675 → 755 (+12 %) | 198 → 269 |
+| medium, default, 320×200 / 1280×800 | 624 → 702 (+13 %) / 1234 → 1297 (+5 %) | 230 → 306 / 405 → 478 |
+| medium, wide, 320×200 / 1280×800 | 614 → 710 (+16 %) / 1042 → 1210 (+16 %) | 173 → 264 / 203 → 382 |
+
+At the default view the increase is vertex work: the grass alone costs 73–91 ms more at every size from 320×200 to 1280×800, so at 1280×800 the whole frame is only 5 % slower. SwiftShader runs the vertex shader on the CPU and drops blades outside the view at the first test, so the old field paid little for the three quarters it did not show; the new one draws about twice as many blades in view. In the wide view the increase also grows with the size (91 → 179 ms), since blades now cover the 30–55 m band that was bare ground. Triangles submitted are about the same (medium +2 % at the default view and 2–5 % fewer in the others; `low` has 7–23 % more grass triangles), with 32–48 more draw calls, one per square; `placeGrass` takes about 0.01 ms a frame. GPU and phone frame times are still to measure (a GPU skips little of an off-screen instance, so it should gain less than SwiftShader shows); a cheaper blade for the 8 m cells (P5 in `render-perf.md`) would cut the vertex work further.
 
 ## Sources
 
