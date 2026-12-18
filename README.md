@@ -352,22 +352,24 @@ browser and the quality in use.
      the legs, set from the bones each frame, take away the sky light the
      horse hides from the ground and grass within 3.5 m, so the hooves and
      the shade under the belly sit on the ground
-   - a dry late-summer prairie: up to 115k grass blades (36k on `low`) in
-     clumps, with seed heads and a few flowers; light shines through the
-     blades and dims toward their base, and gusts sweep across the field.
-     The grass follows the camera, not the horse: a dense patch and a wider
-     outer patch both sit just ahead of the camera, so the field is
-     densest in the foreground at any zoom and blades outside the view
-     cost almost nothing. Close up the blades grow in tight bunches,
-     further out in looser groups, and more of the ground between them
-     takes the grass colour, so the cover reads as even rather than as
-     tufts on sand. Blades are rounded across their width on both faces
-   - the blades end raggedly at 24–31 m from the camera: whole clumps drop
-     out and the rest get wider. Blades thinner than a pixel are drawn one
-     pixel wide with matching coverage (alpha to coverage), so far grass
+   - a dry late-summer prairie: grass blades in clumps, with seed heads and
+     a few flowers; light shines through the blades and dims toward their
+     base, and gusts sweep across the field. The blades lie on a grid of
+     4 m squares fixed to the ground, each drawing the first blades of one
+     shuffled patch: all of them out to 8 m from the camera, then fewer in
+     proportion to the distance. A line of sight crosses more ground the
+     further it reaches, so this keeps the cover about equally dense at
+     every distance instead of thick in front and thin behind. Squares out
+     of view are skipped, and past 16 m four squares are drawn as one.
+     About 42k / 76k / 104k blades are drawn (`low` / `medium` / `high`),
+     and blades are rounded across their width on both faces
+   - the blades end raggedly at 26–31 / 37–44 / 45–53 m from the camera
+     (`low` / `medium` / `high`): whole clumps sink, and small fan-shaped
+     clumps come up in their place. Blades thinner than a pixel are drawn
+     one pixel wide with matching coverage (alpha to coverage), so far grass
      does not flicker
-   - wherever the field thins out (past the dense patch, from 9 m, at the
-     ragged end, where the far clumps take over and where they end), each
+   - wherever the field thins out (past 8 m, at the ragged end, where the
+     far clumps take over and where they end), each
      blade and clump has its own distance and grows out of the ground or
      sinks into it over 3 m there, so none appears or vanishes in a single
      frame as the camera moves (`docs/research/grass-popping.md`,
@@ -375,8 +377,8 @@ browser and the quality in use.
    - past the blades the ground carries on as grass: thatch close up, then
      the canopy colour with clump texture filtered to the pixel size,
      canopy lighting that changes with the view angle, wind waves and
-     drifting cloud shadows out to the horizon. Out to about 55 m from the
-     camera, small fan-shaped clumps stand on it, so that band has upright
+     drifting cloud shadows out to the horizon. Out to about 50 / 70 / 85 m
+     from the camera, the fan-shaped clumps stand on it, so that band has upright
      texture too; seen from high above they give way to the ground
    - grassy hills with darker draws and brush, paler crests and the same
      cloud shadows, and a fringe of grass and rounded bushes standing on

@@ -18,8 +18,8 @@ Then, mid-turn: "Is there better way to improve uniformity and drawing distance 
 
 1. Reproduce and measure: default orbit view (medium, sun 0.045) plus a low and a wide view; per distance band, the mean colour and the share of blade pixels (grass on/off). Check: a profile showing where the steps are. **Done:** at 16 m, 1.8 m high, sun behind (medium), blade share 80 % at 6–8 m, 50 % at 14–17 m, 57 % at 28–33 m, 3 % past 48 m; luminance sd 44 near, 29 at 20–24 m, 13 at 28–33 m (cliff where blades end), 9–12 beyond; the gaps show ground lit as a flat floor, 1.7× darker than sun-facing blades.
 2. Fix the steps it shows. Check: the profile changes smoothly with distance; no new popping. **Done:** chunked world-grid grass with distance LOD (Established, "Grass now"); medium user view L 104–133 in every band, blade share 71–87 % from 6 to 40 m (was 80 → 50 % at 14 m, blades ended near 30 m); pop model 0 pops / 0 missed on all shots at low, medium and high.
-3. Longer reach, if the budget allows. Check: frame time within noise of before (SwiftShader), draw calls and triangles noted. **Reach done** (medium blades to about 55 m, combs to 72 m); **in progress:** frame-time A/B against `main` (worktree + second Vite on 5175, `$S/grass-cost.cjs`).
-4. `npm run test:motion`, build, size, smoke (baselines renewed from CI on purpose). Check: all pass.
+3. Longer reach, if the budget allows. Check: frame time within noise of before (SwiftShader), draw calls and triangles noted. **Reach done** (medium blades end at 37–44 m, was 24–31; combs at 53–69 m, was about 43–56); **Cost measured:** SwiftShader frame +11–20 % against `main`, all of it vertex work (Verification); kept, with a cheaper far blade left as follow-up.
+4. `npm run test:motion`, build, size, smoke (baselines renewed from CI on purpose). Check: all pass. **Local:** motion, build, size pass; smoke differs only in the two baselines (expected); renew from the CI log.
 5. Docs (README world, IMPROVEMENTS, grass research note), PR, green, merge, `main` CI and deploy.
 
 ## Established
@@ -100,14 +100,15 @@ Then, mid-turn: "Is there better way to improve uniformity and drawing distance 
 
 ## Changes
 
-- `grass-uniformity` (from `main` 77ae29f): plan (dade4fe); chunked grass, combs on the shared end, quality reach and density (`src/world/World.js`, `src/main.js`), stats row "Grass … blades drawn" (`src/stats.js:153`), `tools/grass-pop-check.mjs` rewritten for the chunks (runs the real `placeGrass`).
+- `grass-uniformity` (from `main` 77ae29f): plan (dade4fe); chunked grass, combs on the shared end, quality reach and density (`src/world/World.js`, `src/main.js`), stats row "Grass … blades drawn" (`src/stats.js:153`), `tools/grass-pop-check.mjs` rewritten for the chunks (runs the real `placeGrass`) (bec5a28); docs: README world section, `docs/research/grass-popping.md` "Chunked field", render-perf P5 status, IMPROVEMENTS P5 row.
 - Merged before this task: #42 contact occlusion (77ae29f), #41 standing life (dd78988), #40 gallop footfalls (7cfa9e9) and earlier; details in git.
 
 ## Verification
 
 - Band profile (`$S/grass-prof.cjs`, capture mode, user view 16 m / 1.8 m / A 0, grass on vs off): medium L 104–133 in every band, sd 41 → 24 over 10–40 m, blade share 71–87 % at 6–40 m, 68 % at 40–48 m, 44 % at 48–58 m, combs 15 % at 58–70 m; near 4–6 m about 50 % (ground between tufts, left as is). Low 42,030 drawn / 43 chunks, grass to about 40 m; high 103,029 / 64, to about 70 m. Screenshots into the sun, noon, low and 12 m up: no seams or repeats; from above the field ends raggedly at about 40 m (combs drop out in steep views, as before).
 - Pop model (`node tools/grass-pop-check.mjs`, five 3 s shots): 0 blade pops, 0 comb pops, 0 missed at medium (60 fps), low and high (30 fps). Hard mode (every test a step) at medium 60 fps: trot 8,805 / gallop 24,591 / canter 3,065 / orbit 4,101 blade pops/s, so the tool catches pops. In view about 32k blades on medium from 71–77k placed (old field about 15.8k in view from 76k).
-- Still to run: frame-time A/B against `main`, `test:motion`, build, size, smoke (baselines will move: renew from CI).
+- Frame-time A/B (`$S/grass-cost.cjs`, SwiftShader, sequential, medians of 6 × 8 frames, grass on − off; table in `grass-popping.md`): whole frame `low` +11–18 %, medium +12–20 % at 640×400; medium default view +5 % at 1280×800. The extra grass time is 73–91 ms at 320×200, 640×400 and 1280×800 alike, so it is vertex work (the old field dropped off-view blades at the first test). Draw calls +32–48; triangles medium −5 to +2 %, `low` grass +7–23 %; `placeGrass` about 0.01 ms. GPU and phone cost unmeasured.
+- Local: `test:motion` passes, build passes, size js 247.6 of 248.0 kB, css 4.5 of 6.0; smoke: everything passes except the two baselines (computer mean 8.9, phone 8.7: the grass now reaches the hills), to be renewed from the CI candidates.
 - Screenshot-baseline noise (from earlier runs): CI computer mean about 0.5, cells over 8 about 0.25 %, over 24 under 0.1 %; phone 0.7 / 0.00 / 0.00. Limits 2 %, 0.5 %, mean 2.
 
 ## Dead ends
@@ -121,6 +122,7 @@ Then, mid-turn: "Is there better way to improve uniformity and drawing distance 
 - Tuning from a single `test:motion` run: maxima move by several cm with the start phase; use the robust harness.
 - Grass popping: a fade in threshold space (`clamp((r − thin·(1+δ) + δ)/δ)`) is about 1.25 m long where the smoothstep is steepest, so at 30 fps the gallop still pops; a one-sided fade thins the near field. Real-render pop checks need per-instance pixel counts from an ID buffer, not frame differences.
 - Grass evenness: tight 4–12 clumps across the field read as tufts on sand from 10–20 m; far combs lit with `GRASS_LIGHT` showed a dark ring; hills' contour benches aliased.
+- Grass uniformity: the wrapped tiles spent about 75 % of their blades out of view; 8 m chunks only were 38 % efficient (4 m squares near, 8 m past 16 m); chunked combs cost too many draw calls; widening the outer blades was replaced by 1/d density; a 3-triangle blade at the 16 m switch would shift blades by 1–1.6 px (a pop).
 - Refining the whole grid around the head doubled bake time; a separate stitched head mesh replaced it. A carved eyelid crease pitted the surface.
 - The green-screen clips are AI-generated: never measure them. Mirror our captures (`ffmpeg -vf hflip`) before `headbob.py`.
 - The no-reload Vite server (watching off) keeps serving old modules after an edit: restart it before capturing, or pass the change with `?gp=`. Vite's hot reload kills Playwright captures; capture from a server with `hmr: false`.
@@ -135,10 +137,11 @@ Then, mid-turn: "Is there better way to improve uniformity and drawing distance 
 
 ## Next
 
-Contact occlusion is finished on `contact-occlusion` (#42, merged when green). Candidates, in order:
+Even grass is finished on `grass-uniformity` (merged when green). Candidates, in order:
 1. Motion P7 grazing and chewing (`docs/research/motion.md` P7): the graze posture exists (`Actions.js`), but the head does not crop, chew or step between bites.
 2. Motion P8 pivot turns and P11 slowing into turns (`docs/research/motion.md`).
-3. Other open look and render items in `docs/IMPROVEMENTS.md` without a "done" note; measure the phone GPU ms of render P2, P4, P5 and P6 when a phone is at hand (PerfStats).
+3. A cheaper blade for the far 8 m squares (render P5 rest), cross-faded so the switch does not pop; measure on a GPU.
+4. Other open look and render items in `docs/IMPROVEMENTS.md` without a "done" note; measure the phone GPU ms of render P2, P4, P5 and P6 when a phone is at hand (PerfStats).
 
 ## Subagent files
 
