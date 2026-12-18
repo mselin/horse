@@ -177,6 +177,7 @@ float gHair = 0.0;     // weight of the hair lobes (hairy, not wet or dirty)
 float gStrand = 1.0;   // per-strand lobe breakup (close range)
 float gGapOcc = 1.0;   // light lost in the gaps between strands (close range)
 float gSkin = 0.0;     // bare skin: wrapped diffuse
+float gCav = 0.0;      // inside the mouth slit
 float gWrap = 0.0;     // how far the light wraps (by curvature)
 vec3 gHairT = vec3(0.0); // view-space hair flow, root to tip, in the surface
 
@@ -300,6 +301,10 @@ vec3 bumpNormal(vec3 n, float h) {
 }
 `;
 
+// The mouth slit's inner faces (gCav: within 3-6 mm of the lip line, facing across
+// it, or along it where the mesh steps, not out to the side; the front of the lips
+// left out) are shaded like the inside of a mouth: dark albedo, little direct or
+// ambient light. Lips parted at a bite then open on a dark gap, not on lit skin.
 const COLOR_MAIN = /* glsl */ `
 float mCoat = vMats.x, mHoof = vMats.y, mSkin = vMats.z, mPts = vMats.w;
 vec3 rp = vRest;
@@ -393,8 +398,12 @@ if (muzzle > 0.001) {
   // the lip line (head frame, as in FacialHairs.js)
   float lip = abs(hb - 0.106 + 0.1 * (ha - 0.51));
   float wetLip = (1.0 - smoothstep(0.003, 0.009, lip)) * smoothstep(0.43, 0.46, ha);
-  moist = muzzle * max(wetNos, wetLip);
+  // the slit's inner faces are dark (COLOR_MAIN)
+  float inner = max(smoothstep(0.45, 0.8, abs(dot(rN, uHeadV))), (1.0 - smoothstep(0.3, 0.6, abs(rN.z))) * (1.0 - smoothstep(0.5, 0.53, ha)));
+  gCav = muzzle * (1.0 - smoothstep(0.003, 0.006, lip)) * inner * smoothstep(0.43, 0.45, ha);
+  moist = muzzle * max(wetNos, wetLip) * (1.0 - gCav);
   col *= 1.0 - 0.15 * moist;
+  col = mix(col, vec3(0.09, 0.045, 0.04), 0.7 * gCav);
 }
 
 // ---- hoof horn: growth rings & pigment stripes ----
@@ -514,7 +523,7 @@ void RE_Direct_Coat(const in IncidentLight directLight, const in vec3 geometryPo
   vec3 N = geometryNormal, L = directLight.direction, V = geometryViewDir;
   float NL = dot(N, L);
   IncidentLight dl = directLight;
-  dl.color *= mix(1.0, gGapOcc, 1.0 - 0.6 * saturate(NL));
+  dl.color *= mix(1.0, gGapOcc, 1.0 - 0.6 * saturate(NL)) * (1.0 - 0.85 * gCav);
   PhysicalMaterial m = material;
   m.specularColorBlended *= 1.0 - 0.45 * gHair;
   RE_Direct_Physical(dl, geometryPosition, N, V, geometryClearcoatNormal, m, reflectedLight);
@@ -544,7 +553,7 @@ void RE_Direct_Coat(const in IncidentLight directLight, const in vec3 geometryPo
 
 const AO_MAIN = /* glsl */ `
 {
-  float ambientOcclusion = vAoCurv.x * hairOcc;
+  float ambientOcclusion = vAoCurv.x * hairOcc * (1.0 - 0.75 * gCav);
   reflectedLight.indirectDiffuse *= ambientOcclusion;
   #if defined( USE_CLEARCOAT )
   clearcoatSpecularIndirect *= ambientOcclusion;
@@ -629,7 +638,7 @@ export function createCoatMaterial(coatName = 'chestnut') {
       .replace('#include <lights_physical_pars_fragment>', '#include <lights_physical_pars_fragment>\n' + COAT_LIGHT)
       .replace('#include <aomap_fragment>', AO_MAIN);
   };
-  mat.customProgramCacheKey = () => 'horse-coat-v10';
+  mat.customProgramCacheKey = () => 'horse-coat-v11';
   return mat;
 }
 

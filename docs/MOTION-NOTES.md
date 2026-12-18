@@ -185,7 +185,7 @@ could not be fetched from the build environment.
 - ✓ The ears swivel independently and pin back at speed; one flicks back when a fly lands on its side, and both droop sideways while the horse dozes.
 - ✓ The eyes blink, full and half, and lead head turns.
 - ✓ The nostrils flare with each breath, more with effort.
-- ✓ The jaw chews while the horse grazes: 84 jaw cycles a minute, a bite on 40–48 of them with the lips parted in front of the corner, rotary chews between them with the lips sealed and the chin whiskers moving with the jaw (a vertex deformation in the coat shader, `jaw.js`).
+- ✓ The jaw chews while the horse grazes: 84 jaw cycles a minute, a bite on 40–48 of them with the lips parted in front of the corner, rotary chews between them with the lips sealed and the chin whiskers moving with the jaw (a vertex deformation in the coat shader, `jaw.js`). The lips part on a dark gap (the slit's inner faces are shaded like the inside of a mouth), and the grass parts round the lowered muzzle (a capsule from the middle of the head to the muzzle in the grass shader).
 - ✗ No licking, and no chewing away from grazing (hay, a bit).
 - ✓ The belly and flanks jiggle after footfalls.
 - ✓ The joints keep their volume as they bend (centres-of-rotation skinning): at a gallop the carpus keeps 0.99 of its rest distance across the joint, against 0.89 with linear blend skinning, the elbow 0.99 (0.94) and the hind fetlock 0.94 (0.88); the ear bases no longer pinch. Muscles still do not slide over the bones (pose correctives, look 10 in [IMPROVEMENTS.md](IMPROVEMENTS.md)).

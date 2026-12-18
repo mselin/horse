@@ -205,7 +205,8 @@ browser and the quality in use.
      flow coherence fades the lobes out
    - **muzzle**: light wraps round the terminator on the bare skin, wider in
      red, like light scattered under thin skin; sparse short hairs over it;
-     moist, glossy nostril rims and lip line
+     moist, glossy nostril rims and lip line; the inner faces of the mouth
+     slit are dark, so lips parted at a bite open on a dark gap
    - **veins**: the facial, jugular, spur, cephalic and saphenous veins are
      snapped onto the skin at bake time; a fine noise network covers the
      belly, inner legs and face. Both are bump-mapped and stand out more with
@@ -364,7 +365,10 @@ browser and the quality in use.
      every distance instead of thick in front and thin behind. Squares out
      of view are skipped, and past 16 m four squares are drawn as one.
      About 42k / 76k / 104k blades are drawn (`low` / `medium` / `high`),
-     and blades are rounded across their width on both faces
+     and blades are rounded across their width on both faces. The horse
+     pushes the grass aside, and a grazing head parts it: blades near the
+     lowered muzzle lean away and those under it are pressed down, so no
+     blade stands through the face
    - the blades end raggedly at 26–31 / 37–44 / 45–53 m from the camera
      (`low` / `medium` / `high`): whole clumps sink, and small fan-shaped
      clumps come up in their place. Blades thinner than a pixel are drawn

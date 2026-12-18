@@ -674,7 +674,7 @@ if (params.has('sim')) {
     hair.update(1 / 60, vel, world.sunDir.clone().negate());
     updateCondition(1 / 60);
     updateCamera(1 / 60);
-    horse.occluders(world.occUniforms.uOccS.value, world.occUniforms.uOccL.value);
+    horse.occluders(world.occUniforms.uOccS.value, world.occUniforms.uOccL.value, world.grassHead);
     world.update(1 / 60, focus, horse.group.position, camera);
   }
   if (params.has('freeze')) loco.update = () => {};
@@ -734,7 +734,7 @@ function frame() {
   updateCondition(dt);
   facial.update(camera);
   updateCamera(dt);
-  horse.occluders(world.occUniforms.uOccS.value, world.occUniforms.uOccL.value);
+  horse.occluders(world.occUniforms.uOccS.value, world.occUniforms.uOccL.value, world.grassHead);
   world.update(dt, focus, horse.group.position, camera);
   grade.uniforms.uTime.value = clock.getElapsed();
 

@@ -96,6 +96,12 @@ const OCC_SPHERES = [
   ['pelvis', [-0.55, 1.2, 0], 0.3],
   ['head', headPt(0.3, 0.08), 0.13],
 ];
+// The head parts the grass (World.js grass shader, uHeadG and uMuzG): a capsule
+// from the middle of the head to the muzzle, carried by the head bone.
+const GRASS_HEAD = [
+  ['head', headPt(0.28, 0.08), 0.11],
+  ['head', headPt(0.5, 0.09), 0.07],
+];
 const OCC_LEGS = [
   ['fhoof_R', 'radius_R'],
   ['fhoof_L', 'radius_L'],
@@ -155,13 +161,16 @@ export class Horse {
 
   // the occluders for contact occlusion, in world space, from this frame's
   // bones (call after updateMatrixWorld): spheres (centre, radius) and legs
-  // (hoof x, z, sole and top heights), as World.occUniforms takes them
-  occluders(spheres, legs) {
-    OCC_SPHERES.forEach(([name, p, r], i) => {
+  // (hoof x, z, sole and top heights), as World.occUniforms takes them; and,
+  // if given, the two ends of the head's capsule that parts the grass
+  occluders(spheres, legs, grass) {
+    const place = (out) => ([name, p, r], i) => {
       const b = this.bones[name], rest = b.userData.rest;
       b.localToWorld(_o.set(p[0] - rest[0], p[1] - rest[1], p[2] - rest[2]));
-      spheres[i].set(_o.x, _o.y, _o.z, r);
-    });
+      out[i].set(_o.x, _o.y, _o.z, r);
+    };
+    OCC_SPHERES.forEach(place(spheres));
+    if (grass) GRASS_HEAD.forEach(place(grass));
     OCC_LEGS.forEach(([hoof, top], i) => {
       this.bones[hoof].getWorldPosition(_o);
       this.bones[top].getWorldPosition(_t);
