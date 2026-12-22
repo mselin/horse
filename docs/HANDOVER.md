@@ -12,8 +12,8 @@ Next lets research for grass and other outside environment drawing. Somehow many
 (2026-12-22. Research only: no code changes asked for. Branch `far-field-research` from main 87ca54e. Deliver a research document with sources and ranked proposals, open a PR, wait for green, then ask before merging. Before it: #46 page icon, #47 Firefox fixes and #45 hoofbeat volume and adaptive resolution were merged; the user said "Merge".)
 
 ## Plan
-1. Research five angles in parallel: grass and ground cover at distance; terrain and far-field geometry; atmosphere and image stability; open web implementations read from their source; what this scene does today (code read). Check: one notes file per angle, a source for every claim, claims known only from search summaries marked. **Running** (Subagent files).
-2. One report from the notes. Check: every recommendation names its source and the place in this repository it would change. **Not started.**
+1. Research five angles in parallel: grass and ground cover at distance; terrain and far-field geometry; atmosphere and image stability; open web implementations read from their source; what this scene does today (code read). Check: one notes file per angle, a source for every claim, claims known only from search summaries marked. **Done**: five notes files, each with its trust level (Subagent files).
+2. One report from the notes. Check: every recommendation names its source and the place in this repository it would change. **Running**: being written to `/home/user/reports/Long distance grass and landscape rendering.md`.
 3. `docs/research/far-field.md`, sources into `docs/RESOURCES.md` §6, proposals into `docs/IMPROVEMENTS.md`. Check: html-validate and the site checks pass; every link is a full markdown link. **Not started.**
 4. PR, wait for green, ask before merging. **Not started.**
 
@@ -117,7 +117,7 @@ Next lets research for grass and other outside environment drawing. Somehow many
 
 ## Next
 
-Wait for the five research notes, then have the report written (plan step 2). Still open from before: the user's Mac (if the hair still shows bands, read its about:support Graphics section; next suspects: float texture upload, `texelFetch` in Hair.js). The JS budget has about 1.9 kB left, so any far-field change has to be small or replace code.
+Wait for the report (plan step 2), send it to the user, then write `docs/research/far-field.md` from it (plan step 3). Still open from before: the user's Mac (if the hair still shows bands, read its about:support Graphics section; next suspects: float texture upload, `texelFetch` in Hair.js). The JS budget has about 1.9 kB left, so any far-field change has to be small or replace code.
 
 ## Subagent files
 
@@ -127,4 +127,4 @@ Session-local, outside the repository (`/home/user/research_notes/Long distance 
 - `terrain_and_far_field_geometry.md`: done. 38 bullets tagged as search summary; triangle counts and footprint figures are the researcher's own arithmetic.
 - `atmosphere_and_image_stability.md`: done. Engine source read in full; papers and game talks are search summaries; the cost tiers are the researcher's judgement.
 - `web_implementations.md`: done. Code read from pinned commits, none of it run; no project publishes frame rates.
-- `current_scene_state.md`: running.
+- `current_scene_state.md`: done. Read of `firefox-fixes` at 2dacae4 (main does not change `src/world/World.js`); nothing was built or run. It lists stale figures in `World.js:841`, `:847`, `README.md:403`, `docs/RESOURCES.md:84`, `:94` and the README screenshots.
