@@ -7,20 +7,15 @@ built" table in `docs/MOTION-NOTES.md`; the roadmap is the realism checklist
 and "Known gaps" at the end of `docs/MOTION-NOTES.md`.
 
 ## Task
-Some shittiness in macOS Firefox. Also yesterday had black screen when drawing the field and horse on Kubuntu Firefox.
+Next lets research for grass and other outside environment drawing. Somehow many games seem to have a good way of dealing how to draw to long distances, lets research that topic.
 
-(2026-12-22, with a macOS Firefox screenshot: mane drawn as horizontal bands, tail as a wide opaque curtain, mouldy white lather at the girth and inside the hind leg. Branch `firefox-fixes` from main 852709f. Open a PR, wait for green, then ask before merging.)
-
-The user said "Merge" for PRs #45, #46 and #47 (2026-12-22): #46 (`horse-icon`) merged first, then #47, then #45 with `main` merged into it.
+(2026-12-22. Research only: no code changes asked for. Branch `far-field-research` from main 87ca54e. Deliver a research document with sources and ranked proposals, open a PR, wait for green, then ask before merging. Before it: #46 page icon, #47 Firefox fixes and #45 hoofbeat volume and adaptive resolution were merged; the user said "Merge".)
 
 ## Plan
-1. Reproduce in real Firefox (conda-forge Firefox 162, headful on Xvfb, llvmpipe WebGL2; `$S/ffpup/ff.cjs`). Check: screenshots with default prefs and with `privacy.resistFingerprinting`. **Done** (Established).
-2. Cap the drawing size at the GPU's reported limits. Check: Firefox with RFP at 2560×1300 not black. **Done:** `fitDpr()` (main.js), canvas 2048×1040 instead of 3840×1950 (`$S/ffpup/rfp-wide3.png`).
-3. Failed shaders raise the problem notice; plain coat under spoofed limits. Check: notice under RFP, none in Chromium or default Firefox. **Done** (`$S/ffpup/rfp-new.png`, `def-new.png`); loader z-index 1002 so lil-gui's panel no longer covers it.
-4. NaN/Inf guards and defined GLSL. Check: Chromium captures unchanged by eye. **Done** (`$S/cmp-pair.png`).
-5. Hair strand index from an attribute instead of `gl_VertexID`. Check: hair unchanged near and far, LOD still thins. **Done** (`$S/far-pair.png`); no width bound (not needed).
-6. Lather as soft foam patches. Check: girth close-up before/after. **Done** (`$S/lather-pair.png`).
-7. test:motion, build, size, smoke, html-validate; docs; PR; green; ask before merging. **Local checks pass**; PR #47 open, waiting for CI and the user.
+1. Research five angles in parallel: grass and ground cover at distance; terrain and far-field geometry; atmosphere and image stability; open web implementations read from their source; what this scene does today (code read). Check: one notes file per angle, a source for every claim, claims known only from search summaries marked. **Running** (Subagent files).
+2. One report from the notes. Check: every recommendation names its source and the place in this repository it would change. **Not started.**
+3. `docs/research/far-field.md`, sources into `docs/RESOURCES.md` §6, proposals into `docs/IMPROVEMENTS.md`. Check: html-validate and the site checks pass; every link is a full markdown link. **Not started.**
+4. PR, wait for green, ask before merging. **Not started.**
 
 ## Established
 
@@ -122,8 +117,14 @@ The user said "Merge" for PRs #45, #46 and #47 (2026-12-22): #46 (`horse-icon`) 
 
 ## Next
 
-Finished state: #46 page icon, #47 Firefox fixes and #45 hoofbeat volume and adaptive resolution merged (the user said "Merge"). Waiting on the user's Mac: if the hair still shows bands, read its about:support Graphics section (next suspects: float texture upload, `texelFetch` in Hair.js). Candidate next tasks: pixel ratio above the quality level's on phones at `low` with headroom (rest of render P4), pivot turns about the forehand (motion P8), eye iris parallax and wet lid line (look 7), licking or chewing at rest (P7 leftovers), the jagged notches behind the mouth corner, the grass under resist-fingerprinting limits (fewer varyings). The JS budget has about 1.9 kB left.
+Wait for the five research notes, then have the report written (plan step 2). Still open from before: the user's Mac (if the hair still shows bands, read its about:support Graphics section; next suspects: float texture upload, `texelFetch` in Hair.js). The JS budget has about 1.9 kB left, so any far-field change has to be small or replace code.
 
 ## Subagent files
 
-- None open.
+Session-local, outside the repository (`/home/user/research_notes/Long distance grass and landscape rendering/`); what lasts is folded into `docs/research/far-field.md`.
+
+- `grass_and_ground_cover_at_distance.md`: running.
+- `terrain_and_far_field_geometry.md`: running.
+- `atmosphere_and_image_stability.md`: running.
+- `web_implementations.md`: running.
+- `current_scene_state.md`: running.
