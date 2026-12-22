@@ -123,8 +123,8 @@ Wait for the five research notes, then have the report written (plan step 2). St
 
 Session-local, outside the repository (`/home/user/research_notes/Long distance grass and landscape rendering/`); what lasts is folded into `docs/research/far-field.md`.
 
-- `grass_and_ground_cover_at_distance.md`: running.
-- `terrain_and_far_field_geometry.md`: running.
-- `atmosphere_and_image_stability.md`: running.
-- `web_implementations.md`: running.
+- `grass_and_ground_cover_at_distance.md`: done. Open-source code read in full; shipped-game talks are search summaries only.
+- `terrain_and_far_field_geometry.md`: done. 38 bullets tagged as search summary; triangle counts and footprint figures are the researcher's own arithmetic.
+- `atmosphere_and_image_stability.md`: done. Engine source read in full; papers and game talks are search summaries; the cost tiers are the researcher's judgement.
+- `web_implementations.md`: done. Code read from pinned commits, none of it run; no project publishes frame rates.
 - `current_scene_state.md`: running.
