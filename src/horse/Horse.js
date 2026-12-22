@@ -112,7 +112,7 @@ const _o = new THREE.Vector3();
 const _t = new THREE.Vector3();
 
 export class Horse {
-  constructor(baked, { coat } = {}) {
+  constructor(baked, { coat, plain = false } = {}) {
     this.group = new THREE.Group();
     this.group.name = 'Horse';
 
@@ -138,7 +138,7 @@ export class Horse {
     this.bones = byName;
     this.skeleton = skeleton;
 
-    this.material = createCoatMaterial(coat);
+    this.material = createCoatMaterial(coat, { plain });
     const mesh = new THREE.SkinnedMesh(g, this.material);
     mesh.castShadow = true;
     mesh.receiveShadow = true;

@@ -100,7 +100,7 @@ void RE_IndirectDiffuse_Lambert(const in vec3 irradiance, const in vec3 geometry
 const CANOPY_LIGHT = /* glsl */ `
 varying vec3 vViewPosition;
 struct LambertMaterial { vec3 diffuseColor; float specularStrength; };
-float gCover; // share of the view taken by grass rather than the soil and thatch under it
+float gCover = 1.0; // share of the view taken by grass rather than the soil and thatch under it
 float gFar = 0.0; // 1 where the surface stands for a whole canopy seen from afar (far ground, hills)
 float gCloud = 1.0; // sunlight left under the cloud shadows
 float gGlow = 1.0; // scales the glow toward the sun (more where the grass stands thin against the sky)
@@ -180,7 +180,7 @@ const HAZE_FRAGMENT = /* glsl */ `
     fogF = max(fogF, smoothstep(1000.0, 1400.0, length(vWPos.xz - cameraPosition.xz)));
 #endif
     vec3 vd = normalize(vWPos - cameraPosition);
-    float toSun = saturate(dot(normalize(vec3(vd.x, 0.0, vd.z)), normalize(vec3(uSunDirW.x, 0.0, uSunDirW.z))));
+    float toSun = saturate(dot(normalize(vec3(vd.x, 1e-5, vd.z)), normalize(vec3(uSunDirW.x, 1e-5, uSunDirW.z))));
     vec3 haze = mix(uHazeSky, uHazeSun, pow(toSun, 3.0));
     gl_FragColor.rgb = mix(gl_FragColor.rgb, haze, fogF);
   }
@@ -642,7 +642,7 @@ export class World {
           vec2 bend = sm * aMeta.xy + uWind * (0.1 + 0.4 * gust + 0.07 * flut) + vec2(-uWind.y, uWind.x) * flut * 0.07;
           // the horse pushes grass aside
           vec2 dh = wpos - uHorse.xz;
-          bend += normalize(dh + 1e-4) * smoothstep(1.2, 0.25, length(dh)) * 0.9;
+          bend += normalize(dh + 1e-4) * (1.0 - smoothstep(0.25, 1.2, length(dh))) * 0.9;
           // the head parts it (uHeadG)
           if (h > min(uHeadG.y - uHeadG.w, uMuzG.y - uMuzG.w) && distance(wpos, uMuzG.xz) < 0.7) {
             vec3 hd = uMuzG.xyz - uHeadG.xyz;
@@ -743,8 +743,9 @@ export class World {
         .replace(
           '#include <normal_fragment_begin>',
           `#include <normal_fragment_begin>
-          normal = normalize(vGFace * faceDirection + vGRound);
-          normal = normalize(mix(normal, normalize((viewMatrix * vec4(0.0, 1.0, 0.0, 0.0)).xyz), vGUp.x));`
+          vec3 upV = normalize((viewMatrix * vec4(0.0, 1.0, 0.0, 0.0)).xyz);
+          normal = normalize(vGFace * faceDirection + vGRound + 1e-4 * upV);
+          normal = normalize(mix(normal, upV, vGUp.x) + 1e-4 * upV);`
         );
     };
     // alpha to coverage (the scene target has 4 samples): a blade narrower than a pixel
@@ -1055,7 +1056,8 @@ export class World {
           float det = dot(sx, r1);
           // faded out where the slope is seen edge-on, where it would flicker along the skyline
           float bk = smoothstep(0.05, 0.3, dot(normal, normalize(vViewPosition)));
-          normal = normalize(abs(det) * normal - sign(det) * bk * (dFdx(hb) * r1 + dFdy(hb) * r2));`
+          vec3 bn = abs(det) * normal - sign(det) * bk * (dFdx(hb) * r1 + dFdy(hb) * r2);
+          normal = dot(bn, bn) > 1e-30 ? normalize(bn) : normal;`
         )
         .replace('#include <fog_fragment>', HAZE_FRAGMENT);
     };
@@ -1210,7 +1212,7 @@ export class World {
       fragmentShader: /* glsl */ `
         varying float vLife; uniform vec3 uSunColor;
         void main(){ vec2 c = gl_PointCoord - 0.5; float d = length(c); if (d > 0.5 || vLife <= 0.0) discard;
-          float a = smoothstep(0.5, 0.0, d) * vLife * 0.22;
+          float a = (1.0 - smoothstep(0.0, 0.5, d)) * vLife * 0.22;
           gl_FragColor = vec4(mix(vec3(0.55,0.45,0.33), uSunColor, 0.35), a); }`,
     });
     this.dust = new THREE.Points(geo, mat);

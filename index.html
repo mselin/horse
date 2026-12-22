@@ -4,6 +4,9 @@
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
     <title>Horse — procedural Thoroughbred in WebGL</title>
+    <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
+    <link rel="icon" href="/favicon-32.png" sizes="32x32" type="image/png" />
+    <link rel="apple-touch-icon" href="/apple-touch-icon.png" />
     <link rel="stylesheet" href="/src/style.css" />
   </head>
   <body>
@@ -63,7 +66,7 @@
           return document.getElementById(id);
         }
         // title: one line; items: list of lines; opts.note: small print;
-        // opts.actions: [{ label, href }] links shown as buttons
+        // opts.actions: [{ label, href }] links shown as buttons; opts.dismiss below
         window.__problem = function (title, items, opts) {
           opts = opts || {};
           var loader = el('loader');
@@ -86,6 +89,18 @@
             link.href = a[j].href;
             link.textContent = a[j].label;
             acts.appendChild(link);
+          }
+          // opts.dismiss: label of a button that closes the notice and shows the page
+          if (opts.dismiss) {
+            var b = document.createElement('button');
+            b.type = 'button';
+            b.textContent = opts.dismiss;
+            b.onclick = function () {
+              el('problem').hidden = true;
+              loader.classList.remove('failed');
+              loader.classList.add('done');
+            };
+            acts.appendChild(b);
           }
           el('problem').hidden = false;
         };
