@@ -11,7 +11,7 @@ Some shittiness in macOS Firefox. Also yesterday had black screen when drawing t
 
 (2026-12-22, with a macOS Firefox screenshot: mane drawn as horizontal bands, tail as a wide opaque curtain, mouldy white lather at the girth and inside the hind leg. Branch `firefox-fixes` from main 852709f. Open a PR, wait for green, then ask before merging.)
 
-Also open, waiting for the user's merge decision: PR #45 (`hoofbeats-and-resolution`) and PR #46 (`horse-icon`, the page icon).
+The user said "Merge" for PRs #45, #46 and #47 (2026-12-22): #46 (`horse-icon`) merged first, then this PR, then #45 after its conflicts are fixed.
 
 ## Plan
 1. Reproduce in real Firefox (conda-forge Firefox 162, headful on Xvfb, llvmpipe WebGL2; `$S/ffpup/ff.cjs`). Check: screenshots with default prefs and with `privacy.resistFingerprinting`. **Done** (Established).
@@ -27,7 +27,7 @@ Also open, waiting for the user's merge decision: PR #45 (`hoofbeats-and-resolut
 - **Firefox resist fingerprinting** (`privacy.resistFingerprinting`; also LibreWolf, Mullvad and Tor Browser), measured in Firefox 162: MAX_VARYING_VECTORS 8 (Chromium/llvmpipe 15+), texture and renderbuffer 2048, viewport 4096, devicePixelRatio spoofed to at least 1.5. A wide window then asks for a canvas over 2048 and the frame is black: that is the Kubuntu black screen. With 8 varyings the coat (MeshPhysicalMaterial) and both grass Lambert programs fail ("varyings do not fit within packing limits"). Bugzilla 1684230, 1969771, 1428034, 1695912.
 - **macOS look not reproduced here.** Leading cause: macOS GL drivers get `gl_VertexID` wrong (Bugzilla 1779800, WebKit 205756), so every strand took the far LOD width (bands, curtain). Fix: the strand index is in `aParam.y` and the side in the sign of `aParam.x` (`side·(t+1)`). If the Mac still shows bands, next suspects are the float-texture upload or `texelFetch` in Hair.js. Asked the user for about:support Graphics and whether RFP or LibreWolf is on.
 - **GLSL:** `smoothstep(a, b, x)` is undefined for a ≥ b; all constant reversed ones are now `1.0 - smoothstep(b, a, x)` (coat.js, World.js). `normalize(0)` and `atan(0, 0)` are guarded; the coat caps direct specular at 1e3 (half-float targets overflow to Inf past 65504 and bloom spreads it); bloom high pass and grade drop NaN/Inf (`SAFE`, main.js).
-- **Smoke test, local:** Chromium asks for `/favicon.ico`, which main lacks (404 console error) unless the icon from PR #46 is in. CI passes on main, most likely because its Playwright headless shell does not fetch favicons; locally run with that one URL filtered.
+- **Smoke test, local:** Chromium asks for `/favicon.ico` when the page has no icon link (404 console error); main has one since #46. CI passes on main, most likely because its Playwright headless shell does not fetch favicons; locally run with that one URL filtered.
 - **Project:** a procedurally sculpted, rigged and animated horse in three.js/WebGL2, built entirely in code. GPL-3.0-or-later. Live at https://mselin.github.io/horse/ (README.md:1, LICENSE).
 - **Pipeline** (README.md:73–197): rig on anatomical landmarks (`src/horse/rig.js`) → SDF sculpt (`anatomy.js`, `sdf.js`) → Surface Nets bake in a worker (`bake.js`, `mesher.js`), head meshed finer and zipped to the body (`stitch.js`; `HEAD_CUT_X` bake.js:17, `HEAD_CELL_SCALE` bake.js:20) → coat shader (`coat.js`) → locomotion (`gaits.js`, `Locomotion.js`) → hair (`Hair.js`) → world (`main.js`).
 - **Bake cache:** IndexedDB, keyed by the sculpt; bump `v` (src/horse/cache.js:25, 10) whenever bake output changes. `sculptKey` does not cover bake.js's code: `tools/bake.mjs` keeps a sha256 of bake.js, bakefile.js and their imports in `node_modules/.cache/horse-bake.json` and bakes every quality again when it changes.
@@ -77,14 +77,14 @@ Also open, waiting for the user's merge decision: PR #45 (`hoofbeats-and-resolut
 ## Changes
 
 - `firefox-fixes` (from `main` 852709f): support.js `maxDraw`, `spoofedLimits`; main.js `fitDpr`, shader-error notice, `SAFE`; index.html `__problem` dismiss button; style.css loader above the panel; Horse.js/coat.js plain coat, lather, GLSL guards; World.js GLSL guards; Hair.js strand index attribute; size budget JS 250 → 253 kB (+1.3 kB); README "Browsers and devices".
-- Open, waiting for the user: PR #45 (`hoofbeats-and-resolution`, sets `baseDpr` in main.js and JS 252 kB: conflicts here, `fitDpr()` must become its base and the budget cover both) and PR #46 (`horse-icon`).
+- Open, waiting for the user: PR #45 (`hoofbeats-and-resolution`, sets `baseDpr` in main.js and JS 252 kB: conflicts here, `fitDpr()` must become its base and the budget cover both). PR #46 (`horse-icon`, page icon) merged 4a93540; merged into this branch.
 - Merged before: #44 grazing (852709f), #43 chunked grass (ccd9e97) and earlier; details in git.
 
 ## Verification
 
 - Firefox 162 headful on Xvfb (`$S/ffpup/ff.cjs`): default prefs, no notice and the full scene; RFP, notice with 2 grass shader errors, plain-coat horse (no markings), wide window renders; the notice shows above the settings panel and "Show it anyway" leaves the scene and panel usable (`$S/ffpup/rfp-z.png`, `rfp-z2.png`).
 - Chromium, main (`$S/main-dist` on :4174) vs branch: close and 13 m captures look the same apart from the lather.
-- Local: html-validate passes; `test:motion` passes (NaN 0, ik max 17.2 cm); size JS 251.2 of 253.0 kB; smoke passes with the favicon 404 filtered (both baselines match).
+- Local: html-validate passes; `test:motion` passes (NaN 0, ik max 17.2 cm); size JS 251.2 of 253.0 kB; smoke passes with the favicon 404 filtered (both baselines match); main now has the icon (#46).
 - Unverified: a real Mac (the user's), Kubuntu Firefox without RFP, CI.
 
 ## Dead ends
@@ -115,7 +115,7 @@ Also open, waiting for the user's merge decision: PR #45 (`hoofbeats-and-resolut
 
 ## Next
 
-PR #47: wait for green, ask the user before merging (also #45, #46; whichever of #45/#47 merges second needs a rebase). Then ask the user for the Mac's about:support Graphics section if the hair still shows bands.
+Merge #47 when green, then merge `main` into #45 (`fitDpr()` becomes `baseDpr`, JS budget covers both), wait for green, merge it. Then ask the user for the Mac's about:support Graphics section if the hair still shows bands.
 
 ## Subagent files
 

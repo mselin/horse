@@ -41,6 +41,11 @@ and forth skip the bake until the sculpt changes. `?bakefile=0` skips the file.
 (`tools/bake.mjs`; about 20 s, and only again when the sculpt or the bake's
 code changes), then produces a static site in `dist/`.
 
+The page's own icon is `public/favicon.svg`, an original drawing of a chestnut
+head, with `favicon-32.png` and a 180 px `apple-touch-icon.png` for browsers
+and home screens that do not take SVG icons. Without it a browser asks for
+the host's `/favicon.ico`, which on GitHub Pages is the user site's icon.
+
 ### Controls
 
 | Key | Action |
