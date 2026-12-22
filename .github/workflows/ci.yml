@@ -58,6 +58,9 @@ jobs:
       # Locomotion on the real skeleton, headless: reach error, planted-hoof
       # slip, trunk acceleration, NaNs, settling after a halt.
       - run: npm run test:motion
+      # Adaptive resolution against simulated devices: a slow graphics card, a frame rate cap, a busy
+      # main thread, a load that changes (tools/adaptive-check.mjs).
+      - run: npm run test:adaptive
       # Bakes the horse for every quality first (tools/bake.mjs, public/bake/), then builds.
       - run: npm run build
       # The JavaScript and CSS a browser downloads must stay within the budget in tools/size-check.mjs.

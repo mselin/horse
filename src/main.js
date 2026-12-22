@@ -19,6 +19,7 @@ import { COATS, MANE_COLORS, setCoat } from './horse/coat.js';
 import { World } from './world/World.js';
 import { addFacialHairs } from './horse/FacialHairs.js';
 import { Hoofbeats } from './audio.js';
+import { AdaptiveRes } from './adaptive.js';
 import { PerfStats } from './stats.js';
 import { detectSupport, defaultQuality, describeMissing, SUPPORTED_BROWSERS } from './support.js';
 import { TouchControls } from './touch.js';
@@ -72,7 +73,9 @@ const renderer = new THREE.WebGLRenderer({ antialias: false, powerPreference: 'h
 // buffers cannot be made and every frame is black (Firefox with resist
 // fingerprinting reports 2048, smaller than a wide window at a pixel ratio of 2).
 const fitDpr = () => Math.min(devicePixelRatio, Q.dpr, (support.maxDraw || 4096) / Math.max(innerWidth, innerHeight, 1));
-renderer.setPixelRatio(fitDpr());
+let baseDpr = fitDpr();
+let resScale = 1; // adaptive resolution's share of it (src/adaptive.js)
+renderer.setPixelRatio(baseDpr);
 renderer.setSize(innerWidth, innerHeight);
 // A shader that does not build leaves its object undrawn (the coat or the grass
 // gone): say so once the page is up, and why where the browser hides the limits.
@@ -182,7 +185,8 @@ function applyExposure() {
 addEventListener('resize', () => {
   camera.aspect = innerWidth / innerHeight;
   camera.updateProjectionMatrix();
-  renderer.setPixelRatio(fitDpr());
+  baseDpr = fitDpr();
+  renderer.setPixelRatio(baseDpr * resScale);
   composer.setPixelRatio(renderer.getPixelRatio());
   renderer.setSize(innerWidth, innerHeight);
   composer.setSize(innerWidth, innerHeight);
@@ -254,6 +258,8 @@ const state = {
   // slow motion: simulated time runs this many times slower than real time
   slowmo: Math.min(16, Math.max(1, +(params.get('slow') ?? 1) || 1)),
   stats: params.has('stats'),
+  // adaptive resolution (src/adaptive.js); off for the fixed frames the tests compare
+  adaptive: !['still', 'capture', 'sim', 'freeze'].some((p) => params.has(p)) && params.get('adaptive') !== '0',
 };
 applyExposure();
 const SLOWMO_STEPS = [1, 2, 4, 8, 16];
@@ -275,10 +281,16 @@ const skeletonHelper = new THREE.SkeletonHelper(horse.mesh);
 skeletonHelper.visible = false;
 scene.add(skeletonHelper);
 const audio = new Hoofbeats();
+const adaptive = new AdaptiveRes((s) => {
+  resScale = s;
+  renderer.setPixelRatio(baseDpr * s);
+  composer.setPixelRatio(renderer.getPixelRatio());
+});
+adaptive.on = state.adaptive;
 let simDt = 0;
 const perf = new PerfStats(renderer, {
   getScene: () => ({
-    quality: autoQuality ? `${quality} (auto)` : quality,
+    quality: (autoQuality ? `${quality} (auto)` : quality) + (adaptive.scale < 1 ? ` · ${Math.round(adaptive.scale * 100)} % res` : ''),
     browser: `${support.browser}${touch.shown ? ' · touch' : ''}`,
     vertices: horse.geometry.attributes.position.count,
     strands: state.hair ? hair.strandsDrawn || hair.strandCount : 0, // drawn, after the level of detail
@@ -289,9 +301,11 @@ const perf = new PerfStats(renderer, {
 });
 perf.setVisible(state.stats);
 
+// each hoofbeat is panned to the hoof's side of the screen
+const hoofNdc = new THREE.Vector3();
 loco.onFootfall((leg, pos, speed) => {
   world.emitDust(pos, speed);
-  audio.play(speed, leg.fore);
+  audio.play(speed, leg.fore, Math.max(-1, Math.min(1, hoofNdc.copy(pos).project(camera).x)) * 0.6);
 });
 
 function applyMarkings() {
@@ -603,6 +617,7 @@ fMove.add(state, 'camera', ['orbit', 'cinematic', 'side']).name('Camera').onChan
 fMove.add(state, 'slowmo', 1, 16, 0.5).name('Slow motion ×');
 fMove.add(loco, 'flies', 0, 1, 0.05).name('Flies');
 fMove.add(state, 'sound').name('Hoofbeats').onChange((v) => audio.enable(v));
+fMove.add(audio, 'volume', 0, 100, 5).name('Volume %').onChange((v) => audio.setVolume(v));
 const fAct = fMove.addFolder('Actions');
 for (const [name, key, label] of [
   ['graze', 'G', 'Graze'],
@@ -645,6 +660,7 @@ fLook
   });
 fLook.add(state, 'ev', -2, 2, 0.1).name('Exposure (stops)').onChange(applyExposure);
 fLook.add(state, 'hair').name('Mane & tail').onChange((v) => (hair.group.visible = v));
+fLook.add(state, 'adaptive').name('Adaptive resolution').onChange((v) => adaptive.setOn(v));
 fLook.add(state, 'skeleton').name('Show skeleton').onChange((v) => (skeletonHelper.visible = v));
 fLook
   .add(state, 'quality', Object.keys(QUALITY))
@@ -746,7 +762,9 @@ function frame() {
   clock.update();
   perf.begin();
   // everything simulated runs on slowed time; the film grain keeps real time
-  const realDt = Math.min(clock.getDelta(), 1 / 20);
+  const rawDt = clock.getDelta();
+  adaptive.update(rawDt);
+  const realDt = Math.min(rawDt, 1 / 20);
   const dt = realDt / state.slowmo;
   simDt = dt;
   audio.slow = state.slowmo;

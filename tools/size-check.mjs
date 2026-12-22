@@ -8,14 +8,14 @@
 import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs';
 import { gzipSync } from 'node:zlib';
 
-// bytes, gzip; at the end of 2026 about 251.2 kB of JavaScript: the main
-// chunk and the mesh worker (about 233.0 kB, what a visit that gets the baked
+// bytes, gzip; at the end of 2026 about 252.1 kB of JavaScript: the main
+// chunk and the mesh worker (about 233.9 kB, what a visit that gets the baked
 // mesh file downloads; grazing's jaw shader and bite, chew and step cycle
-// added 1.9 kB, the GPU-limit fallbacks and shader guards 1.3 kB) and the bake, which the worker loads only when there is no
+// added 1.9 kB, the GPU-limit fallbacks and shader guards 1.3 kB, the hoofbeat volume and adaptive resolution 0.9 kB) and the bake, which the worker loads only when there is no
 // file (about 17 kB); and 4.5 kB of CSS, 3 kB of it lil-gui's stylesheet
 // (loaded as a file rather than injected, so the Content-Security-Policy can
 // keep style-src to 'self')
-const BUDGET = { js: 253_000, css: 6_000 };
+const BUDGET = { js: 254_000, css: 6_000 };
 const dir = 'dist/assets';
 // the baked mesh files (tools/bake.mjs; already gzipped): a visit downloads one,
 // so the largest counts. About 3.0 MiB for high quality, 1.4 MiB for low.

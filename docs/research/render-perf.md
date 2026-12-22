@@ -370,6 +370,13 @@ Impact is the expected effect for users. Effort: S < 1 day, M a few days, L a we
 
 #### P4. Adaptive pixel ratio from frame time
 
+- **Status: done** in `hoofbeats-and-resolution` (`src/adaptive.js`, wired in `frame()` in `src/main.js`; `tools/adaptive-check.mjs` in CI). Differences from the proposal and results:
+  - Fixed bands rather than ones from the screen's rate: step down below 45 fps, up at 57 or more, judged on the mean of 8 windows of 0.25 s (2 s), with 3 s of grace at start and 0.75 s after each resize. The rAF delta it reads is not clamped; a frame over 2 s (back from a hidden tab) starts it over.
+  - Instead of guessing the screen's rate, each step down must raise the frame rate (the newest second before it against the 2 s after it) by 5 %, or it is undone and adapting stops. That covers a 30 fps power-saving cap and a busy main thread, where a lower resolution gains nothing. A step up that proves too slow is undone; the second time, adapting stops at the lower level (the flip-flop hold).
+  - Range 0.6–1 × the quality level's pixel ratio; no going above it yet (the 1.25–1.5 on phones at `low` is still open).
+  - Software WebGL (960×540, `low`, about 1 frame a second): 1 → 0.9 → 0.8 → 0.7 → 0.6 over 60 s, the canvas and the composer's targets resized together, then 0.6 gained under 5 % and it went back to 0.7 and stopped. No page errors.
+  - Not yet seen on a real phone or a 4K laptop (the Verify line below).
+
 - **Impact: High** for weak phones and for 4K or Retina laptops on `high`. **Effort: M.** **Risk: Medium.**
 - **Now**
   - The pixel ratio is fixed at start (`main.js:54`, `:79`), and quality is a one-off guess (`support.js` `defaultQuality`). `low` is already at DPR 1.
