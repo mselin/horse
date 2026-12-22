@@ -1,0 +1,628 @@
+# Research: drawing grass and landscape to long distances
+
+Research report from 2026-12-22, made against `main` at 87ca54e (#45); file:line references are as
+of that commit, and links into this repository are pinned to it. It surveys how games and web
+projects draw grass and open ground out to the horizon, sets that against what
+[`src/world/World.js`](../../src/world/World.js) does, and ranks what could be changed. Nothing here
+is implemented and no code was changed for it. The ranked list across all areas is
+[`docs/IMPROVEMENTS.md`](../IMPROVEMENTS.md).
+
+## Scope
+
+The owner's request of 2026-12-22: "Next lets research for grass and other outside environment
+drawing. Somehow many games seem to have a good way of dealing how to draw to long distances, lets
+research that topic."
+
+Five areas were researched: grass and ground cover at distance; terrain and far-field geometry;
+atmosphere and image stability (haze, shadows, anti-aliasing, depth); web implementations in
+three.js and WebGL, with their licences; and the present scene, read from the code and from one
+smoke-test frame.
+
+Limits of this report:
+
+- Only github.com could be read in full from the research environment. Talks on shipped games and
+  most papers are known from search summaries only, and are marked.
+- Nothing new was measured. The scene figures are the repository's earlier measurements plus one
+  software-rendered `low` frame; there is no real GPU, no phone and no moving camera behind them.
+- Every byte cost is an estimate; `npm run test:size` gives the real number.
+- The working notes behind the report (five files, about 490 kB) are not in the repository. Where
+  the text says "the notes" or "the scene notes", it means those files. Two comparison tables from
+  them are kept in the [appendix](#appendix-surveyed-web-projects).
+
+## Summary
+
+**No surveyed game or web project draws grass blades to the horizon: every one stops its blades
+between about 50 m and 290 m and makes the terrain itself read as grass before the blades run out.**
+Long draw distance is therefore a hand-over, not a longer blade range: blades thin in a fixed order
+and shrink into the ground, the ground reaches the blades' average colour first, per-blade contrast
+(normals, colour variation, root darkening) fades by world distance, and haze that ends at the sky's
+own colour hides where the geometry stops. The horse scene already implements most of the near half
+of this recipe, including a view-angle gap term on the ground that no surveyed source has. Its
+weakness is the band between the blades' end (26–53 m, by quality tier) and the hills (180 m–1.4
+km): in the one usable screenshot the mean colour carries across but fine contrast falls from 9–12.5
+to 0.4–0.5 within about 60 image rows, the far "comb" cards add almost no measurable texture, and
+the hills read as pale domes. The two top-ranked proposals are shader-only edits that fit the
+roughly 1.9 kB of JavaScript budget left on main: fade the blades' own colour variation into the
+canopy colour before they end, and give the far plain low-frequency structure that survives the
+pixel footprint. Three things are unknown and should be measured before any larger work: shimmer in
+motion (no video exists), frame time on a real GPU or phone (never measured), and why the hills look
+paler than the haze formula predicts. The only change that would give the far field more screen
+area, real relief on a ring-shaped terrain mesh, is also the most expensive and needs a deliberate
+budget raise.
+
+## Reading the marks
+
+This report keeps the trust marks of the research notes it is built on. A linked claim with no mark
+was read in full on GitHub by the notes' researchers (source code, engine documentation, or a paper
+mirrored in a repository) or, for the horse repository, read in the local checkout. **(search
+summary)** marks a claim known only from a web-search result summary; the page itself was not read,
+so its wording and numbers are unconfirmed. **(inference)** marks arithmetic or judgement made by
+the notes' researchers, and **(this report's inference)** marks arithmetic, code reading or
+judgement added during synthesis; neither is a source's finding. Repository links point at
+[mselin/horse](https://github.com/mselin/horse): `src/` lines are pinned to main at `87ca54e`, where
+`src/world/World.js` is identical to the branch `firefox-fixes` at `2dacae4` that the scene notes
+describe; README and handover lines that differ on main are pinned to the branch. Main additionally
+has adaptive resolution
+([src/adaptive.js](https://github.com/mselin/horse/blob/87ca54ebaad3fbbb1314f987fadb0f83ee3e2480/src/adaptive.js#L15))
+and the 254 kB budget, and its `src/main.js` line numbers sit about three lines below the branch's.
+
+## Every surveyed system stops its blades within 290 m and paints the ground as grass
+
+### Blades thin and simplify in three or four steps, then end
+
+The published systems agree on the shape of the chain and roughly on its distances. GodotGrass draws
+5 m tiles to a 200 m radius in five rings: full density under 12 m, half under 40 m, a quarter under
+70 m with a low-vertex blade, a tenth under 100 m and one fiftieth out to 200 m
+([GodotGrass](https://github.com/2Retr0/GodotGrass)). threejs-grass uses four levels written as
+distance, density and segments, `{8,1,5}`, `{25,0.25,3}`, `{60,0.06,2}` and `{120,0.03,1}`, with a
+200 m maximum distance that "fades over the last 15%" ([threejs-grass
+README](https://github.com/AskAlice/threejs-worldgen/blob/main/packages/grass/README.md)).
+DrusnielGrass draws segmented blades to 6 m and one-triangle blades from 7 to 16 m, cross-fades to
+patches at 20–36 m, hands over to impostors at 46–62 m, and fades the impostors into the terrain at
+272–288 m ([DrusnielGrass](https://github.com/danielsobrado/DrusnielGrass)). Quick_Grass, a three.js
+`WebGLRenderer` project, uses 10 m patches of 3,072 blades, swaps to a one-segment blade at 15 m and
+**ends all grass at 100 m** ([Quick_Grass
+constants](https://github.com/simondevyoutube/Quick_Grass/blob/6b56164272f213e353a4045d1439d071d5a968cd/src/base/render/grass-component.js#L27-L38)).
+terra's presets run from 20,000 blades within 50 m ("mobile") to 500,000 within 175 m ([terra
+app.ts](https://github.com/spacejack/terra/blob/ed8d04dfc52874fbd1489ac7a39638092619a618/src/app.ts#L17-L21)),
+and a Unity mobile example draws one camera-facing triangle per blade to 125 m on an Adreno 612 and
+75 m on an Adreno 506 ([NiloCat
+example](https://github.com/ColinLeung-NiloCat/UnityURP-MobileDrawMeshInstancedIndirectExample)).
+Read together, the boundaries cluster at about 8–15 m (fewer segments), 25–40 m (density down to a
+quarter or less), 40–60 m (single triangles, quads or cards) and 100–280 m (grass ends and terrain
+carries it) **(inference)**.
+
+Large commercial games appear to follow the same chain, but the evidence here is thin and none of it
+was read at the source. Far Cry 5's terrain talk is summarised as "The last LOD highlighted here
+only needs to have much simpler grass quads that match the terrain height and color" **(search
+summary)** ([GDC 2018
+slides](https://media.gdcvault.com/gdc2018/presentations/TerrainRenderingFarCry5.pdf)). A lecture
+deck describes a 15-vertex near blade, a 7-vertex far blade and far grass replaced by a terrain
+texture **(search summary; the snippet does not name the game, and the notes attribute it to Ghost
+of Tsushima)** ([lecture
+deck](https://projet.liris.cnrs.fr/origami/topics/gdl/gdl_talk_49/GDL26.03_2025.pdf)). Boulanger's
+paper and thesis use blade geometry near, lit slices in the middle band and a ground texture far
+away **(search summary)** ([Boulanger et al.](https://inria.hal.science/inria-00087776v1)). The
+notes could not read metre distances for Horizon Zero Dawn, Far Cry 5, The Witcher 3, Battlefield,
+Ghost of Tsushima or Genshin Impact, so nothing below rests on them.
+
+### Two kinds of fade survive forward rendering without temporal anti-aliasing
+
+How a blade leaves matters more than where. The first workable mechanism is **shrinking the blade's
+height to zero**, so its triangles degenerate and nothing is discarded or blended: Quick_Grass
+scales blade height down from 15 m to 100 m and uses no alpha fade ([Quick_Grass vertex
+shader](https://github.com/simondevyoutube/Quick_Grass/blob/6b56164272f213e353a4045d1439d071d5a968cd/public/shaders/grass-lighting-model-vsh.glsl#L55-L68)).
+The second is **removing blades in a fixed random order while widening the survivors**: "blades are
+removed one by one in a fixed random order. Thinning never pops and never reshuffles. Remaining
+blades get wider so coverage stays constant." ([threejs-grass
+README](https://github.com/AskAlice/threejs-worldgen/blob/main/packages/grass/README.md)).
+GodotGrass also widens blades with distance to make up for falling density
+([GodotGrass](https://github.com/2Retr0/GodotGrass)), and the Unity mobile example widens them to
+hide sub-pixel flicker ([NiloCat
+example](https://github.com/ColinLeung-NiloCat/UnityURP-MobileDrawMeshInstancedIndirectExample)).
+terra fades blade alpha instead ([terra grass
+shader](https://github.com/spacejack/terra/blob/ed8d04dfc52874fbd1489ac7a39638092619a618/public/shader/grass.frag.glsl#L21-L24)).
+The third family, dithered or hashed cross-fades, is what Unity's URP uses for LOD cross-fade
+([LODCrossFade.hlsl](https://github.com/Unity-Technologies/Graphics/blob/master/Packages/com.unity.render-pipelines.universal/ShaderLibrary/LODCrossFade.hlsl)),
+and Godot's manual says its dither fade is noisy without temporal anti-aliasing ([Godot visibility
+ranges](https://github.com/godotengine/godot-docs/blob/master/tutorials/3d/visibility_ranges.rst));
+three.js's own `LOD` object has no cross-fade at all
+([LOD.js](https://github.com/mrdoob/three.js/blob/r187/src/objects/LOD.js)). Shrink-to-zero and
+fixed-order removal are the two that suit a forward renderer with MSAA and no temporal pass
+**(inference)**, and the horse scene already uses both.
+
+Where one blade shape replaces another, two rules recur. Quick_Grass blends the detailed blade's
+shape, colour and normal into the simple blade's between 7.5 and 15 m, before the mesh swap at 15 m,
+so the swap itself changes nothing visible ([Quick_Grass vertex
+shader](https://github.com/simondevyoutube/Quick_Grass/blob/6b56164272f213e353a4045d1439d071d5a968cd/public/shaders/grass-lighting-model-vsh.glsl#L55-L68)).
+DrusnielGrass states the second rule outright: "Density changes and representation changes must not
+share a boundary. Stacking them makes a single radius carry every discontinuity at once."
+([DrusnielGrass](https://github.com/danielsobrado/DrusnielGrass)).
+
+### The ground turns grass-coloured first; the blades end second
+
+Every project that hides its grass edge does it in the same order. terra changes its ground from
+dirt to grass between 0.2 and 0.65 of its grass-fog distance ([terra terrain
+shader](https://github.com/spacejack/terra/blob/ed8d04dfc52874fbd1489ac7a39638092619a618/public/shader/terrain.frag.glsl#L45-L52))
+and fades blades later, so the ground is already about three quarters grass-coloured when the first
+blade begins to fade **(inference)**; its readme says the result "looks better than my original
+approach which had much more noticable pop-in when silhouetted against the sky" ([terra
+readme](https://github.com/spacejack/terra/blob/ed8d04dfc52874fbd1489ac7a39638092619a618/readme.md#L47-L51)).
+The same author's earlier poaceae spells the idea out: "I used two types of fog, applied to both the
+grass and the textured ground plane. First we fade to a grass colour, so that the blades and ground
+blend into a common colour, obscuring the back edges of the square patch. Then I apply a more
+distant atmospheric fog…" ([poaceae
+readme](https://github.com/spacejack/poaceae/blob/3b34ef4e642af14fe30e97c67733afc614229fbf/readme.md#L84)).
+Quick_Grass shades its terrain as grass from 50 to 100 m and fades blade-root occlusion from 25 to
+50 m ([Quick_Grass terrain
+shader](https://github.com/simondevyoutube/Quick_Grass/blob/6b56164272f213e353a4045d1439d071d5a968cd/public/shaders/terrain-lighting-model-vsh.glsl#L53-L65)).
+GodotGrass's ground is nearly black under the near grass and reaches the blades' far colour at 100 m
+through the same light function as the blades ([GodotGrass](https://github.com/2Retr0/GodotGrass)).
+threejs-grass fades its soil toward the meadow colour as density falls: "Otherwise a dark band shows
+through the thinning." ([threejs-grass
+README](https://github.com/AskAlice/threejs-worldgen/blob/main/packages/grass/README.md)). None of
+the surveyed sources uses a view-angle gap fraction for how much ground shows between blades
+**(inference)**; the horse scene's Beer–Lambert term is ahead of them on this point.
+
+### Per-blade contrast must fade by world distance, not by layer
+
+Geometry is the smaller half of the mismatch between layers; shading is the larger. Unity-Grass
+reports that "Even with temporal anti-aliasing the grass can be very grainy and aliased at
+distance", and answers by blending blade normals to the surface normal, fading root occlusion with
+distance and blending distant terrain colour to the grass tip colour
+([Unity-Grass](https://github.com/cainrademan/Unity-Grass)). GodotGrass mixes both albedo and normal
+toward one uniform value with distance, commenting "Color becomes more uniform as distance
+increases" ([GodotGrass](https://github.com/2Retr0/GodotGrass)). folio-2025 goes furthest: its
+blades take the terrain's own colour node and an up-pointing normal ([folio-2025
+Grass.js](https://github.com/brunosimon/folio-2025/blob/70764a94756cc4de564e493c8ba46c4b5fe03ed1/sources/Game/World/Grass.js#L131-L137)).
+DrusnielGrass measured what happens otherwise: one layer shaded per vertex came out "22.8% darker"
+than its per-fragment neighbour and showed as a ring, which produced the rule "Shading schedules are
+keyed to world distance, never to a LOD boundary. A blade at a given distance must be lit the same
+way whichever layer draws it." ([DrusnielGrass](https://github.com/danielsobrado/DrusnielGrass)).
+The web survey condenses this into two working principles, both **(inference)**: a far field whose
+blades all return nearly the ground's colour cannot shimmer even if it aliases geometrically, and
+individual blades are worth drawing only while they are wider than about a pixel. For crop rows,
+threejs-grass applies the same thought to the ground: canopy rows are "filtered by the pixel
+footprint, so they fade to their average instead of shimmering" ([threejs-grass
+README](https://github.com/AskAlice/threejs-worldgen/blob/main/packages/grass/README.md)).
+
+What limits a phone is not settled by these sources. threejs-grass caps pixel ratio at 1.5 "because
+grass is fill-rate heavy" ([threejs-grass
+README](https://github.com/AskAlice/threejs-worldgen/blob/main/packages/grass/README.md)) and one
+web grass write-up found overdraw, not triangle count, to be the bottleneck **(search summary)**
+([blog](https://aleksandargjoreski.dev/blog/growing-my-grass-shader/)), while the author of
+webgl-flowers found vertex shading to be the bottleneck on low-end Android **(search summary)**
+([article](https://dev.to/keaukraine/efficient-webgl-vegetation-rendering-4g2g)). No surveyed web
+project publishes phone frame times or measures far-row shimmer **(inference)**, so this scene has
+to measure its own.
+
+## One static ring mesh reaches the horizon, and sky-coloured haze hides where it ends
+
+### Doubling rings with a vertex-shader morph are the simplest terrain that works
+
+For a height computed in the vertex shader, the simplest proven design is Trigger Rally's. All rings
+live in one static indexed geometry drawn in **one call** (`numLayers = 10`, `ringWidth = 7`); cell
+size doubles per ring, each ring snaps to twice its own cell size so vertices never slide across the
+surface, odd vertices morph onto the coarser grid between 1.5 and 2 ring widths, and only two
+uniform arrays change per frame ([Trigger Rally
+terrain.js](https://github.com/CodeArtemis/TriggerRally/blob/gh-pages/server/public/scripts/client/terrain.js)).
+lod-terrain (MIT, three.js) does the same per tile with a morph region of 0.3 of a tile, at one draw
+call per tile
+([edgemorph.glsl](https://github.com/felixpalmer/lod-terrain/blob/master/js/shaders/edgemorph.glsl)),
+and widens the normal's finite-difference step with the grid spacing
+([terrain.vert](https://github.com/felixpalmer/lod-terrain/blob/master/js/shaders/terrain.vert)).
+The CDLOD paper's guidance is that the morph "usually covers the last 15%-30% of every LOD range"
+([CDLOD paper](https://github.com/fstrugar/CDLOD/blob/master/cdlod_paper_latest.pdf)). O3DE's manual
+notes that "First LOD distance impacts the total triangle count more than the total rendering
+distance" ([O3DE terrain world
+renderer](https://github.com/o3de/o3de.org/blob/development/content/docs/user-guide/components/reference/terrain/world-renderer.md)):
+far rings are nearly free in vertices and the far field's cost is per pixel **(inference)**.
+Terrain3D computes normals in the fragment shader so that lighting does not change when the mesh
+level does ([Terrain3D shader
+design](https://github.com/TokisanGames/Terrain3D/blob/main/doc/docs/shader_design.md)). Quadtrees,
+GPU-driven culling, tessellation, virtual texturing and hierarchical LOD are overkill for one
+procedural plain **(inference)**, and a three.js octahedral impostor bakes a 2048 px atlas of 16×16
+views, which sits exactly on the texture ceiling of Firefox's resist-fingerprinting mode
+([octahedral-impostor](https://github.com/agargaro/octahedral-impostor)).
+
+For what lies beyond the mesh, Terrain3D lists the three options games use: "An HDR skybox with
+mountains built into it", "Mesh mountains made in blender", or "Thick fog obscuring the horizon,
+with the camera far clip set just beyond the fog", adding that "Commercial games have used all of
+these methods. The first two are the most expensive" ([Terrain3D
+performance](https://github.com/TokisanGames/Terrain3D/blob/main/doc/docs/performance.md)). The
+horse scene already combines the second and third.
+
+### At eye height a far pixel is centimetres wide and hundreds of metres long
+
+The geometry of a low camera over a plain decides what can be seen at all, and all of it is the
+notes' own derivation **(inference)**. A pixel of angular size θ seen from height h covers about d·θ
+across the view and d²·θ/h along it; with h = 1.7 m and θ ≈ 0.05° that is roughly **9 cm × 5 m at
+100 m and 0.9 m × 520 m at 1 km**. Any isotropic footprint test such as `fwidth` sees the long axis
+and removes ground detail early, so what survives at distance is variation tens to hundreds of
+metres across, plus the silhouette. The same geometry limits the screen area on offer: ground at
+distance d lies atan(h/d) below the horizon, so everything from 100 m to infinity occupies about 20
+pixel rows of a 1080-row, 50° view, and the edge of a plane 1.4 km in radius lies 0.07° below the
+true horizon against about 0.05° per pixel. A flat plane of a few kilometres is therefore
+indistinguishable from an infinite one, extending it buys nothing visible, and "gently rolling
+terrain helps greatly because each rise lifts ground into view at a steeper angle" **(inference)**.
+Noise should lose each octave through a continuous derivative-based fade, which cannot pop, where a
+stepped octave count can **(inference)**, the approach of Quilez's band-limiting article **(search
+summary)** ([Quilez](https://iquilezles.org/articles/bandlimiting/)). What the eye uses for depth in
+such a view is the texture gradient and aerial perspective, in which distant objects appear "paler,
+less detailed, and usually bluer" **(search summary)** ([Wikipedia: Aerial
+perspective](https://en.wikipedia.org/wiki/Aerial_perspective)).
+
+### Fog hides the far edge only if it ends at the sky's own colour
+
+three.js's `FogExp2` is one colour and one density applied in the material shader
+([fog_fragment](https://github.com/mrdoob/three.js/blob/r187/src/renderers/shaders/ShaderChunk/fog_fragment.glsl.js));
+when the scene is drawn to a render target, as it is here, the fog is mixed in linear light and tone
+mapping follows in the output pass
+([WebGLPrograms.js](https://github.com/mrdoob/three.js/blob/r187/src/renderers/webgl/WebGLPrograms.js)).
+Engines add four things to that. Filament integrates exponential height fog in closed form and adds
+a start distance, a maximum opacity, a fog colour taken from the image-based light and a sun
+in-scattering lobe ([Filament
+surface_fog.fs](https://github.com/google/filament/blob/main/shaders/src/surface_fog.fs)). Unity's
+HDRP takes the fog colour from a blurred mip of the sky
+([AtmosphericScattering.hlsl](https://github.com/Unity-Technologies/Graphics/blob/master/Packages/com.unity.render-pipelines.high-definition/Runtime/Lighting/AtmosphericScattering/AtmosphericScattering.hlsl))
+and warns what happens when fog and sky disagree: "Otherwise, a discrepancy occurs between the fog
+on the Scene's GameObjects and on the skybox." ([HDRP fog
+reference](https://github.com/Unity-Technologies/Graphics/blob/master/Packages/com.unity.render-pipelines.high-definition/Documentation~/fog-volume-override-reference.md)).
+Godot's aerial perspective "tints the fog color according to the sky color to better blend the sky
+with the background... This can be used in large open world levels to provide a better sense of
+depth, or to avoid color discontinuities between the sky and fog colors" ([Godot environment
+manual](https://github.com/godotengine/godot-docs/blob/master/tutorials/3d/environment_and_post_processing.rst)).
+Bevy separates extinction from in-scattering colour, adds a directional lobe with a default exponent
+of 8, and documents Koschmieder's relation `V = -ln(Ct) / beta` for choosing density from a
+visibility range ([Bevy
+fog.rs](https://github.com/bevyengine/bevy/blob/main/crates/bevy_pbr/src/fog.rs)).
+
+Koschmieder turns "how far can one see" into a number: at a 2 % contrast threshold, a 1 km range
+needs β = 3.9e-3 per metre, 2 km needs 2.0e-3, 5 km needs 7.8e-4 and 10 km needs 3.9e-4
+**(inference, computed from the cited relation)**. Meteorology calls visibility under 1 km fog, 1–2
+km mist and 2–5 km haze **(search summary)** ([Wikipedia:
+Visibility](https://en.wikipedia.org/wiki/Visibility)). Two rules follow, both **(inference)**:
+because a sky dome is clamped at the horizon, the colour that terrain must converge to is the sky's
+colour along the flattened view direction, and geometry must continue until fog is about 95–98 %
+opaque or be faded out by force. Cesium separates the two jobs, culling tiles that are in full fog
+while scaling the visible density with a separate `visualDensityScalar` ([Cesium
+Fog.js](https://github.com/CesiumGS/cesium/blob/main/packages/engine/Source/Scene/Fog.js)). The
+physically based alternative is Hillaire's sky-view lookup table of 192×108 texels
+([RenderSkyCommon.hlsl](https://github.com/sebh/UnrealEngineSkyAtmosphere/blob/master/Resources/RenderSkyCommon.hlsl));
+a 64×64 sky-view table took 0.036 ms on a GTX 1060 in one implementation
+([AtmosphereRenderer](https://github.com/AirGuanZ/AtmosphereRenderer/blob/master/README.md)), cheap
+enough to rebuild on a time-of-day change, though no phone figure exists.
+
+### Shadows, anti-aliasing and depth all favour removing detail over filtering it
+
+Distant lighting has little room in WebGL2. Bevy's cascade code states "Currently only support one
+cascade in WebGL 2" ([Bevy
+cascade.rs](https://github.com/bevyengine/bevy/blob/main/crates/bevy_light/src/cascade.rs)), and
+three.js adds one shadow-coordinate varying per shadow-casting light
+([shadowmap_pars_vertex](https://github.com/mrdoob/three.js/blob/7e89746a687bb88271253698fa108b1dd59825d0/src/renderers/shaders/ShaderChunk/shadowmap_pars_vertex.glsl.js#L21-L24)),
+which is how its cascaded-shadow helper spends varyings
+([CSM.js](https://github.com/mrdoob/three.js/blob/7e89746a687bb88271253698fa108b1dd59825d0/examples/jsm/csm/CSM.js#L61-L147)).
+The cheap substitute is to light the far field with a projected pattern: HDRP casts cloud shadows as
+a cookie on the sun light ([HDRP cloud
+layer](https://github.com/Unity-Technologies/Graphics/blob/master/Packages/com.unity.render-pipelines.high-definition/Documentation~/cloud-layer-volume-override-reference.md)),
+and the far canopy's shading should carry its mean self-shadowing in the shading formula itself
+**(inference)**. For image stability, Godot's manual says MSAA does not help alpha-scissor or
+specular aliasing, that alpha-to-coverage is effective "without introducing any blurriness", and
+that FXAA or SMAA 1x "will not do much against specular aliasing" ([Godot
+anti-aliasing](https://github.com/godotengine/godot-docs/blob/master/tutorials/3d/3d_antialiasing.rst));
+three.js implements alpha-to-coverage in its alpha-test chunk
+([alphatest_fragment](https://github.com/mrdoob/three.js/blob/r187/src/renderers/shaders/ShaderChunk/alphatest_fragment.glsl.js))
+and it works only on a multisampled target
+([Material.js](https://github.com/mrdoob/three.js/blob/7e89746a687bb88271253698fa108b1dd59825d0/src/materials/Material.js#L401-L409)).
+The order of preference without a temporal pass is: do not rasterise sub-pixel blades, hold a
+one-pixel minimum width with alpha-to-coverage, use 4× MSAA, and only then scale resolution
+**(inference)**.
+
+Depth precision is governed by the near plane, not the far plane ([Godot rendering
+limitations](https://github.com/godotengine/godot-docs/blob/master/tutorials/3d/3d_rendering_limitations.rst)).
+A 24-bit buffer resolves about z²/(near·2²⁴), which with a 0.1 m near plane is 6 mm at 100 m, 0.6 m
+at 1 km and 1.2 m at 1.4 km **(inference)**. Reversed depth needs the optional `EXT_clip_control`
+extension
+([WebGLCapabilities.js](https://github.com/mrdoob/three.js/blob/r187/src/renderers/webgl/WebGLCapabilities.js))
+and logarithmic depth writes `gl_FragDepth` in every fragment
+([logdepthbuf_fragment](https://github.com/mrdoob/three.js/blob/r187/src/renderers/shaders/ShaderChunk/logdepthbuf_fragment.glsl.js)),
+so moving the near plane is the cheap fix. Banding in smooth sky gradients is treated by dithering
+in the last pass ([Filament
+inline_dithering.fs](https://github.com/google/filament/blob/main/shaders/src/inline_dithering.fs));
+three.js's `dithering` flag acts in the material shader, ahead of any post-processing chain
+([dithering_pars_fragment](https://github.com/mrdoob/three.js/blob/r187/src/renderers/shaders/ShaderChunk/dithering_pars_fragment.glsl.js)),
+and its output shader has none
+([OutputShader.js](https://github.com/mrdoob/three.js/blob/r187/examples/jsm/shaders/OutputShader.js)).
+
+## The scene's near field matches practice; its gap is a contrast cliff at 26–53 m and a flat band out to 1.4 km
+
+### Most of the near-field recipe is already in the code
+
+The blade layer ([`buildGrass`,
+World.js:446-838](https://github.com/mselin/horse/blob/87ca54ebaad3fbbb1314f987fadb0f83ee3e2480/src/world/World.js#L446-L838))
+already does what the best sources do. It keeps full density to 8 m and then thins as 8 m/distance
+in a fixed rank order
+([World.js:606-614](https://github.com/mselin/horse/blob/87ca54ebaad3fbbb1314f987fadb0f83ee3e2480/src/world/World.js#L606-L614)),
+which is threejs-grass's fixed-order removal; it widens surviving blades with distance
+([World.js:633-634](https://github.com/mselin/horse/blob/87ca54ebaad3fbbb1314f987fadb0f83ee3e2480/src/world/World.js#L633-L634))
+as GodotGrass does; it holds a one-pixel minimum width and converts the lost width to
+alpha-to-coverage
+([World.js:635-638](https://github.com/mselin/horse/blob/87ca54ebaad3fbbb1314f987fadb0f83ee3e2480/src/world/World.js#L635-L638),
+[material at
+:754](https://github.com/mselin/horse/blob/87ca54ebaad3fbbb1314f987fadb0f83ee3e2480/src/world/World.js#L754));
+it grows and sinks blades over a 3 m fade instead of discarding them
+([World.js:45-55](https://github.com/mselin/horse/blob/87ca54ebaad3fbbb1314f987fadb0f83ee3e2480/src/world/World.js#L45-L55)),
+which is Quick_Grass's shrink; it ends at a noise-ragged edge
+([World.js:57-63](https://github.com/mselin/horse/blob/87ca54ebaad3fbbb1314f987fadb0f83ee3e2480/src/world/World.js#L57-L63));
+and it converges blade normals toward up, 85 % of the way by 26 m
+([World.js:693](https://github.com/mselin/horse/blob/87ca54ebaad3fbbb1314f987fadb0f83ee3e2480/src/world/World.js#L693)).
+Chunks outside the view are culled on the CPU ([`placeGrass`,
+World.js:787-837](https://github.com/mselin/horse/blob/87ca54ebaad3fbbb1314f987fadb0f83ee3e2480/src/world/World.js#L787-L837)),
+so coverage is spent where the camera looks. The blades end at 26–31, 37–44 and 45–53 m on `low`,
+`medium` and `high`
+([grass-popping.md:349](https://github.com/mselin/horse/blob/87ca54ebaad3fbbb1314f987fadb0f83ee3e2480/docs/research/grass-popping.md#L349)).
+
+Behind them the ground shader ([`buildGround`,
+World.js:355-442](https://github.com/mselin/horse/blob/87ca54ebaad3fbbb1314f987fadb0f83ee3e2480/src/world/World.js#L355-L442))
+paints a canopy colour through a Beer–Lambert gap fraction of the view angle, turns fully to canopy
+over 6–38 m
+([World.js:377](https://github.com/mselin/horse/blob/87ca54ebaad3fbbb1314f987fadb0f83ee3e2480/src/world/World.js#L377)),
+fades each of three noise octaves by `fwidth`, and receives cloud shadows that ramp in from 40 to
+120 m
+([World.js:421](https://github.com/mselin/horse/blob/87ca54ebaad3fbbb1314f987fadb0f83ee3e2480/src/world/World.js#L421)).
+Camera-facing "comb" cards carry upright texture from the blade end out to a ragged edge at about
+50, 70 and 85 m by tier ([`buildFarGrass`,
+World.js:840-986](https://github.com/mselin/horse/blob/87ca54ebaad3fbbb1314f987fadb0f83ee3e2480/src/world/World.js#L840-L986),
+[grass-popping.md:349](https://github.com/mselin/horse/blob/87ca54ebaad3fbbb1314f987fadb0f83ee3e2480/docs/research/grass-popping.md#L349)).
+A ring of hills from 180 m to 1.4 km
+([World.js:996](https://github.com/mselin/horse/blob/87ca54ebaad3fbbb1314f987fadb0f83ee3e2480/src/world/World.js#L996))
+follows the camera, with silhouette fins on its skyline
+([World.js:1069-1185](https://github.com/mselin/horse/blob/87ca54ebaad3fbbb1314f987fadb0f83ee3e2480/src/world/World.js#L1069-L1185)),
+a device with no precedent in the surveyed web projects **(inference)**. Every surface layer shares
+one haze function, a height-thinned exponential with a sun lobe and two colours ([`HAZE`,
+World.js:165-185](https://github.com/mselin/horse/blob/87ca54ebaad3fbbb1314f987fadb0f83ee3e2480/src/world/World.js#L165-L185)),
+under a Preetham sky
+([World.js:235](https://github.com/mselin/horse/blob/87ca54ebaad3fbbb1314f987fadb0f83ee3e2480/src/world/World.js#L235)).
+All width and footprint filters are in pixel units, so they follow main's adaptive resolution
+without change **(this report's inference)**.
+
+### The measurements show a texture cliff, not a colour step
+
+The owner's complaint of 2026-12-18 names the problem: "Is there better way to improve uniformity
+and drawing distance of grass? Now the lines and different sets of grass do feel too different in
+different distances." ([HANDOVER.md at
+dade4fe](https://github.com/mselin/horse/blob/dade4fe140d7d91edb164c42aacea598949e0d92/docs/HANDOVER.md#L13)).
+That led to the present chunked field; the notes found no record of whether the owner accepted the
+result. The repository's own cover measurement on `medium` is **71–87 % from 6 to 40 m, 68 % at
+40–48 m, 44 % at 48–58 m (combs) and 15 % at 58–70 m**
+([grass-popping.md:349](https://github.com/mselin/horse/blob/87ca54ebaad3fbbb1314f987fadb0f83ee3e2480/docs/research/grass-popping.md#L349)).
+
+The remaining evidence is one still frame, the phone screenshot the smoke test writes at `low` in
+software WebGL
+([tests/smoke.mjs:191-216](https://github.com/mselin/horse/blob/87ca54ebaad3fbbb1314f987fadb0f83ee3e2480/tests/smoke.mjs#L191-L216));
+the file is untracked, and every figure in this paragraph is the notes' own measurement of it
+**(inference)**. Mean colour carries across the blade end almost exactly, RGB 136,114,67 in the
+blades against 141,120,75 in the smooth strip behind, but luminance standard deviation falls from 35
+to 11 and fine contrast from 9–12.5 to 0.4–0.5 within about 60 image rows. The comb band measures
+0.5–1.2, against 0.4–0.8 for sky and hills: "the combs add almost no visible texture". The hills
+average 149,142,130 against a low sky of 148,152,151 and read as pale, bare domes. The same frame
+shows no sky banding (row-to-row step at most 0.5/255) and no visible edge to the ground plane, and
+from about 40 m to the hills the whole plain is a strip of roughly 38 of 839 CSS rows at standing
+height. No video exists, so shimmer in motion has never been measured.
+
+### Reading the code on main explains the cliff and leaves the hills unexplained
+
+Four observations come from reading `World.js` on main for this report, and all are **(this report's
+inference)**. First, only the blades' normals converge with distance: their colour variation
+(per-blade tip, mid and root colours, seed heads, and a 20 % darkening inside the clump) stays at
+full strength to the last blade
+([World.js:716-740](https://github.com/mselin/horse/blob/87ca54ebaad3fbbb1314f987fadb0f83ee3e2480/src/world/World.js#L716-L740)).
+The recipe "remove per-blade contrast with distance" is therefore half implemented, which matches
+the measured cliff: colour agrees on both sides of the edge and variance does not. Second, the
+hand-over order is already right on every tier. The ground's canopy ramp is in fixed metres (6–38
+m), so on `medium` and `high` the ground is fully canopy before the blades end, and on `low` it is
+68–88 % complete where the blades end at 26–31 m, close to terra's three quarters. Third, the hills
+use the plain's own canopy palette ([`hillColor`,
+World.js:202-221](https://github.com/mselin/horse/blob/87ca54ebaad3fbbb1314f987fadb0f83ee3e2480/src/world/World.js#L202-L221))
+and, being high, receive less haze than ground at the same distance (the height term is about 0.73
+for a point 100 m up), so neither palette nor the haze formula explains their pale grey-beige; the
+scene notes estimate the look would need about 70 % haze where the formula gives 11–61 %
+**(inference)**. The cause is untraced. Fourth, the haze's ground-level coefficient is 0.0021 × 0.32
+≈ 6.7e-4 per metre
+([World.js:288](https://github.com/mselin/horse/blob/87ca54ebaad3fbbb1314f987fadb0f83ee3e2480/src/world/World.js#L288),
+[:178](https://github.com/mselin/horse/blob/87ca54ebaad3fbbb1314f987fadb0f83ee3e2480/src/world/World.js#L178)),
+a Koschmieder range of about 5.8 km at 2 % contrast, while the geometry ends at 1.4 km where haze is
+61 % **(inference)**; the ground alone is forced to full haze between 1,000 and 1,400 m
+([World.js:179-181](https://github.com/mselin/horse/blob/87ca54ebaad3fbbb1314f987fadb0f83ee3e2480/src/world/World.js#L179-L181))
+and the hills are not.
+
+### The limits leave room for shader edits and little else
+
+Main's size check allows 254,000 bytes of gzipped JavaScript against about 252.1 kB used
+([tools/size-check.mjs](https://github.com/mselin/horse/blob/87ca54ebaad3fbbb1314f987fadb0f83ee3e2480/tools/size-check.mjs#L11-L18)),
+and the project's rule is to raise the budget on purpose in the pull request that needs it
+([README.md:439 on the
+branch](https://github.com/mselin/horse/blob/2dacae404155a333d4bb46b0b806bac174e11131/README.md#L439)).
+Firefox's resist-fingerprinting mode reports 8 varying vectors and 2048 px textures and
+renderbuffers
+([WebGLContextValidate.cpp](https://github.com/mozilla-firefox/firefox/blob/a05ab036b550f8363ea85944026437dd178abae0/dom/canvas/WebGLContextValidate.cpp#L50-L71)),
+where WebGL2 otherwise guarantees 15 varying vectors ([Khronos conformance
+test](https://github.com/KhronosGroup/WebGL/blob/39443210f7f81db4773eb104facadfb85d05dfa4/sdk/tests/deqp/functional/gles3/es3fIntegerStateQueryTests.js#L1700-L1731));
+the repository measured the same caps in Firefox 162
+([HANDOVER.md:27](https://github.com/mselin/horse/blob/87ca54ebaad3fbbb1314f987fadb0f83ee3e2480/docs/HANDOVER.md#L27)).
+The blade program declares 12 varyings, at least 9 rows, and so fails there, while the ground uses
+about 5 rows and the combs, hills and fins about 6 each **(inference; packing is
+driver-dependent)**; under that mode "the grass fails to build and is left out" ([README.md:142-146
+on the
+branch](https://github.com/mselin/horse/blob/2dacae404155a333d4bb46b0b806bac174e11131/README.md#L142-L146)).
+There is no compute stage, and without `WEBGL_multi_draw`, which Firefox lacks **(search summary)**
+([MDN](https://developer.mozilla.org/docs/Web/API/WEBGL_multi_draw)), a three.js `BatchedMesh`
+issues one draw per instance
+([WebGLRenderer.js](https://github.com/mrdoob/three.js/blob/7e89746a687bb88271253698fa108b1dd59825d0/src/renderers/WebGLRenderer.js#L1318-L1339)).
+The frame is forward-rendered into a 4× MSAA half-float target
+([main.js:125](https://github.com/mselin/horse/blob/87ca54ebaad3fbbb1314f987fadb0f83ee3e2480/src/main.js#L125))
+with no anti-aliasing pass before the output pass
+([main.js:171](https://github.com/mselin/horse/blob/87ca54ebaad3fbbb1314f987fadb0f83ee3e2480/src/main.js#L171)).
+The only frame totals on record, 44 draw calls and 1.26, 2.16 and 2.87 million triangles with the
+far layers at "~0 %" of frame time, come from a software rasteriser and an older grass field
+([render-perf.md:217-242 on the
+branch](https://github.com/mselin/horse/blob/2dacae404155a333d4bb46b0b806bac174e11131/docs/research/render-perf.md#L217-L242));
+no real GPU or phone has been timed, and the target phones are undecided
+([IMPROVEMENTS.md:254](https://github.com/mselin/horse/blob/87ca54ebaad3fbbb1314f987fadb0f83ee3e2480/docs/IMPROVEMENTS.md#L254)).
+
+## Proposals
+
+**A measurement step, then nine ranked proposals: two shader edits first, relief last.** The ranking
+weighs how directly a change addresses the owner's stated complaint and the measured weak spots
+against its cost in bundle bytes, varyings, fill rate and risk, and it places evidence-gathering
+first because three later decisions depend on numbers nobody has. Every byte figure in the table is
+**this report's unmeasured estimate**; `npm run test:size` gives the real number. Layer names and
+line ranges are those of the scene notes, valid on main and on the branch alike because `World.js`
+is identical on both.
+
+| Rank | Proposal | Rests on | Where it would change | Cost against the limits | How to check |
+|---|---|---|---|---|---|
+| 0 | **Build a far-field evidence set before changing anything.** Fixed camera stations (standing, 12 m and 25 m up) on all three tiers and several times of day; a short frame sequence with a moving camera; frame time on one real GPU and one phone. | The gaps above: no video, no timing on a real GPU or phone, and target phones still undecided ([IMPROVEMENTS.md:254](https://github.com/mselin/horse/blob/87ca54ebaad3fbbb1314f987fadb0f83ee3e2480/docs/IMPROVEMENTS.md#L254)); no surveyed web project measures shimmer or publishes phone frame times **(inference)**. | [tests/smoke.mjs](https://github.com/mselin/horse/blob/87ca54ebaad3fbbb1314f987fadb0f83ee3e2480/tests/smoke.mjs#L191-L216) (extra stations and a sequence), a metric script under `tools/`, results under `docs/research/`; timings read from the overlay on key F ([src/stats.js](https://github.com/mselin/horse/blob/87ca54ebaad3fbbb1314f987fadb0f83ee3e2480/src/stats.js)). | No shipped bytes: tests and tools are outside the bundle. Costs CI time and one manual phone session. | It is the check: per-band cover, luminance standard deviation and fine contrast per station, plus frame-to-frame luminance difference per distance band as the shimmer measure. |
+| 1 | **Fade the blades' own colour contrast into the canopy colour before they end.** Scale per-blade colour variation, seed-head colour and clump darkening down with distance, completing before the nearest ragged end. | [Unity-Grass](https://github.com/cainrademan/Unity-Grass), [GodotGrass](https://github.com/2Retr0/GodotGrass), [folio-2025](https://github.com/brunosimon/folio-2025/blob/70764a94756cc4de564e493c8ba46c4b5fe03ed1/sources/Game/World/Grass.js#L131-L137), and [DrusnielGrass](https://github.com/danielsobrado/DrusnielGrass)'s distance-keyed shading rule; the measured cliff. | Blade layer, fragment colour at [World.js:716-740](https://github.com/mselin/horse/blob/87ca54ebaad3fbbb1314f987fadb0f83ee3e2480/src/world/World.js#L716-L740), driven by the existing distance ramp in `vGUp.x` ([:693](https://github.com/mselin/horse/blob/87ca54ebaad3fbbb1314f987fadb0f83ee3e2480/src/world/World.js#L693)) and the patch value in `vGUp.z`; the ramp's far end should follow the tier's reach uniform instead of a fixed 26 m **(this report's inference)**. | No new varying (essential: the blade program is already over 8 rows). A few arithmetic operations per blade fragment. About 0.1–0.25 kB. | The contrast curve from proposal 0 becomes a ramp instead of 9–12.5 to 0.4–0.5 in about 60 rows; blade geometry is untouched, so the pop model ([grass-popping.md](https://github.com/mselin/horse/blob/87ca54ebaad3fbbb1314f987fadb0f83ee3e2480/docs/research/grass-popping.md#L282-L323)) is unaffected; smoke baselines are renewed on purpose. |
+| 2 | **Give the far plain structure that survives the footprint.** Add brightness and hue variation hundreds of metres across, in the hills' vocabulary (bluestem stands, greener draws), each term under the existing derivative fade; let cloud shadows carry the largest scale. | Footprint arithmetic **(inference)**; [Terrain3D macro variation](https://github.com/TokisanGames/Terrain3D/blob/main/src/shaders/macro_variation.glsl); O3DE's detail-to-macro fade ([O3DE](https://github.com/o3de/o3de.org/blob/development/content/docs/user-guide/components/reference/terrain/world-renderer.md)); HDRP's cloud-shadow cookie ([HDRP](https://github.com/Unity-Technologies/Graphics/blob/master/Packages/com.unity.render-pipelines.high-definition/Documentation~/cloud-layer-volume-override-reference.md)). | Ground layer, canopy colour and cloud terms at [World.js:399-422](https://github.com/mselin/horse/blob/87ca54ebaad3fbbb1314f987fadb0f83ee3e2480/src/world/World.js#L399-L422), reusing the functions of [`hillColor`](https://github.com/mselin/horse/blob/87ca54ebaad3fbbb1314f987fadb0f83ee3e2480/src/world/World.js#L202-L221). | No varyings (ground uses about 5 rows). One or two more noise evaluations per ground fragment; fill cost unmeasured. About 0.2–0.4 kB. | Luminance standard deviation beyond the blade end rises from 11 at the standing and raised stations while the shimmer measure does not; colour at the 180 m join with the hills still matches. Most of the gain shows from raised cameras, since at standing height the band is only some 20–38 rows. |
+| 3 | **Test the comb layer against its absence; retire it or rework it.** | Measured cover of 44 % then 15 % and fine contrast of 0.5–1.2; DrusnielGrass's coverage results (78.3 to 87.1 % in its mid band) ([DrusnielGrass](https://github.com/danielsobrado/DrusnielGrass)); Far Cry 5's last LOD of simple terrain-coloured quads **(search summary)** ([slides](https://media.gdcvault.com/gdc2018/presentations/TerrainRenderingFarCry5.pdf)). | Comb layer, [`buildFarGrass`, World.js:840-986](https://github.com/mselin/horse/blob/87ca54ebaad3fbbb1314f987fadb0f83ee3e2480/src/world/World.js#L840-L986). | Removal returns bytes (those lines gzip to about 3.4 kB standing alone; the saving inside the bundle is smaller and unmeasured) and one draw of about 76,000–222,000 triangles (instance counts from the notes × 9, **this report's inference**). A rework toward 70 % cover costs fill rate instead. | A/B frames with combs hidden at every station and tier; per-band cover and contrast; low grazing views are the risk, since upright cards are what the flat ground cannot show. Earlier dead ends to avoid are on record ([HANDOVER.md:100 on the branch](https://github.com/mselin/horse/blob/2dacae404155a333d4bb46b0b806bac174e11131/docs/HANDOVER.md#L100)). |
+| 4 | **Take the haze colours from the sky instead of hand-set constants.** When the time of day changes, sample the sky's horizon colour toward and away from the sun and set the two haze colours from it. | Godot's aerial perspective ([manual](https://github.com/godotengine/godot-docs/blob/master/tutorials/3d/environment_and_post_processing.rst)); HDRP's sky-mip fog and its discrepancy warning ([reference](https://github.com/Unity-Technologies/Graphics/blob/master/Packages/com.unity.render-pipelines.high-definition/Documentation~/fog-volume-override-reference.md)); Filament's fog colour from the environment ([surface_fog.fs](https://github.com/google/filament/blob/main/shaders/src/surface_fog.fs)). | Haze, `setTimeOfDay` at [World.js:344-345](https://github.com/mselin/horse/blob/87ca54ebaad3fbbb1314f987fadb0f83ee3e2480/src/world/World.js#L344-L345), which already rebuilds the environment map from the sky; `HAZE_FRAGMENT` itself stays as it is. | No per-fragment cost and no varyings in this form; about 0.2–0.4 kB. The per-ray form (an environment lookup in every fragment) adds a texture fetch to the fill-bound blades and is not the first choice. Float read-back support varies by device, so the present constants stay as fallback **(this report's inference)**. | At each time-of-day preset and eight azimuths, compare the last ground row and the hill crests with the sky row just above them. The one existing frame shows no visible edge, so the expected gain is robustness at other sun angles, which is untested today. |
+| 5 | **Trace why the hills look like pale domes, then set the haze amount on purpose.** | Haze arithmetic above **(inference)**; Bevy's Koschmieder helper and split extinction and in-scattering ([fog.rs](https://github.com/bevyengine/bevy/blob/main/crates/bevy_pbr/src/fog.rs)); Cesium's separate visual density ([Fog.js](https://github.com/CesiumGS/cesium/blob/main/packages/engine/Source/Scene/Fog.js)). | Hill layer material at [World.js:1024-1066](https://github.com/mselin/horse/blob/87ca54ebaad3fbbb1314f987fadb0f83ee3e2480/src/world/World.js#L1024-L1066); haze density and factor at [:288](https://github.com/mselin/horse/blob/87ca54ebaad3fbbb1314f987fadb0f83ee3e2480/src/world/World.js#L288) and [:178](https://github.com/mselin/horse/blob/87ca54ebaad3fbbb1314f987fadb0f83ee3e2480/src/world/World.js#L178). The tracing step is a throwaway branch with haze, cloud shadow and canopy lighting switched off in turn. | Tracing ships nothing. The fix is likely constants, up to about 0.3 kB if extinction and in-scattering are split. | Hill colour against distance compared with the formula's 11 % at 180 m to 61 % at 1.4 km; then the horizon comparison of proposal 4. |
+| 6 | **Raise the camera's near plane from 0.05 m.** | Godot's limits page ([doc](https://github.com/godotengine/godot-docs/blob/master/tutorials/3d/3d_rendering_limitations.rst)) and the depth arithmetic **(inference)**: at 1.4 km a 24-bit step is about 2.3 m with near at 0.05 m and 0.4 m with near at 0.3 m **(this report's arithmetic)**. | [src/main.js:118 on main](https://github.com/mselin/horse/blob/87ca54ebaad3fbbb1314f987fadb0f83ee3e2480/src/main.js#L118) (`:115` on the branch); the orbit's minimum distance is 0.3 m ([:325](https://github.com/mselin/horse/blob/87ca54ebaad3fbbb1314f987fadb0f83ee3e2480/src/main.js#L325)). | Zero bytes, zero GPU cost. | Orbit to the minimum distance and look for clipping on the horse; if any appears, settle for 0.1–0.15 m. Watch fins against hills from a moving camera before and after. Preventive: no depth fighting is on record. |
+| 7 | **Fit the blade program into 8 varying rows.** | Firefox's caps ([source](https://github.com/mozilla-firefox/firefox/blob/a05ab036b550f8363ea85944026437dd178abae0/dom/canvas/WebGLContextValidate.cpp#L50-L71)); the notes' varying counts **(inference)**. | Blade layer varyings at [World.js:567](https://github.com/mselin/horse/blob/87ca54ebaad3fbbb1314f987fadb0f83ee3e2480/src/world/World.js#L567) and [:700](https://github.com/mselin/horse/blob/87ca54ebaad3fbbb1314f987fadb0f83ee3e2480/src/world/World.js#L700): pack the scalar varyings into spare vector components and derive fog depth from the view position **(this report's inference)**. | Roughly byte-neutral, but it edits the most heavily tuned shader for a small audience; it is also the precondition for any later blade-side feature in that mode. | Firefox with resist-fingerprinting on loads without the present notice of two grass shader errors ([HANDOVER.md:85 on the branch](https://github.com/mselin/horse/blob/2dacae404155a333d4bb46b0b806bac174e11131/docs/HANDOVER.md#L85)); a guard counting varying rows in the generated shader; smoke difference of zero elsewhere. |
+| 8 | **Cheaper far blade, morphed before the swap and kept off the 16 m density boundary.** | [Quick_Grass](https://github.com/simondevyoutube/Quick_Grass/blob/6b56164272f213e353a4045d1439d071d5a968cd/public/shaders/grass-lighting-model-vsh.glsl#L55-L68) (MIT) morphs first and swaps second; [DrusnielGrass](https://github.com/danielsobrado/DrusnielGrass)'s rule against stacked boundaries; the repository's own finding that a 3-triangle blade at the 16 m switch shifts blades by 1–1.6 px ([render-perf.md:398 on the branch](https://github.com/mselin/horse/blob/2dacae404155a333d4bb46b0b806bac174e11131/docs/research/render-perf.md#L398)). | Blade layer geometry and vertex shader ([World.js:446-838](https://github.com/mselin/horse/blob/87ca54ebaad3fbbb1314f987fadb0f83ee3e2480/src/world/World.js#L446-L838)); the open remainder of the repository's P5 ([IMPROVEMENTS.md](https://github.com/mselin/horse/blob/87ca54ebaad3fbbb1314f987fadb0f83ee3e2480/docs/IMPROVEMENTS.md)). | About 0.5–1 kB, so probably a budget raise. Worth doing only if proposal 0 shows a phone is bound by vertex work, not by fill. | Pop model and per-instance pixel counts from the ID buffer ([grass-popping.md](https://github.com/mselin/horse/blob/87ca54ebaad3fbbb1314f987fadb0f83ee3e2480/docs/research/grass-popping.md#L282-L323)); triangle count and phone frame time before and after. |
+| 9 | **Real relief: one static mesh of doubling rings with the height in the vertex shader, replacing the flat quad and the hill ring.** | [Trigger Rally](https://github.com/CodeArtemis/TriggerRally/blob/gh-pages/server/public/scripts/client/terrain.js); [lod-terrain](https://github.com/felixpalmer/lod-terrain) (MIT); the [CDLOD](https://github.com/fstrugar/CDLOD/blob/master/cdlod_paper_latest.pdf) morph band; [Terrain3D](https://github.com/TokisanGames/Terrain3D/blob/main/doc/docs/shader_design.md)'s fragment normals; rolling ground lifts the far field into view **(inference)**. | Ground and hill layers ([World.js:355-442](https://github.com/mselin/horse/blob/87ca54ebaad3fbbb1314f987fadb0f83ee3e2480/src/world/World.js#L355-L442), [:990-1066](https://github.com/mselin/horse/blob/87ca54ebaad3fbbb1314f987fadb0f83ee3e2480/src/world/World.js#L990-L1066)), and everything that assumes a flat plain: blade and comb placement, the horse's footing, the shadow box and the CPU-built skyline fins. | Several kB, hence a deliberate budget raise; about 1,400 triangles per ring **(inference)**, trivial beside the blades. The widest regression surface of any proposal. | Draw calls and triangles on the overlay; a walk-and-orbit test for vertices sliding under the camera; hooves stay on the ground; frame time from proposal 0. |
+
+Proposals 1, 2, 4 and 6 together come to roughly 1 kB by these estimates and fit the remaining 1.9
+kB only if the estimates hold; proposal 3 may return bytes, 7 is about neutral, and 8 and 9 each
+need the budget raised in their own pull request. Proposals 1 and 2 are ranked first because they
+act on the two measured defects with no varyings and no new draw calls, and because the owner's
+complaint is about layers that "feel too different in different distances", which is contrast, not
+reach. Proposal 3 follows because it may pay for the others. Proposals 4 and 5 are ranked below them
+only because the single frame available shows no fault at the horizon; a second time of day could
+change that.
+
+Several things the sources offer should stay off the list. Extending blade reach to 100–200 m treats
+the wrong variable: GodotGrass, which does it, admits "LOD swapping is very noticable due to the
+tiled nature of the system" ([GodotGrass](https://github.com/2Retr0/GodotGrass)), blades at 100 m
+are under a pixel wide **(inference)**, and the scene's own combs show how little sparse far
+geometry adds. Dithered or hashed fades are static noise without a temporal pass ([Godot visibility
+ranges](https://github.com/godotengine/godot-docs/blob/master/tutorials/3d/visibility_ranges.rst),
+[three.js
+alphaHash](https://github.com/mrdoob/three.js/blob/r187/src/renderers/shaders/ShaderChunk/alphahash_pars_fragment.glsl.js)),
+and FXAA or SMAA do not treat sub-pixel detail ([Godot
+anti-aliasing](https://github.com/godotengine/godot-docs/blob/master/tutorials/3d/3d_antialiasing.rst)).
+Cascaded shadows, impostor atlases, logarithmic depth, froxel fog and volumetric clouds cost
+varyings, texture size or fill that the limits do not have **(inference)**. A final-pass dither is
+unnecessary while the measured sky step stays at or under 0.5/255, and a Hillaire sky-view table
+remains what the repository already calls it, optional and "Only if a physically based sky is a
+goal" ([render-perf.md,
+P13](https://github.com/mselin/horse/blob/87ca54ebaad3fbbb1314f987fadb0f83ee3e2480/docs/research/render-perf.md#L516-L521)).
+The research confirms the repository's earlier rejections of shells, parallax mapping, impostors and
+post-process anti-aliasing
+([IMPROVEMENTS.md](https://github.com/mselin/horse/blob/87ca54ebaad3fbbb1314f987fadb0f83ee3e2480/docs/IMPROVEMENTS.md));
+no surveyed source uses shells or fins for far grass **(inference)**.
+
+### Added when filing: the environment map lights the far layers
+
+This was checked in the installed three.js r187 while the report was being filed; it is not from the
+research notes. In r187 a `MeshLambertMaterial` takes diffuse light from `scene.environment`: the
+renderer hands Lambert materials the scene's environment
+([WebGLRenderer.js:2228](https://github.com/mrdoob/three.js/blob/r187/src/renderers/WebGLRenderer.js#L2228)),
+[`lights_fragment_maps`](https://github.com/mrdoob/three.js/blob/r187/src/renderers/shaders/ShaderChunk/lights_fragment_maps.glsl.js#L13-L21)
+adds its irradiance for `LAMBERT`, and
+[`lights_fragment_end`](https://github.com/mrdoob/three.js/blob/r187/src/renderers/shaders/ShaderChunk/lights_fragment_end.glsl.js#L4-L10)
+passes the sum to `RE_IndirectDiffuse`, which the world's own light functions keep
+([World.js:128-132](https://github.com/mselin/horse/blob/87ca54ebaad3fbbb1314f987fadb0f83ee3e2480/src/world/World.js#L128-L132)).
+The world builds that environment from the sky and sets its intensity to 0.35
+([World.js:350-352](https://github.com/mselin/horse/blob/87ca54ebaad3fbbb1314f987fadb0f83ee3e2480/src/world/World.js#L350-L352)),
+and the ground, blades, combs, hills and fins are all Lambert
+([World.js:361](https://github.com/mselin/horse/blob/87ca54ebaad3fbbb1314f987fadb0f83ee3e2480/src/world/World.js#L361),
+[:754](https://github.com/mselin/horse/blob/87ca54ebaad3fbbb1314f987fadb0f83ee3e2480/src/world/World.js#L754),
+[:874](https://github.com/mselin/horse/blob/87ca54ebaad3fbbb1314f987fadb0f83ee3e2480/src/world/World.js#L874),
+[:1020](https://github.com/mselin/horse/blob/87ca54ebaad3fbbb1314f987fadb0f83ee3e2480/src/world/World.js#L1020),
+[:1121](https://github.com/mselin/horse/blob/87ca54ebaad3fbbb1314f987fadb0f83ee3e2480/src/world/World.js#L1121)).
+So every far layer is lit by the sky's environment map on top of the hemisphere light, and the
+handover's note that "Lambert ignores `scene.environment`"
+([HANDOVER.md:78](https://github.com/mselin/horse/blob/87ca54ebaad3fbbb1314f987fadb0f83ee3e2480/docs/HANDOVER.md#L78))
+no longer holds. Whether this is what lifts the hills toward the sky's colour is untested: nothing
+was rendered. It is the first switch to try in the tracing step of proposal 5: set
+`environmentIntensity` to 0 and compare the hills.
+
+## Conclusion
+
+The scene does not have a draw-distance problem. It has a contrast schedule that stops at the
+normals: colour is matched across the blade edge and variance is not, so the eye finds the edge
+anyway. That reframing is the main result, because it moves the first fixes out of geometry, where
+every option costs bytes, varyings or fill, and into a few lines of two fragment shaders. It also
+sets expectations: on a flat plain at standing height everything past 100 m is some twenty rows of
+pixels, so the far field can be made coherent in tone and structure but cannot be made large without
+relief.
+
+The decision that belongs to the owner is therefore whether a flat prairie is the intended subject.
+If it is, proposals 0 to 6 finish the far field within or near the present budget. If rolling ground
+is wanted, proposal 9 is a rebuild of the ground, hills and everything standing on them, and should
+start from measured phone timings instead of from the single software-rendered frame that all of
+today's far-field evidence rests on. The surveyed projects publish neither shimmer measurements nor
+phone frame times, so the evidence set of proposal 0 would put this repository ahead of its sources
+on exactly the two questions they leave open.
+
+## Open questions
+
+- **Flat prairie or rolling ground?** If the flat plain is the subject, proposals 0 to 6 finish the
+  far field near the present budget. Rolling ground is proposal 9: a rebuild of the ground, the
+  hills and everything standing on them, with a budget raise.
+- **Is the present field even enough close up?** The chunked field answered the complaint of
+  2026-12-18, and no record says whether the result was accepted. The proposals here act on the band
+  behind the blades, not on the first 30 m.
+- **Target phones.** Still undecided (also in
+  [`IMPROVEMENTS.md`](../IMPROVEMENTS.md#open-questions-for-the-owner)). Proposals 0 and 8 need at
+  least one named device.
+- **The comb layer.** If the comparison of proposal 3 shows no measurable texture from it, should it
+  go, or stay for low grazing views?
+- **Budget.** Proposals 1, 2, 4 and 6 are estimated at about 1 kB together, against 1.9 kB left.
+  Proposals 8 and 9 need the limit in `tools/size-check.mjs` raised on purpose.
+
+## Appendix: surveyed web projects
+
+These two tables are copied from the working notes. Each row links the file on GitHub that the notes
+cite for it, at a pinned commit; "by arithmetic" and similar remarks are the notes' own.
+
+### Grass projects
+
+| Project (licence) | Renderer | Blades or instances | Vertices per blade | Field size | Camera following | Level of detail | Field end | Ground beyond the blades | Source |
+|---|---|---|---|---|---|---|---|---|---|
+| spacejack/terra (CC BY-NC 4.0; grass and terrain files MIT) | three.js, raw shaders, WebGL1 level | 20,000 (mobile) to 500,000 (gamerig), 1 draw | 20 (4 segments, two faces) | square of side 2R, R = 50 to 175 | one patch wrapped in the vertex shader, centred one radius ahead of the camera | none | alpha fade 1.1R to 1.6R; fog to 20R | terrain texture goes dirt to grass 0.4R to 1.3R; shared light map | [grass.ts](https://github.com/spacejack/terra/blob/ed8d04dfc52874fbd1489ac7a39638092619a618/src/grass.ts#L14-L120), [app.ts](https://github.com/spacejack/terra/blob/ed8d04dfc52874fbd1489ac7a39638092619a618/src/app.ts#L17-L21), [grass.frag](https://github.com/spacejack/terra/blob/ed8d04dfc52874fbd1489ac7a39638092619a618/public/shader/grass.frag.glsl#L21-L24), [terrain.frag](https://github.com/spacejack/terra/blob/ed8d04dfc52874fbd1489ac7a39638092619a618/public/shader/terrain.frag.glsl#L45-L52) |
+| spacejack/poaceae (CC BY-NC 4.0) | three.js | 20,000 to 300,000, 1 draw | 20 | square of side 2R, R = 50 to 200 | same wrapped patch | none | "grass fog" to a common colour by 2R, atmospheric fog to 10R | flat textured plane with the same two fogs | [app.ts](https://github.com/spacejack/poaceae/blob/3b34ef4e642af14fe30e97c67733afc614229fbf/ts/app.ts#L16-L20), [grass.ts](https://github.com/spacejack/poaceae/blob/3b34ef4e642af14fe30e97c67733afc614229fbf/ts/grass.ts#L109-L114), [world.ts](https://github.com/spacejack/poaceae/blob/3b34ef4e642af14fe30e97c67733afc614229fbf/ts/world.ts#L46-L47) |
+| simondevyoutube/Quick_Grass (MIT) | three.js r156, WebGL2 | 3072 per 10 m patch, patches within 100 m, 1 draw per visible patch | 28 near, 8 far (6 or 1 segments, two faces) | radius 100 m | pooled patch grid snapped to 10 m, CPU distance and frustum test per cell | segments 6 to 1 at 15 m with a shader morph before the swap; height to zero at 100 m; density constant | blades shrink to nothing | terrain vertex colour goes blade-root to blade-tip colour 50 to 100 m, occlusion fades 25 to 50 m; far blade normals bent toward up | [grass-component.js](https://github.com/simondevyoutube/Quick_Grass/blob/6b56164272f213e353a4045d1439d071d5a968cd/src/base/render/grass-component.js#L27-L279), [grass vsh](https://github.com/simondevyoutube/Quick_Grass/blob/6b56164272f213e353a4045d1439d071d5a968cd/public/shaders/grass-lighting-model-vsh.glsl#L55-L182), [terrain vsh](https://github.com/simondevyoutube/Quick_Grass/blob/6b56164272f213e353a4045d1439d071d5a968cd/public/shaders/terrain-lighting-model-vsh.glsl#L53-L65) |
+| brunosimon/folio-2025 (MIT) | three.js r187, WebGPURenderer, TSL, no compute for grass | 78,400, 1 draw | 3 | square sized to the visible ground area | wrapped with `mod` in the vertex node | same count, bigger blades when the area grows | fog tied to the visible area; no horizon in view | blades use the terrain's own colour node and an up normal | [Grass.js](https://github.com/brunosimon/folio-2025/blob/70764a94756cc4de564e493c8ba46c4b5fe03ed1/sources/Game/World/Grass.js#L12-L201), [View.js](https://github.com/brunosimon/folio-2025/blob/70764a94756cc4de564e493c8ba46c4b5fe03ed1/sources/Game/View.js#L213-L275) |
+| al-ro grass (no licence) | three.js | 100,000 desktop, 10,000 mobile, 1 draw | 10 (alpha-mapped plane, `discard`) | box of width 215 (60 on mobile) | wrapped in the vertex shader around the origin | none | hard edge plus analytic fog | same height function in both shaders; ground colour equals blade-root hue | [grass.js](https://github.com/al-ro/al-ro.github.io/blob/8ccd05f02a8555acc2ec82cb9c85c807093935b3/projects/grass/grass.js#L22-L45), [wrap](https://github.com/al-ro/al-ro.github.io/blob/8ccd05f02a8555acc2ec82cb9c85c807093935b3/projects/grass/grass.js#L402-L411) |
+| Nitash-Biswas/grass-shader-glsl (no licence) | three.js r177, React Three Fiber | 200,000 default ("400,000+" claimed), one InstancedMesh per 4-unit patch | 39 near, 15 far (7 or 3 segments, non-indexed) | static 60 x 60 | none | per-patch geometry swap at 20 units with hysteresis and a shader morph | hard edge | plain black plane | [Grass.jsx](https://github.com/Nitash-Biswas/grass-shader-glsl/blob/c50ba69e44ed238cca816c3eb8776bd39ae2d3f9/src/components/Grass.jsx#L12-L52), [README](https://github.com/Nitash-Biswas/grass-shader-glsl/blob/c50ba69e44ed238cca816c3eb8776bd39ae2d3f9/README.md#L74-L82) |
+| thebenezer/FluffyGrass (MIT) | three.js r159 | 8,000 clump meshes, 1 draw | model from a GLB (count not stated) | small island | none | none | `FogExp2` 0.02 | single flat colour | [main.ts](https://github.com/thebenezer/FluffyGrass/blob/34745a1028067e90591bd388df60117edbefa23a/src/main.ts#L25-L73), [GrassMaterial.ts](https://github.com/thebenezer/FluffyGrass/blob/34745a1028067e90591bd388df60117edbefa23a/src/GrassMaterial.ts#L52-L57) |
+| James-Smyth/three-grass-demo (MIT) | three.js | 100,000 merged on the CPU, 1 draw | 5 | circle of radius 15 | none | none | hard edge | none | [index.js](https://github.com/James-Smyth/three-grass-demo/blob/086fe4fcc178e174e6f06bf21de07847e3f84819/src/index.js#L8-L160) |
+| keaukraine/webgl-flowers (MIT) | raw WebGL2 | 339 + 157 instances of pre-modelled grass patch meshes, 1 draw per visible tile and mesh type | model (count not stated) | 400 x 400 in 16 tiles | none (static), tile frustum culling | density setting draws a prefix of each tile's instance range | static scene; edge treatment not examined | not examined | [Renderer.ts](https://github.com/keaukraine/webgl-flowers/blob/350d2aff9a5be469fd982266b7160b86b4de21a4/src/Renderer.ts#L121-L128), [Utils.ts](https://github.com/keaukraine/webgl-flowers/blob/350d2aff9a5be469fd982266b7160b86b4de21a4/src/Utils.ts#L36-L128) |
+| IceCreamYou/THREE.Terrain grass (MIT) | three.js | crossed billboards (4 per tuft by default) | 3 crossed quads | terrain-wide scatter, drawn within `maxDistance` | CPU compaction of the instance buffer when the camera moves | none (in or out) | hard cut-off | terrain texture blend uses the same altitude and slope weights as placement | [grass.js](https://github.com/IceCreamYou/THREE.Terrain/blob/c26841268bec85115040fde1a310a277dd9368bf/src/grass.js#L338-L345), [LOD](https://github.com/IceCreamYou/THREE.Terrain/blob/c26841268bec85115040fde1a310a277dd9368bf/src/grass.js#L596-L653) |
+
+### Terrain and far-field projects
+
+| Project (licence) | Method | Draw calls | Distance treatment | Source |
+|---|---|---|---|---|
+| felixpalmer/lod-terrain (MIT) | nested shells of tiles, each shell twice as coarse, one shared grid geometry, world-space vertex snapping and edge morph in the vertex shader | one per tile (76 at defaults, by arithmetic) | distance fog 300 to 1000 plus a height fog term in the fragment shader | [terrain.js](https://github.com/felixpalmer/lod-terrain/blob/4f8db08c1385d59f05a5b4e720d9705e666fc4b4/js/app/terrain.js#L36-L84), [terrain.vert](https://github.com/felixpalmer/lod-terrain/blob/4f8db08c1385d59f05a5b4e720d9705e666fc4b4/js/shaders/terrain.vert#L13-L77), [terrain.frag](https://github.com/felixpalmer/lod-terrain/blob/4f8db08c1385d59f05a5b4e720d9705e666fc4b4/js/shaders/terrain.frag#L75-L84) |
+| spacejack/terra terrain (MIT-marked file) | one camera-following grid of up to 262,144 indices snapped to whole cells, height from a texture | 1 | linear fog to 20R | [terrain.ts](https://github.com/spacejack/terra/blob/ed8d04dfc52874fbd1489ac7a39638092619a618/src/terrain.ts#L14-L68) |
+| jwagner/terrain (no licence) | CDLOD quadtree | "quite a lot of draw calls" (author) | analytic height fog integrated along the view ray | [README](https://github.com/jwagner/terrain/blob/ccdf275046531f2e4b2b46739b4b5846e8ad4166/README.rst), [terrain.js](https://github.com/jwagner/terrain/blob/ccdf275046531f2e4b2b46739b4b5846e8ad4166/src/engine/terrain.js#L195-L283), [atmosphere.glsl](https://github.com/jwagner/terrain/blob/ccdf275046531f2e4b2b46739b4b5846e8ad4166/shaders/atmosphere.glsl#L14-L19) |
+| felixpalmer/procedural-gl-js (MPL-2.0) | map tiles chosen by a small GPU picking pass, skirts against cracks | per tile | exponential distance fog `uFogIntensity * (1 - exp(-dist * uFogDropoff))` | [picking.js](https://github.com/felixpalmer/procedural-gl-js/blob/1ff6e97313da000e677947cc03ab8375738ea9ab/src/picking.js#L26-L36), [mapTile.js](https://github.com/felixpalmer/procedural-gl-js/blob/1ff6e97313da000e677947cc03ab8375738ea9ab/src/geometry/mapTile.js#L36-L42), [fog.glsl](https://github.com/felixpalmer/procedural-gl-js/blob/1ff6e97313da000e677947cc03ab8375738ea9ab/shaders/fog.glsl#L12-L15) |
+| nwpointer/three-landscape (MIT) | splat material with pre-rendered, mip-mapped far diffuse and normal maps blended in by depth | 1 | far maps replace the layer stack | [TerrainMaterial.tsx](https://github.com/nwpointer/three-landscape/blob/dab559a10a3db4fceba57e2dbf433d0d79e6bcbc/package/src/three/TerrainMaterial.tsx#L272-L297) |
+| three.js `webgl_geometry_terrain` (MIT) | one `PlaneGeometry(7500, 7500, 255, 255)` with a texture generated on the CPU | 1 | `FogExp2(0xefd1b5, 0.0025)` | [example](https://github.com/mrdoob/three.js/blob/7e89746a687bb88271253698fa108b1dd59825d0/examples/webgl_geometry_terrain.html#L49-L81) |
+
+## Sources
+
+Every source is linked where it is used above, and
+[`docs/RESOURCES.md`](../RESOURCES.md#drawing-to-long-distances-research-of-2026-12-22) §6 lists
+them with one line each. By the licences the notes recorded (in the appendix), code could be taken
+into this GPL-3.0 project with attribution from the MIT projects: Quick_Grass, folio-2025,
+lod-terrain, THREE.Terrain, three-landscape, webgl-flowers, FluffyGrass, three-grass-demo and the
+MIT-marked grass and terrain files of terra. procedural-gl-js is MPL-2.0, a per-file copyleft whose
+terms need reading before any of its files are combined with this code. From poaceae and the rest of
+terra (CC BY-NC 4.0), and from al-ro's grass, grass-shader-glsl and jwagner/terrain (no licence),
+only ideas can be used. Nothing has been copied from any of them, and each repository's licence file
+should be read again before anything is.
