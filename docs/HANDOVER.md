@@ -8,19 +8,16 @@ and "Known gaps" at the end of `docs/MOTION-NOTES.md`.
 
 ## Task
 
-Improve and merge
+Horse website icon should be a horse instead of current mselin.github.io icon.
 
-(The answer to "Want me to merge the grazing pull request into main?" on PR #44, branch `grazing`, head e8b01c2. This says merge: improve, wait for green, then merge with a merge commit.)
-
-Earlier task on this branch: "Yes, please do" (grazing and chewing, motion P7); its plan steps 1–6 are done (bite cycle, sealed-lip shader jaw, steps between bites, docs, PR green).
+(2026-12-22, sent while the Firefox investigation was under way. A small separate PR from `main`, branch `horse-icon`; the user decides on merging. The Firefox fixes and PR #45 (hoofbeat volume, adaptive resolution, waiting for the user's merge decision) are on their own branches.)
 
 ## Plan
 
-1. Baseline: grazing in the real scene (main app, `?capture`, muzzle close-up `shot=9` and low side `shot=0`). Check: captures show where blades meet the head. **Done:** `$S/gg/sheet-base.png`; some blades and a flower head cross the lower muzzle, the body push (1.2 m round the root) does not reach the head.
-2. The grass parts around the muzzle: the grass vertex shader bends blades away from the lower head and presses down those under it, faded by how low the head is. Check: no blade tips through the face in the captures; grass cost unchanged within noise. **Done:** Horse.js `GRASS_HEAD` capsule (headPt(0.28, 0.08) r 0.11 → headPt(0.5, 0.09) r 0.07) → World.js `uHeadG`/`uMuzG`; same-frame on/off captures `$S/gg/cmp-ab4.png` show the lower muzzle clear of blades. Skipped unless the blade reaches the capsule's underside and is within 0.7 m of the muzzle (coherent branch), so the head-up field pays one compare.
-3. If time: the parting at a bite reads as a dark mouth, not brown stair-steps (cavity shading in the slit). Check: below and side jaw captures. **Done:** coat.js `gCav` (within 3–6 mm of the mouth line, faces across or along the line, not out to the side, the front of the lips left) darkens albedo, direct light (×0.15) and ambient (×0.25); key `horse-coat-v11`. `$S/jaw4/zoom.png`: the bite gap is dark, the stepped faces mostly so; the notches behind the corner (pre-existing) remain.
-4. `npm run test:motion`, build, size (≤ 250.0 kB JS), smoke. Check: all pass. **Done:** all pass (Verification).
-5. Docs (README grass, MOTION-NOTES, motion P7), HANDOVER finished state, push, wait for green, merge. Check: merged, main's checks and "Publish the horse" green. **Done on the branch:** docs and this file; the merge follows green checks.
+1. Draw an original horse-head icon that reads at 16–32 px on light and dark tab bars. Check: renders at 16/32/64/256 px on #202124 and #f1f3f4. **Done:** `public/favicon.svg` (64×64 viewBox, chestnut head facing right, dark mane, eye, nostril; 0.6 kB), previews `$S/icon/preview2.png`.
+2. PNG fallbacks: `public/favicon-32.png` (transparent) and `public/apple-touch-icon.png` (180 px, cream #efe3cc, 10 % margin, opaque as iOS wants). Check: sizes and modes. **Done:** 32×32 RGBA, 180×180 RGB.
+3. `index.html` links (`rel=icon` SVG, `rel=icon` 32 px PNG, `rel=apple-touch-icon`); README note. Check: build writes `./favicon.svg` etc. into `dist/`, html-validate passes, the page requests `favicon.svg` (200) with no console errors. **Done.**
+4. Build, size, smoke; commit, push, PR, wait for green; the user decides on merging. Check: PR checks green. **Local done:** build, size (JS 249.9 of 250.0 kB, unchanged), smoke passes (baselines match: computer mean 0.52, phone 0.69). PR and CI next.
 
 ## Established
 
@@ -78,11 +75,13 @@ Earlier task on this branch: "Yes, please do" (grazing and chewing, motion P7); 
 
 ## Changes
 
-- `grazing` (from `main` ccd9e97), PR #44: plan c2e7d65; jaw shader, graze cycle, steps, breakover gate 69f4a9d; sealed-lip jaw 72eacc4; docs and size budget e8b01c2 (`tools/size-check.mjs` JS 248 → 250 kB gzip on purpose, +1.9 kB); grass parted by the head and dark mouth slit (last commit; Horse.js, main.js, World.js, coat.js, README, MOTION-NOTES, motion P7, IMPROVEMENTS).
-- Merged before this task: #43 even grass with a longer reach (ccd9e97), #42 contact occlusion (77ae29f), #41 standing life (dd78988) and earlier; details in git.
+- `horse-icon` (from `main` 852709f): `public/favicon.svg`, `public/favicon-32.png`, `public/apple-touch-icon.png`, three `<link>`s in `index.html`, README note, this file.
+- Open elsewhere: PR #45 `hoofbeats-and-resolution` (green, waiting for the user); Firefox fixes not yet on a branch.
+- Merged before: #44 grazing (852709f), #43 even grass (ccd9e97), #42 contact occlusion (77ae29f) and earlier; details in git.
 
 ## Verification
 
+- Icon (this task): `vite build` copies the three files and rewrites the links to `./favicon.svg` etc.; html-validate passes; the built page in Chromium requests `favicon.svg` → 200, no console errors. The image is `img-src 'self'`, inside the policy.
 - This task, probe `$S/graze-stats.mjs 60 <seed>` (55 s window), seeds 5 7 11 23 31 99: bites 39–48/min (source 37–58), chew-only cycles 36–45/min, jaw cycles 84/min, lip at bites 3.4–5.4 cm, jaw max 0.060 / side 0.025 rad (0.050 after `BITE_OPEN` 0.05: seeds 7 and 23 bites 40.4/min, lip 3.4–5.1 cm, steps 4.3–8.9 s, toe 2.95 mm), LF−RF ±0.29–0.32 m, step intervals 4.3–9.0 s, worst stance hoof move 2.95 mm/frame (heel lift before a real lift-off). `node --check` on all changed files.
 - Jaw captures (`$S/jaw-shot.cjs`, preview, views side/front/q/below/head, jaws 0 · bite 0.05,0,0.025 · chew 0.02,0.025,0 · 0.08,0,0.04 stress), with and without hair: chewing keeps the slit as closed as at rest; a bite shows a narrow dark parting in front of the corner, a few stretched ridges along the lower lip from below and a faint glint at the lower lip from the front; the chin whiskers move with the jaw. At jaw 0 the mesh (also on `main`) already shows streaky shading at the corner and the slit from below.
 - Local: `test:motion` passes (stand slip 0.2 cm, freeform both runs pass), build passes, size js 249.5 of 250.0 kB, css 4.5 of 6.0; smoke passes with both baselines matching (computer mean 0.56, phone 0.68).
@@ -123,7 +122,7 @@ Earlier task on this branch: "Yes, please do" (grazing and chewing, motion P7); 
 
 ## Next
 
-Finished state: grazing with bites, chews and steps, the grass parting round the lowered head and a dark mouth slit, merged from PR #44 (the user said "Improve and merge"). Candidate next tasks: adaptive pixel ratio from frame time (render P4, Tier 2 in IMPROVEMENTS), pivot turns about the forehand (motion P8), eye iris parallax and wet lid line (look 7), licking or chewing at rest (P7 leftovers), the jagged notches behind the mouth corner (mesh, also on `main`), timing the grass head test on a real GPU. The JS budget has 0.1 kB left: the next feature needs a deliberate raise in `tools/size-check.mjs` or a saving.
+After the icon PR: the Firefox fixes (macOS look: hair drawn as wide bands, mouldy lather; Kubuntu: black screen). Plan: NaN/Inf guards in the bloom high pass and grade (main.js), unbranched `bumpNormal` and det guards (coat.js, World.js:1058), normalize/atan/smoothstep guards, then a real Firefox on Mesa (conda-forge `firefox`, driven by puppeteer) to reproduce the hair width. Other candidates: pivot turns (motion P8), eye iris parallax (look 7), mouth-corner notches.
 
 ## Subagent files
 
