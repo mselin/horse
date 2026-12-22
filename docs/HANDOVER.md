@@ -20,7 +20,7 @@ Also open, waiting for the user's merge decision: PR #45 (`hoofbeats-and-resolut
 4. NaN/Inf guards and defined GLSL. Check: Chromium captures unchanged by eye. **Done** (`$S/cmp-pair.png`).
 5. Hair strand index from an attribute instead of `gl_VertexID`. Check: hair unchanged near and far, LOD still thins. **Done** (`$S/far-pair.png`); no width bound (not needed).
 6. Lather as soft foam patches. Check: girth close-up before/after. **Done** (`$S/lather-pair.png`).
-7. test:motion, build, size, smoke, html-validate; docs; PR; green; ask before merging. **Local checks pass**; PR next.
+7. test:motion, build, size, smoke, html-validate; docs; PR; green; ask before merging. **Local checks pass**; PR #47 open, waiting for CI and the user.
 
 ## Established
 
@@ -82,7 +82,7 @@ Also open, waiting for the user's merge decision: PR #45 (`hoofbeats-and-resolut
 
 ## Verification
 
-- Firefox 162 headful on Xvfb (`$S/ffpup/ff.cjs`): default prefs, no notice and the full scene; RFP, notice with 2 grass shader errors, plain-coat horse, wide window renders. Notice above the panel not yet re-screenshotted.
+- Firefox 162 headful on Xvfb (`$S/ffpup/ff.cjs`): default prefs, no notice and the full scene; RFP, notice with 2 grass shader errors, plain-coat horse (no markings), wide window renders; the notice shows above the settings panel and "Show it anyway" leaves the scene and panel usable (`$S/ffpup/rfp-z.png`, `rfp-z2.png`).
 - Chromium, main (`$S/main-dist` on :4174) vs branch: close and 13 m captures look the same apart from the lather.
 - Local: html-validate passes; `test:motion` passes (NaN 0, ik max 17.2 cm); size JS 251.2 of 253.0 kB; smoke passes with the favicon 404 filtered (both baselines match).
 - Unverified: a real Mac (the user's), Kubuntu Firefox without RFP, CI.
@@ -115,7 +115,7 @@ Also open, waiting for the user's merge decision: PR #45 (`hoofbeats-and-resolut
 
 ## Next
 
-Commit, push `firefox-fixes`, open the PR, wait for green, ask the user before merging. Then ask the user for the Mac's about:support Graphics section if the hair still shows bands.
+PR #47: wait for green, ask the user before merging (also #45, #46; whichever of #45/#47 merges second needs a rebase). Then ask the user for the Mac's about:support Graphics section if the hair still shows bands.
 
 ## Subagent files
 
