@@ -21,6 +21,11 @@ export function detectSupport() {
     webgl2Blocked: gl.blocked,
     floatTarget: gl.floatTarget, // render targets in half float (HDR before grading)
     maxTexture: gl.maxTexture,
+    maxDraw: gl.maxDraw, // the largest drawing buffer side (texture, renderbuffer, viewport)
+    // WebGL 2 promises at least 15 varying vectors; fewer means the browser
+    // reports made-up minimums (Firefox's resist fingerprinting says 8), and
+    // shaders that fit the real GPU fail to build
+    spoofedLimits: gl.ok && gl.maxVaryings < 15,
     moduleWorker: moduleWorkers(),
     indexedDB: typeof indexedDB !== 'undefined',
     // a touch screen is the main input: show the on-screen controls
@@ -60,7 +65,7 @@ function media(q) {
 }
 
 function webgl2() {
-  const out = { ok: false, blocked: false, floatTarget: false, maxTexture: 0 };
+  const out = { ok: false, blocked: false, floatTarget: false, maxTexture: 0, maxDraw: 0, maxVaryings: 0 };
   if (typeof WebGL2RenderingContext === 'undefined') return out;
   let gl = null;
   try {
@@ -75,6 +80,9 @@ function webgl2() {
   out.ok = true;
   out.floatTarget = !!(gl.getExtension('EXT_color_buffer_float') || gl.getExtension('EXT_color_buffer_half_float'));
   out.maxTexture = gl.getParameter(gl.MAX_TEXTURE_SIZE);
+  const vp = gl.getParameter(gl.MAX_VIEWPORT_DIMS) || [0, 0];
+  out.maxDraw = Math.min(out.maxTexture, gl.getParameter(gl.MAX_RENDERBUFFER_SIZE), vp[0], vp[1]);
+  out.maxVaryings = gl.getParameter(gl.MAX_VARYING_VECTORS);
   gl.getExtension('WEBGL_lose_context')?.loseContext(); // give the context back
   return out;
 }
