@@ -15,7 +15,7 @@ Next lets research for grass and other outside environment drawing. Somehow many
 1. Research five angles in parallel: grass and ground cover at distance; terrain and far-field geometry; atmosphere and image stability; open web implementations read from their source; what this scene does today (code read). Check: one notes file per angle, a source for every claim, claims known only from search summaries marked. **Done**: five notes files, each with its trust level (Subagent files).
 2. One report from the notes. Check: every recommendation names its source and the place in this repository it would change. **Done**: `Long distance grass and landscape rendering.md` (53.6 kB, 161 links), sent to the owner as a file; a measurement step and nine ranked proposals, each with where, cost and check.
 3. `docs/research/far-field.md`, sources into `docs/RESOURCES.md` §6, proposals into `docs/IMPROVEMENTS.md`. Check: every link of the report is in the repository document; every relative link and anchor resolves; html-validate passes. **Done.**
-4. PR, wait for green, ask before merging. **Running**: the branch is being pushed; no merge without the owner's word.
+4. PR, wait for green, ask before merging. **Done up to the merge**: PR #48, which the owner merges or asks to have merged.
 
 ## Established
 
@@ -78,7 +78,7 @@ Next lets research for grass and other outside environment drawing. Somehow many
 
 ## Changes
 
-- `far-field-research` (from `main` 87ca54e), documents only: `docs/research/far-field.md` (new: the report, a section added when filing on the environment light, open questions, the table of surveyed web projects, licences); `docs/RESOURCES.md` (14 source rows, two stale distances corrected); `docs/IMPROVEMENTS.md` (report row, 5 + 3 + 2 rows across the tiers, suggested PR 12, one owner question); this file.
+- `far-field-research` (from `main` 87ca54e), PR #48, documents only: `docs/research/far-field.md` (new: the report, a section added when filing on the environment light, open questions, the table of surveyed web projects, licences); `docs/RESOURCES.md` (14 source rows, two stale distances corrected); `docs/IMPROVEMENTS.md` (report row, 5 + 3 + 2 rows across the tiers, suggested PR 12, one owner question); this file.
 - `firefox-fixes` (from `main` 852709f): support.js `maxDraw`, `spoofedLimits`; main.js `fitDpr`, shader-error notice, `SAFE`; index.html `__problem` dismiss button; style.css loader above the panel; Horse.js/coat.js plain coat, lather, GLSL guards; World.js GLSL guards; Hair.js strand index attribute; size budget JS 250 → 253 kB (+1.3 kB); README "Browsers and devices".
 - `hoofbeats-and-resolution` (from `main` 852709f): hoofbeat volume and louder hoofbeats, adaptive resolution with `tools/adaptive-check.mjs` (`npm run test:adaptive`, a CI step after `test:motion`), docs; JS +0.9 kB. PR #45; merged with `main` after #46 and #47: `fitDpr()` is the base the adaptive scale multiplies (`baseDpr`, `resScale`, recomputed on resize), JS budget 254 kB.
 - Merged before: #44 grazing (852709f), #43 chunked grass (ccd9e97) and earlier; details in git.
@@ -122,7 +122,7 @@ Next lets research for grass and other outside environment drawing. Somehow many
 
 ## Next
 
-Open the PR for `far-field-research`, wait for green and ask the owner before merging. Candidate next tasks, in the report's order: the far-field evidence set (proposal 0; ships nothing and decides the rest), then the blade contrast fade (1) and the far-plain structure (2) judged against it, with the near plane (6) riding along; the owner decides between a flat prairie (0–6) and rolling ground (9). The JS budget has about 1.9 kB left; 1, 2, 4 and 6 together are roughly 1 kB by estimate. Still open from before: the user's Mac (if the hair still shows bands, read its about:support Graphics section; next suspects: float texture upload, `texelFetch` in Hair.js).
+The research task is finished apart from the merge of #48, which needs the owner's word. Candidate next tasks, in the report's order: the far-field evidence set (proposal 0; ships nothing and decides the rest), then the blade contrast fade (1) and the far-plain structure (2) judged against it, with the near plane (6) riding along; the owner decides between a flat prairie (0–6) and rolling ground (9). The JS budget has about 1.9 kB left; 1, 2, 4 and 6 together are roughly 1 kB by estimate. Still open from before: the user's Mac (if the hair still shows bands, read its about:support Graphics section; next suspects: float texture upload, `texelFetch` in Hair.js).
 
 ## Subagent files
 
