@@ -7,26 +7,27 @@ built" table in `docs/MOTION-NOTES.md`; the roadmap is the realism checklist
 and "Known gaps" at the end of `docs/MOTION-NOTES.md`.
 
 ## Task
+Some shittiness in macOS Firefox. Also yesterday had black screen when drawing the field and horse on Kubuntu Firefox.
 
-Horse website icon should be a horse instead of current mselin.github.io icon.
+(2026-12-22, with a macOS Firefox screenshot: mane drawn as horizontal bands, tail as a wide opaque curtain, mouldy white lather at the girth and inside the hind leg. Branch `firefox-fixes` from main 852709f. Open a PR, wait for green, then ask before merging.)
 
-(2026-12-22, sent while the Firefox investigation was under way. A small separate PR from `main`, branch `horse-icon`; the user decides on merging. The Firefox fixes and PR #45 (hoofbeat volume, adaptive resolution, waiting for the user's merge decision) are on their own branches.)
+The user said "Merge" for PRs #45, #46 and #47 (2026-12-22): #46 (`horse-icon`) merged first, then this PR, then #45 after its conflicts are fixed.
 
 ## Plan
-
-1. Draw an original horse-head icon that reads at 16–32 px on light and dark tab bars. Check: renders at 16/32/64/256 px on #202124 and #f1f3f4. **Done:** `public/favicon.svg` (64×64 viewBox, chestnut head facing right, dark mane, eye, nostril; 0.6 kB), previews `$S/icon/preview2.png`.
-2. PNG fallbacks: `public/favicon-32.png` (transparent) and `public/apple-touch-icon.png` (180 px, cream #efe3cc, 10 % margin, opaque as iOS wants). Check: sizes and modes. **Done:** 32×32 RGBA, 180×180 RGB.
-3. `index.html` links (`rel=icon` SVG, `rel=icon` 32 px PNG, `rel=apple-touch-icon`); README note. Check: build writes `./favicon.svg` etc. into `dist/`, html-validate passes, the page requests `favicon.svg` (200) with no console errors. **Done.**
-4. Build, size, smoke; commit, push, PR, wait for green; the user decides on merging. Check: PR checks green. **Local done:** build, size (JS 249.9 of 250.0 kB, unchanged), smoke passes (baselines match: computer mean 0.52, phone 0.69). PR and CI next.
+1. Reproduce in real Firefox (conda-forge Firefox 162, headful on Xvfb, llvmpipe WebGL2; `$S/ffpup/ff.cjs`). Check: screenshots with default prefs and with `privacy.resistFingerprinting`. **Done** (Established).
+2. Cap the drawing size at the GPU's reported limits. Check: Firefox with RFP at 2560×1300 not black. **Done:** `fitDpr()` (main.js), canvas 2048×1040 instead of 3840×1950 (`$S/ffpup/rfp-wide3.png`).
+3. Failed shaders raise the problem notice; plain coat under spoofed limits. Check: notice under RFP, none in Chromium or default Firefox. **Done** (`$S/ffpup/rfp-new.png`, `def-new.png`); loader z-index 1002 so lil-gui's panel no longer covers it.
+4. NaN/Inf guards and defined GLSL. Check: Chromium captures unchanged by eye. **Done** (`$S/cmp-pair.png`).
+5. Hair strand index from an attribute instead of `gl_VertexID`. Check: hair unchanged near and far, LOD still thins. **Done** (`$S/far-pair.png`); no width bound (not needed).
+6. Lather as soft foam patches. Check: girth close-up before/after. **Done** (`$S/lather-pair.png`).
+7. test:motion, build, size, smoke, html-validate; docs; PR; green; ask before merging. **Local checks pass**; PR #47 open, waiting for CI and the user.
 
 ## Established
 
-- **Grazing (this task):** `Actions.graze` neck −2.15e, pitch −0.08e, and the neck 1.5e·yaw² lower again when it swings sideways (a swung, lowered neck lifts the muzzle: lip at bites was up to 8.4 cm). Jaw cycles at 1.4 Hz (84/min taken as all cycles); a cycle is a bite (open `BITE_OPEN` 0.05 rad, lips parted `BITE_PART` 0.025, small tear) only with the muzzle down (e > 0.85) and no step; otherwise a chew (open 0.02, side 0.025, rotary, side switches every ~12 cycles). Bites: 55 % per cycle but never more than two chews in a row (plain 50–60 % coin flips gave 27–46 bites/min by seed). Steps: `creep` speed with `stagger` 0.15 (fore `standOff` ±side) every 3–8 s (`c.nextStep`); breakover is eased off (`leg.boKeep`, Locomotion.js ~:752) on a leg that will stay planted, or it lifts its heel and snaps flat (24 mm in one frame). This touches every stop.
-- **Jaw (`src/horse/jaw.js`):** rotation about the TMJ head-frame (0.085, 0.04): da = −o·b − s·z, db = o·a, dz = s·a with o = turn·open − lag·part, s = turn·side. `jawWeights` → [turn, lag]: turn rises across a band around the mouth line `b = 0.106 − 0.1(a − 0.51)` from `GAP + SEAL` (0.004 + 0.025) above it, so the upper lip turns with the jaw and the lips stay sealed while chewing (a real horse chews with closed lips); the band widens behind the corner (0.456, 0.1114) and a ramus plane (n (0.9594, −0.2822) through (0.07, 0.04), ±0.0125) cuts it off at the back, off below b 0.21–0.26. lag = the upper-lip share of turn, only from 0.5 cm to 5 cm in front of the corner and away from the midline seam: `part` holds that lip back, so the lips part at a bite in front of the corner only. Normals unchanged; the depth material skips it. Whiskers get `aJaw` = `jawWeights` at the root (FacialHairs.js, `uHeadRest`). Keys `horse-coat-v11`, `horse-strand-v2`. `preview.html?jaw=open,side,part` freezes it.
-- **Grass and head (this task):** `GRASS_HEAD` (Horse.js) is a capsule carried by the head bone, headPt(0.28, 0.08) r 0.11 → headPt(0.5, 0.09) r 0.07; `horse.occluders(…, world.grassHead)` writes it into `uHeadG`/`uMuzG` each frame (main.js, both calls). The grass shader bends blades away from its axis and presses those under it down to 1.6× its underside, only for blades taller than the underside and within 0.7 m of the muzzle. Long notes are JS comments: GLSL text ships in the bundle verbatim.
-- **Mouth slit (this task):** coat.js `gCav` = muzzle × within 3–6 mm of the lip line × faces across the line (|N·v| 0.45–0.8) or along it where the mesh steps (|N.z| < 0.3–0.6, a < 0.5), from a 0.43–0.45: albedo → dark red-brown (0.7), direct light × (1 − 0.85 gCav), ambient × (1 − 0.75 gCav), moisture off.
-- Grazing numbers (search summaries, not fetched): bites 37–58/min, fewer on taller sward (NZ racehorse turf study, uknowledge.uky.edu igc 1993 s37); chews 84/min on pasture, 69 on hay (chew sensor, pubmed 32303328); "a step or two every 3 to 8 seconds" (horsecognition blog 2013, informal); jaw opens towards the balancing side, closes towards the chewing side, lateral 4–30 mm, mean about 12 mm (Bonin thesis, MSU 2001).
-
+- **Firefox resist fingerprinting** (`privacy.resistFingerprinting`; also LibreWolf, Mullvad and Tor Browser), measured in Firefox 162: MAX_VARYING_VECTORS 8 (Chromium/llvmpipe 15+), texture and renderbuffer 2048, viewport 4096, devicePixelRatio spoofed to at least 1.5. A wide window then asks for a canvas over 2048 and the frame is black: that is the Kubuntu black screen. With 8 varyings the coat (MeshPhysicalMaterial) and both grass Lambert programs fail ("varyings do not fit within packing limits"). Bugzilla 1684230, 1969771, 1428034, 1695912.
+- **macOS look not reproduced here.** Leading cause: macOS GL drivers get `gl_VertexID` wrong (Bugzilla 1779800, WebKit 205756), so every strand took the far LOD width (bands, curtain). Fix: the strand index is in `aParam.y` and the side in the sign of `aParam.x` (`side·(t+1)`). If the Mac still shows bands, next suspects are the float-texture upload or `texelFetch` in Hair.js. Asked the user for about:support Graphics and whether RFP or LibreWolf is on.
+- **GLSL:** `smoothstep(a, b, x)` is undefined for a ≥ b; all constant reversed ones are now `1.0 - smoothstep(b, a, x)` (coat.js, World.js). `normalize(0)` and `atan(0, 0)` are guarded; the coat caps direct specular at 1e3 (half-float targets overflow to Inf past 65504 and bloom spreads it); bloom high pass and grade drop NaN/Inf (`SAFE`, main.js).
+- **Smoke test, local:** Chromium asks for `/favicon.ico` when the page has no icon link (404 console error); main has one since #46. CI passes on main, most likely because its Playwright headless shell does not fetch favicons; locally run with that one URL filtered.
 - **Project:** a procedurally sculpted, rigged and animated horse in three.js/WebGL2, built entirely in code. GPL-3.0-or-later. Live at https://mselin.github.io/horse/ (README.md:1, LICENSE).
 - **Pipeline** (README.md:73–197): rig on anatomical landmarks (`src/horse/rig.js`) → SDF sculpt (`anatomy.js`, `sdf.js`) → Surface Nets bake in a worker (`bake.js`, `mesher.js`), head meshed finer and zipped to the body (`stitch.js`; `HEAD_CUT_X` bake.js:17, `HEAD_CELL_SCALE` bake.js:20) → coat shader (`coat.js`) → locomotion (`gaits.js`, `Locomotion.js`) → hair (`Hair.js`) → world (`main.js`).
 - **Bake cache:** IndexedDB, keyed by the sculpt; bump `v` (src/horse/cache.js:25, 10) whenever bake output changes. `sculptKey` does not cover bake.js's code: `tools/bake.mjs` keeps a sha256 of bake.js, bakefile.js and their imports in `node_modules/.cache/horse-bake.json` and bakes every quality again when it changes.
@@ -75,25 +76,16 @@ Horse website icon should be a horse instead of current mselin.github.io icon.
 
 ## Changes
 
-- `horse-icon` (from `main` 852709f): `public/favicon.svg`, `public/favicon-32.png`, `public/apple-touch-icon.png`, three `<link>`s in `index.html`, README note, this file.
-- Open elsewhere: PR #45 `hoofbeats-and-resolution` (green, waiting for the user); Firefox fixes not yet on a branch.
-- Merged before: #44 grazing (852709f), #43 even grass (ccd9e97), #42 contact occlusion (77ae29f) and earlier; details in git.
+- `firefox-fixes` (from `main` 852709f): support.js `maxDraw`, `spoofedLimits`; main.js `fitDpr`, shader-error notice, `SAFE`; index.html `__problem` dismiss button; style.css loader above the panel; Horse.js/coat.js plain coat, lather, GLSL guards; World.js GLSL guards; Hair.js strand index attribute; size budget JS 250 → 253 kB (+1.3 kB); README "Browsers and devices".
+- Open, waiting for the user: PR #45 (`hoofbeats-and-resolution`, sets `baseDpr` in main.js and JS 252 kB: conflicts here, `fitDpr()` must become its base and the budget cover both). PR #46 (`horse-icon`, page icon) merged 4a93540; merged into this branch.
+- Merged before: #44 grazing (852709f), #43 chunked grass (ccd9e97) and earlier; details in git.
 
 ## Verification
 
-- Icon (this task): `vite build` copies the three files and rewrites the links to `./favicon.svg` etc.; html-validate passes; the built page in Chromium requests `favicon.svg` → 200, no console errors. The image is `img-src 'self'`, inside the policy.
-- This task, probe `$S/graze-stats.mjs 60 <seed>` (55 s window), seeds 5 7 11 23 31 99: bites 39–48/min (source 37–58), chew-only cycles 36–45/min, jaw cycles 84/min, lip at bites 3.4–5.4 cm, jaw max 0.060 / side 0.025 rad (0.050 after `BITE_OPEN` 0.05: seeds 7 and 23 bites 40.4/min, lip 3.4–5.1 cm, steps 4.3–8.9 s, toe 2.95 mm), LF−RF ±0.29–0.32 m, step intervals 4.3–9.0 s, worst stance hoof move 2.95 mm/frame (heel lift before a real lift-off). `node --check` on all changed files.
-- Jaw captures (`$S/jaw-shot.cjs`, preview, views side/front/q/below/head, jaws 0 · bite 0.05,0,0.025 · chew 0.02,0.025,0 · 0.08,0,0.04 stress), with and without hair: chewing keeps the slit as closed as at rest; a bite shows a narrow dark parting in front of the corner, a few stretched ridges along the lower lip from below and a faint glint at the lower lip from the front; the chin whiskers move with the jaw. At jaw 0 the mesh (also on `main`) already shows streaky shading at the corner and the slit from below.
-- Local: `test:motion` passes (stand slip 0.2 cm, freeform both runs pass), build passes, size js 249.5 of 250.0 kB, css 4.5 of 6.0; smoke passes with both baselines matching (computer mean 0.56, phone 0.68).
-- Head parts the grass: `$S/graze-grass.cjs` same-frame captures with the capsule on and off (y −9), views side, front, q, far at t 4 s: `$S/gg/cmp-fin.png` shows blades and a flower crossing the lower muzzle without it and the muzzle clear with it. Capsule at t 4: head (1.028, 0.31, −0.113) r 0.11, muzzle (1.041, 0.092, −0.146) r 0.07.
-- Dark slit: `$S/jaw-shot.cjs` bite 0.05,0,0.025 below and side, `$S/jaw4/zoom.png` old vs new: the bite gap reads dark, the stair-steps mostly dark; at rest the mouth line is a darker line. The pre-existing notches behind the corner remain.
-- Local after both: `test:motion` passes (freeform 43 changes, ik max 17.2 cm, NaN 0), build passes, size JS 249.9 of 250.0 kB (long GLSL comments moved to JS), CSS 4.5 of 6.0, bake 3.29 of 3.43 MiB; smoke passes (computer mean 0.51, cells over 8 0.22 %, phone 0.69).
-- Unverified: CI; phones and real GPUs (grass cost of the head test not timed; the head-up path is one compare per blade vertex); a capture against grazing footage (none measured).
-- Grass (#43, merged; full notes in `docs/research/grass-popping.md`): band profile (`$S/grass-prof.cjs`, capture mode, user view 16 m / 1.8 m / A 0, grass on vs off): medium L 104–133 in every band, sd 41 → 24 over 10–40 m, blade share 71–87 % at 6–40 m, 68 % at 40–48 m, 44 % at 48–58 m, combs 15 % at 58–70 m; near 4–6 m about 50 % (ground between tufts, left as is). Low 42,030 drawn / 43 chunks, grass to about 40 m; high 103,029 / 64, to about 70 m. Screenshots into the sun, noon, low and 12 m up: no seams or repeats; from above the field ends raggedly at about 40 m (combs drop out in steep views, as before).
-- Pop model (`node tools/grass-pop-check.mjs`, five 3 s shots): 0 blade pops, 0 comb pops, 0 missed at medium (60 fps), low and high (30 fps). Hard mode (every test a step) at medium 60 fps: trot 8,805 / gallop 24,591 / canter 3,065 / orbit 4,101 blade pops/s, so the tool catches pops. In view about 32k blades on medium from 71–77k placed (old field about 15.8k in view from 76k).
-- Frame-time A/B (`$S/grass-cost.cjs`, SwiftShader, sequential, medians of 6 × 8 frames, grass on − off; table in `grass-popping.md`): whole frame `low` +11–18 %, medium +12–20 % at 640×400; medium default view +5 % at 1280×800. The extra grass time is 73–91 ms at 320×200, 640×400 and 1280×800 alike, so it is vertex work (the old field dropped off-view blades at the first test). Draw calls +32–48; triangles medium −5 to +2 %, `low` grass +7–23 %; `placeGrass` about 0.01 ms. GPU and phone cost unmeasured.
-- Local: `test:motion` passes, build passes, size js 247.6 of 248.0 kB, css 4.5 of 6.0; smoke: everything passes except the two baselines (computer mean 8.9, phone 8.7: the grass now reaches the hills). CI run on a80ee19 failed only on those two; renewed from its candidates with `tools/baselines-from-log.mjs`.
-- Screenshot-baseline noise (from earlier runs): CI computer mean about 0.5, cells over 8 about 0.25 %, over 24 under 0.1 %; phone 0.7 / 0.00 / 0.00. Limits 2 %, 0.5 %, mean 2.
+- Firefox 162 headful on Xvfb (`$S/ffpup/ff.cjs`): default prefs, no notice and the full scene; RFP, notice with 2 grass shader errors, plain-coat horse (no markings), wide window renders; the notice shows above the settings panel and "Show it anyway" leaves the scene and panel usable (`$S/ffpup/rfp-z.png`, `rfp-z2.png`).
+- Chromium, main (`$S/main-dist` on :4174) vs branch: close and 13 m captures look the same apart from the lather.
+- Local: html-validate passes; `test:motion` passes (NaN 0, ik max 17.2 cm); size JS 251.2 of 253.0 kB; smoke passes with the favicon 404 filtered (both baselines match); main now has the icon (#46).
+- Unverified: a real Mac (the user's), Kubuntu Firefox without RFP, CI.
 
 ## Dead ends
 
@@ -118,11 +110,12 @@ Horse website icon should be a horse instead of current mselin.github.io icon.
 - Gallop trunk pitch from footage: only `seg03` is side-on; the other gallop clips cannot separate pitch from neck motion.
 - Skin twitch looks: concentric rings from a point (read as a raindrop) and one set of parallel ridges 8 cm apart (read as ribs on a thin horse). Three crossing ripples read as a shiver.
 - Open-slit jaw (lower lip only, upper lip fixed): opening the slit showed its flat stair-step inner faces as a dark box, the corner tore into streaks and from below the blocky inside showed. Replaced by sealed lips that part only in front of the corner.
+- Lather as a hard-edged region with less speckle: read as a white sticker. An fbm outline (`blob`) and 0.6–0.75 opacity read as foam.
 - Two no-reload Vite servers at once: the second took another port and the shots came from the first (old code). The scratch config now has `strictPort: true`.
 
 ## Next
 
-After the icon PR: the Firefox fixes (macOS look: hair drawn as wide bands, mouldy lather; Kubuntu: black screen). Plan: NaN/Inf guards in the bloom high pass and grade (main.js), unbranched `bumpNormal` and det guards (coat.js, World.js:1058), normalize/atan/smoothstep guards, then a real Firefox on Mesa (conda-forge `firefox`, driven by puppeteer) to reproduce the hair width. Other candidates: pivot turns (motion P8), eye iris parallax (look 7), mouth-corner notches.
+Merge #47 when green, then merge `main` into #45 (`fitDpr()` becomes `baseDpr`, JS budget covers both), wait for green, merge it. Then ask the user for the Mac's about:support Graphics section if the hair still shows bands.
 
 ## Subagent files
 

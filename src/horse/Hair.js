@@ -228,7 +228,10 @@ function buildStrands(group, { count, width, seed, neighbours, spread, clumpTip,
       for (const side of [-1, 1]) {
         aStrand.set([gA, nb, b, lenF], vi * 4);
         aOffset.set([ox, oy, clump, phase], vi * 4);
-        aParam.set([t, side, col, w], vi * 4);
+        // the side sits in the sign of x (t + 1, so t = 0 keeps it), freeing y
+        // for the strand's number: the LOD reads that instead of gl_VertexID,
+        // which some GL drivers (macOS) get wrong
+        aParam.set([side * (t + 1), s, col, w], vi * 4);
         vi++;
       }
     }
@@ -306,7 +309,8 @@ void hairPoint(float t, out vec3 P, out vec3 T, out vec3 S) {
 `;
 
 const HAIR_VERT_MAIN = /* glsl */ `
-  float hT = aParam.x;
+  float hT = abs(aParam.x) - 1.0;
+  float hSide = aParam.x < 0.0 ? -1.0 : 1.0;
   vec3 hP, hT3, hS;
   hairPoint(hT, hP, hT3, hS);
   vec3 toEye = uUseDir > 0.5 ? -uExpandDir : normalize(cameraPosition - hP);
@@ -316,7 +320,7 @@ const HAIR_VERT_MAIN = /* glsl */ `
   // the end of the range fading out, and each one drawn is widened to stand
   // for the ones left out. uLod = (end of the fade, its length in strands,
   // width factor).
-  float lod = clamp((uLod.x - float(gl_VertexID / (2 * int(uN + 0.5)))) / uLod.y, 0.0, 1.0) * uLod.z;
+  float lod = clamp((uLod.x - aParam.y) / uLod.y, 0.0, 1.0) * uLod.z;
   // Pixel coverage: a strand thinner than a pixel is drawn one pixel wide and
   // made proportionally transparent (alpha-to-coverage turns that into
   // sub-pixel coverage) instead of flickering in and out.
@@ -338,10 +342,10 @@ const HAIR_VERT_MAIN = /* glsl */ `
   } else {
     width *= lod;
   }
-  hP += across * aParam.y * width * 0.5;
+  hP += across * hSide * width * 0.5;
   vHairT = hT;
   vHairCol = aParam.z;
-  vHairAcross = aParam.y;
+  vHairAcross = hSide;
   vHairOuter = clamp(length(aOffset.xy) / max(uSpread, 1e-4), 0.0, 1.0);
 `;
 
@@ -705,7 +709,7 @@ export class Hair {
             '#include <beginnormal_vertex>',
             `${HAIR_VERT_MAIN}
             vec3 objectNormal = normalize(toEye - hT3 * dot(toEye, hT3));
-            objectNormal = normalize(objectNormal + across * aParam.y * 0.6);
+            objectNormal = normalize(objectNormal + across * hSide * 0.6);
             #ifdef USE_TANGENT
             vec3 objectTangent = hT3;
             #endif`

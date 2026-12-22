@@ -68,8 +68,36 @@ meshP.catch(() => {}); // a failure is shown where it is awaited (Loading)
 // Renderer & post-processing
 // ---------------------------------------------------------------------------
 const renderer = new THREE.WebGLRenderer({ antialias: false, powerPreference: 'high-performance', preserveDrawingBuffer: params.has('sim') });
-renderer.setPixelRatio(Math.min(devicePixelRatio, Q.dpr));
+// The drawing buffer stays within the GPU's limits: past them the frame
+// buffers cannot be made and every frame is black (Firefox with resist
+// fingerprinting reports 2048, smaller than a wide window at a pixel ratio of 2).
+const fitDpr = () => Math.min(devicePixelRatio, Q.dpr, (support.maxDraw || 4096) / Math.max(innerWidth, innerHeight, 1));
+renderer.setPixelRatio(fitDpr());
 renderer.setSize(innerWidth, innerHeight);
+// A shader that does not build leaves its object undrawn (the coat or the grass
+// gone): say so once the page is up, and why where the browser hides the limits.
+const shaderFails = [];
+renderer.debug.onShaderError = (gl, program, vs, fs) => {
+  const log = [program, vs, fs].map((o, i) => ((i ? gl.getShaderInfoLog(o) : gl.getProgramInfoLog(o)) || '').trim()).filter(Boolean);
+  console.error(`Shader did not build:\n${log.join('\n')}`);
+  if (shaderFails.push(log[0] || 'no log') === 1 && window.__ready) shaderProblem();
+};
+function shaderProblem() {
+  problem(
+    'Parts of the scene cannot be drawn here.',
+    support.spoofedLimits
+      ? [
+          'The browser reports the smallest graphics limits WebGL allows instead of the real ones. The coat and grass shaders do not fit in them, so the horse is drawn in a plain coat and the grass is left out.',
+          'Firefox does this when resist fingerprinting is on, and so do LibreWolf, Mullvad Browser and Tor Browser.',
+        ]
+      : ['Some shaders did not build on this graphics card or driver.', shaderFails[0].slice(0, 160)],
+    {
+      note: support.spoofedLimits ? 'Let this site use the real limits (turn resist fingerprinting off for it), or try another browser.' : `${support.browser}. ${SUPPORTED_BROWSERS}`,
+      actions: [{ label: 'Reload', href: location.href }],
+      dismiss: 'Show it anyway',
+    },
+  );
+}
 renderer.toneMapping = THREE.ACESFilmicToneMapping;
 renderer.toneMappingExposure = 0.62;
 renderer.shadowMap.enabled = true;
@@ -100,13 +128,18 @@ const bloom = new UnrealBloomPass(new THREE.Vector2(innerWidth, innerHeight), 0.
 // high-pass lets a pixel through whole once it crosses the threshold, so the sky
 // round a low sun (10 to 200 times the grass) veiled the horse in white.
 bloom.highPassUniforms.bloomCap = { value: 1 };
+// A NaN or infinite pixel (a driver's or a shader's slip) would be blurred over
+// the frame by the bloom and turn it black in the tone mapping: both passes
+// drop it.
+const SAFE = /* glsl */ `vec3 safe(vec3 c) { return any(isnan(c)) || any(isinf(c)) ? vec3(0.0) : min(c, vec3(6e4)); }`;
 bloom.materialHighPassFilter.fragmentShader = /* glsl */ `
   uniform sampler2D tDiffuse; uniform float luminosityThreshold, bloomCap; varying vec2 vUv;
+  ${SAFE}
   void main() {
-    vec4 texel = texture2D(tDiffuse, vUv);
-    float v = luminance(texel.rgb);
+    vec3 c = safe(texture2D(tDiffuse, vUv).rgb);
+    float v = luminance(c);
     float over = min(max(v - luminosityThreshold, 0.0), bloomCap);
-    gl_FragColor = vec4(texel.rgb * (over / max(v, 1e-4)), 1.0);
+    gl_FragColor = vec4(c * (over / max(v, 1e-4)), 1.0);
   }`;
 bloom.materialHighPassFilter.needsUpdate = true;
 composer.addPass(bloom);
@@ -117,8 +150,10 @@ const grade = new ShaderPass({
   fragmentShader: /* glsl */ `
     uniform sampler2D tDiffuse; uniform float uTime, uVignette, uGrain, uKey; varying vec2 vUv;
     float h(vec2 p){ return fract(sin(dot(p, vec2(12.9898,78.233))) * 43758.5453); }
+    ${SAFE}
     void main(){
       vec4 c = texture2D(tDiffuse, vUv);
+      c.rgb = safe(c.rgb);
       // warm, slightly lifted shadows (western film look)
       float l = dot(c.rgb, vec3(0.2126, 0.7152, 0.0722)) * uKey;
       c.rgb = mix(c.rgb, c.rgb * vec3(1.05, 1.0, 0.92), 0.6);
@@ -147,6 +182,8 @@ function applyExposure() {
 addEventListener('resize', () => {
   camera.aspect = innerWidth / innerHeight;
   camera.updateProjectionMatrix();
+  renderer.setPixelRatio(fitDpr());
+  composer.setPixelRatio(renderer.getPixelRatio());
   renderer.setSize(innerWidth, innerHeight);
   composer.setSize(innerWidth, innerHeight);
 });
@@ -221,7 +258,7 @@ const state = {
 applyExposure();
 const SLOWMO_STEPS = [1, 2, 4, 8, 16];
 
-const horse = new Horse(baked, { coat: state.coat });
+const horse = new Horse(baked, { coat: state.coat, plain: support.spoofedLimits });
 if (params.has('lbs')) horse.setLbs(true); // ?lbs: linear blend skinning, for comparison
 scene.add(horse.group);
 const loco = new Locomotion(horse);
@@ -697,6 +734,7 @@ await compiled;
 document.getElementById('loader').classList.add('done');
 hud.classList.remove('hidden');
 window.__ready = true;
+if (shaderFails.length) shaderProblem();
 // meshSource: where the horse mesh came from, 'file', 'cache' or 'bake'
 window.__app = { horse, loco, free, act, hair, world, camera, state, renderer, scene, composer, support, touch, quality, applyExposure, LOOK };
 window.__app.meshSource = baked.source;

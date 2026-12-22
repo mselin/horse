@@ -136,6 +136,18 @@ ones. Phones, tablets and devices that report 4 GB of memory or less start at
 `low` quality; `?quality=` overrides it. The performance overlay shows the
 browser and the quality in use.
 
+The drawing size stays within the GPU's reported limits (the smallest of its
+largest texture, renderbuffer and viewport): the pixel ratio is lowered on a
+wide window rather than asking for buffers the GPU refuses, which drew a black
+screen. Firefox with resist fingerprinting on (and LibreWolf, Mullvad Browser
+and Tor Browser) reports the smallest limits WebGL 2 allows, 2048 pixels and 8
+varying vectors instead of 15 or more. The coat shader needs more varyings than
+that, so the horse is drawn in a plain coat; the grass fails to build and is
+left out, and the loader says so, with a button to see the scene anyway. Any
+other shader that fails to build raises the same notice, with the driver's
+log. The bloom and grade passes drop NaN and infinite pixels, and the coat
+caps its specular light, so one bad pixel cannot spread into a block.
+
 ## How it works
 
 1. **Rig** (`src/horse/rig.js`): about 40 bones placed on anatomical landmarks

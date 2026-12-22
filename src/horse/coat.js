@@ -151,9 +151,9 @@ vRestT = vec4(-1.0, 0.0, 0.0, 1.0);
 const JIGGLE = /* glsl */ `
 {
   vec3 rp = restPos;
-  float belly = smoothstep(1.12, 0.9, rp.y) * smoothstep(0.42, 0.1, abs(rp.x + 0.05)) * smoothstep(0.05, -0.4, normal.y);
-  float flank = smoothstep(1.3, 1.0, rp.y) * smoothstep(-0.75, -0.45, rp.x) * smoothstep(-0.2, -0.35, rp.x) * 0.5;
-  float quarter = smoothstep(1.25, 1.05, rp.y) * smoothstep(-0.6, -0.8, rp.x) * smoothstep(0.3, 0.05, abs(rp.y - 1.1)) * 0.25;
+  float belly = (1.0 - smoothstep(0.9, 1.12, rp.y)) * (1.0 - smoothstep(0.1, 0.42, abs(rp.x + 0.05))) * (1.0 - smoothstep(-0.4, 0.05, normal.y));
+  float flank = (1.0 - smoothstep(1.0, 1.3, rp.y)) * smoothstep(-0.75, -0.45, rp.x) * (1.0 - smoothstep(-0.35, -0.2, rp.x)) * 0.5;
+  float quarter = (1.0 - smoothstep(1.05, 1.25, rp.y)) * (1.0 - smoothstep(-0.8, -0.6, rp.x)) * (1.0 - smoothstep(0.05, 0.3, abs(rp.y - 1.1))) * 0.25;
   transformed += uJiggle * max(belly, max(flank, quarter));
 }
 `;
@@ -297,7 +297,8 @@ vec3 bumpNormal(vec3 n, float h) {
   vec3 r1 = cross(dpy, n), r2 = cross(n, dpx);
   float det = dot(dpx, r1);
   vec3 grad = sign(det) * (dhx * r1 + dhy * r2);
-  return normalize(abs(det) * n - grad);
+  vec3 b = abs(det) * n - grad;
+  return dot(b, b) > 1e-30 ? normalize(b) : n; // det is 0 where the surface is seen edge-on
 }
 `;
 
@@ -316,15 +317,15 @@ float flowCoh = smoothstep(0.7, 0.92, vRestT.w);
 float hairy = clamp(mCoat + mPts, 0.0, 1.0) * (1.0 - clamp(mHoof * 1.5, 0.0, 1.0));
 
 // ---- base coat colour ----
-float topShade = smoothstep(1.2, 1.6, rp.y) * smoothstep(0.75, 0.3, rp.x);
+float topShade = smoothstep(1.2, 1.6, rp.y) * (1.0 - smoothstep(0.3, 0.75, rp.x));
 float var1 = fbm(rp * 3.0);
 vec3 coat = mix(uBody, uDark, clamp(0.55 * topShade + 0.35 * (var1 - 0.5) + 0.15, 0.0, 1.0));
 // slightly paler belly, flanks and inner legs (counter-shading)
-coat *= 1.0 + 0.1 * smoothstep(1.05, 0.82, rp.y) * smoothstep(0.2, -0.5, rN.y);
+coat *= 1.0 + 0.1 * (1.0 - smoothstep(0.82, 1.05, rp.y)) * (1.0 - smoothstep(-0.5, 0.2, rN.y));
 if (uDapple > 0.01) {
   float dp = dapples(rp * 9.0);
   float dap = smoothstep(0.35, 0.75, dp) * (1.0 - smoothstep(0.75, 1.1, dp));
-  float dMask = smoothstep(0.75, 1.1, rp.y) * smoothstep(1.2, 0.2, rp.x);
+  float dMask = smoothstep(0.75, 1.1, rp.y) * (1.0 - smoothstep(0.2, 1.2, rp.x));
   coat = mix(coat, uDark, uDapple * dMask * (1.0 - dap) * 0.55);
   coat = mix(coat, uBody * 1.12, uDapple * dMask * dap * 0.35);
 }
@@ -332,7 +333,7 @@ vec3 col = mix(coat, uPoints, clamp(mPts * 1.15, 0.0, 1.0));
 col = mix(col, uSkin, clamp(mSkin, 0.0, 1.0));
 
 // ---- white markings ----
-float star = 1.0 - smoothstep(uStar.w * 0.75, uStar.w, length(rp - uStar.xyz) + 0.01 * (fbm(rp * 40.0) - 0.5));
+float star = 1.0 - smoothstep(max(uStar.w, 1e-4) * 0.75, max(uStar.w, 1e-4), length(rp - uStar.xyz) + 0.01 * (fbm(rp * 40.0) - 0.5));
 float blaze = uBlaze * (1.0 - smoothstep(0.022, 0.032, segDist(rp, uBlazeA, uBlazeB) + 0.008 * (fbm(rp * 30.0) - 0.5)));
 float socks = legSock(rp, vec2(0.48, -0.12), uSocks.x) + legSock(rp, vec2(0.48, 0.12), uSocks.y)
             + legSock(rp, vec2(-0.74, -0.115), uSocks.z) + legSock(rp, vec2(-0.74, 0.115), uSocks.w);
@@ -407,33 +408,36 @@ if (muzzle > 0.001) {
 }
 
 // ---- hoof horn: growth rings & pigment stripes ----
-float stripes = fbm(vec3(atan(rp.z, rp.x) * 6.0, rp.y * 60.0, 0.0));
+float stripes = fbm(vec3(atan(rp.z, rp.x + 1e-6) * 6.0, rp.y * 60.0, 0.0));
 vec3 hoof = mix(uHoof, uHoofPale, clamp(socks * 1.5, 0.0, 1.0)) * (0.8 + 0.35 * stripes);
 col = mix(col, hoof, clamp(mHoof, 0.0, 1.0));
 
 // ---- dust & dirt ----
-float lowLeg = smoothstep(0.62, 0.06, rp.y);
-float under = smoothstep(1.08, 0.86, rp.y) * smoothstep(0.1, -0.6, rN.y);
+float lowLeg = (1.0 - smoothstep(0.06, 0.62, rp.y));
+float under = (1.0 - smoothstep(0.86, 1.08, rp.y)) * (1.0 - smoothstep(-0.6, 0.1, rN.y));
 float dn = fbm(rp * 16.0);
 vec3 sc = floor(rp * 70.0);
 float splat = step(0.82, hash13(sc)) * (1.0 - smoothstep(0.15, 0.45, length(fract(rp * 70.0) - 0.5 - (vec3(hash13(sc + 3.1), hash13(sc + 5.7), hash13(sc + 9.2)) - 0.5) * 0.4)));
 float dirt = uDirt * clamp(lowLeg * (0.6 + 1.0 * dn) + under * 0.7 * dn + splat * (lowLeg + under * 0.6) * 0.9, 0.0, 1.0);
-dirt = max(dirt, uDirt * mHoof * smoothstep(0.08, 0.0, rp.y) * 0.8);
+dirt = max(dirt, uDirt * mHoof * (1.0 - smoothstep(0.0, 0.08, rp.y)) * 0.8);
 col = mix(col, uDirtColor * (0.85 + 0.3 * dn), dirt * 0.85);
 
 // ---- sweat & lather ----
-float neckZ = smoothstep(0.42, 0.6, rp.x) * smoothstep(1.2, 1.35, rp.y) * smoothstep(1.98, 1.85, rp.y) * smoothstep(1.12, 1.0, rp.x);
-float chest = smoothstep(0.3, 0.45, rp.x) * smoothstep(0.8, 0.85, rp.x) * smoothstep(0.85, 1.0, rp.y) * smoothstep(1.45, 1.3, rp.y);
-float girth = smoothstep(0.05, 0.15, rp.x) * smoothstep(0.45, 0.35, rp.x) * smoothstep(1.2, 1.05, rp.y);
-float innerThigh = smoothstep(-0.55, -0.65, rp.x) * smoothstep(-1.0, -0.88, rp.x) * smoothstep(0.13, 0.07, abs(rp.z)) * smoothstep(0.7, 0.85, rp.y) * smoothstep(1.3, 1.15, rp.y);
-float flank = smoothstep(-0.55, -0.35, rp.x) * smoothstep(0.1, -0.15, rp.x) * smoothstep(1.35, 1.15, rp.y);
+float neckZ = smoothstep(0.42, 0.6, rp.x) * smoothstep(1.2, 1.35, rp.y) * (1.0 - smoothstep(1.85, 1.98, rp.y)) * (1.0 - smoothstep(1.0, 1.12, rp.x));
+float chest = smoothstep(0.3, 0.45, rp.x) * smoothstep(0.8, 0.85, rp.x) * smoothstep(0.85, 1.0, rp.y) * (1.0 - smoothstep(1.3, 1.45, rp.y));
+float girth = smoothstep(0.05, 0.15, rp.x) * (1.0 - smoothstep(0.35, 0.45, rp.x)) * (1.0 - smoothstep(1.05, 1.2, rp.y));
+float innerThigh = (1.0 - smoothstep(-0.65, -0.55, rp.x)) * smoothstep(-1.0, -0.88, rp.x) * (1.0 - smoothstep(0.07, 0.13, abs(rp.z))) * smoothstep(0.7, 0.85, rp.y) * (1.0 - smoothstep(1.15, 1.3, rp.y));
+float flank = smoothstep(-0.55, -0.35, rp.x) * (1.0 - smoothstep(-0.15, 0.1, rp.x)) * (1.0 - smoothstep(1.15, 1.35, rp.y));
 float sweatRegion = clamp(max(max(neckZ, chest * 0.8), max(max(girth, innerThigh), flank * 0.6)), 0.0, 1.0);
 float sweat = uSweat * clamp(sweatRegion * (0.45 + 0.8 * fbm(rp * 7.0 + 4.0)), 0.0, 1.0) * hairy;
 col *= mix(1.0, 0.66, sweat);
-float foamRegion = max(innerThigh, max(girth * 0.7, neckZ * smoothstep(1.6, 1.85, rp.y) * smoothstep(0.03, 0.0, abs(rp.z) - 0.05)));
-float bubbles = smoothstep(0.35, 0.8, fbm(rp * 260.0)) * 0.6 + smoothstep(0.45, 0.7, fbm(rp * 40.0)) * 0.6;
-float lather = smoothstep(0.55, 0.9, uSweat) * foamRegion * bubbles;
-col = mix(col, vec3(0.9, 0.88, 0.83), clamp(lather, 0.0, 1.0));
+float foamRegion = max(innerThigh, max(girth * 0.55, neckZ * smoothstep(1.6, 1.85, rp.y) * (1.0 - smoothstep(0.0, 0.03, abs(rp.z) - 0.05))));
+// foam worked up where skin rubs: solid in the middle of the patch with a ragged
+// edge and bubbles in it (scattered specks over the whole region read as mould)
+float blob = smoothstep(0.38, 0.62, fbm(rp * 14.0)); // breaks the region's outline into patches
+float foam = smoothstep(0.55, 0.9, uSweat) * foamRegion * (0.35 + 0.9 * blob) + 0.3 * (fbm(rp * 45.0) - 0.5);
+float lather = smoothstep(0.25, 0.9, foam) * (0.6 + 0.15 * smoothstep(0.3, 0.7, fbm(rp * 120.0)));
+col = mix(col, vec3(0.9, 0.88, 0.82), lather);
 
 // ---- baked occlusion & curvature ----
 float ao = vAoCurv.x;
@@ -454,7 +458,8 @@ roughnessFactor -= 0.08 * hairGloss;                // individual hairs are glos
 roughnessFactor += 0.12 * hairVar;                   // ... some more than others
 roughnessFactor = mix(roughnessFactor, 0.2, moist);  // moist nostrils and lips
 roughnessFactor = mix(roughnessFactor, 0.2, sweat);  // wet coat
-roughnessFactor = mix(roughnessFactor, 0.9, clamp(dirt + lather, 0.0, 1.0));
+roughnessFactor = mix(roughnessFactor, 0.9, clamp(dirt, 0.0, 1.0));
+roughnessFactor = mix(roughnessFactor, 0.55, lather); // wet foam: soft sheen, not chalk
 roughnessFactor = clamp(roughnessFactor, 0.08, 1.0);
 `;
 
@@ -483,16 +488,20 @@ gHair = 0.0;
   }
   vec3 wp = vRest * 55.0 + vec3(fbm(vRest * 9.0), fbm(vRest * 9.0 + 7.0), 0.0) * 1.5;
   float rid = 1.0 - abs(vnoise(wp) * 2.0 - 1.0);
-  float netMask = max(smoothstep(1.05, 0.85, vRest.y) * smoothstep(0.45, 0.1, abs(vRest.x + 0.05)),   // belly
-                      smoothstep(0.75, 0.55, vRest.y) * smoothstep(0.13, 0.09, abs(abs(vRest.z) - 0.02)) * 0.8); // inner legs
+  float netMask = max((1.0 - smoothstep(0.85, 1.05, vRest.y)) * (1.0 - smoothstep(0.1, 0.45, abs(vRest.x + 0.05))),   // belly
+                      (1.0 - smoothstep(0.55, 0.75, vRest.y)) * (1.0 - smoothstep(0.09, 0.13, abs(abs(vRest.z) - 0.02))) * 0.8); // inner legs
   float faceNet = smoothstep(1.0, 1.12, vRest.x);                                                        // face
   // broad, low ridges on the face (fine sharp ones read as cracks there)
   h += mix(smoothstep(0.86, 1.0, rid) * 0.0006 * netMask, smoothstep(0.6, 1.0, rid) * 0.00022, faceNet);
   h *= uVeins * hairy;
   float fadeV = 1.0 - smoothstep(1.5, 5.0, length(fwidth(vRest)) * 1000.0);
-  if (fadeV > 0.0) normal = bumpNormal(normal, h * fadeV);
-  // lather sits proud of the coat
-  if (lather > 0.01) normal = bumpNormal(normal, lather * 0.0015 * fbm(vRest * 300.0));
+  // lather sits proud of the coat. One bump, outside any branch: screen
+  // derivatives taken where neighbouring pixels branch apart are undefined,
+  // and some drivers then return noise.
+  float lh = 0.0;
+  // (bubbles fade out once they are smaller than a pixel, where they alias)
+  if (lather > 0.01) lh = lather * 0.0015 * fbm(vRest * 300.0) * (1.0 - smoothstep(0.6, 2.0, length(fwidth(vRest)) * 1000.0));
+  normal = bumpNormal(normal, h * fadeV + lh);
 }
 `;
 
@@ -546,6 +555,8 @@ void RE_Direct_Coat(const in IncidentLight directLight, const in vec3 geometryPo
     vec3 spec = 0.03 * r + 0.035 * trt * min(material.diffuseColor * 2.5, vec3(1.0));
     reflectedLight.directSpecular += gHair * gStrand * lit * spec * dl.color;
   }
+  // a half-float target overflows to Inf past 65504 and bloom would spread it
+  reflectedLight.directSpecular = min(reflectedLight.directSpecular, vec3(1e3));
 }
 #undef RE_Direct
 #define RE_Direct RE_Direct_Coat
@@ -567,8 +578,13 @@ const AO_MAIN = /* glsl */ `
 }
 `;
 
-export function createCoatMaterial(coatName = 'chestnut') {
-  const mat = new THREE.MeshPhysicalMaterial({
+// plain: the body colour on the same skinning, for browsers that report
+// made-up minimum limits (support.spoofedLimits), where the coat's shader
+// does not fit and the horse would not be drawn at all
+export function createCoatMaterial(coatName = 'chestnut', { plain = false } = {}) {
+  const mat = plain
+    ? new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.5, metalness: 0 })
+    : new THREE.MeshPhysicalMaterial({
     color: 0xffffff,
     roughness: 0.47,
     metalness: 0,
@@ -621,6 +637,13 @@ export function createCoatMaterial(coatName = 'chestnut') {
 
   mat.onBeforeCompile = (shader) => {
     Object.assign(shader.uniforms, u);
+    if (plain) {
+      shader.vertexShader = skinOnly(shader.vertexShader);
+      shader.fragmentShader = shader.fragmentShader
+        .replace('#include <common>', '#include <common>\nuniform vec3 uBody;')
+        .replace('#include <color_fragment>', '#include <color_fragment>\ndiffuseColor.rgb *= uBody;');
+      return;
+    }
     shader.vertexShader = corShader(
       shader.vertexShader
         .replace('#include <common>', '#include <common>\n' + VERT_PARS)
@@ -638,7 +661,7 @@ export function createCoatMaterial(coatName = 'chestnut') {
       .replace('#include <lights_physical_pars_fragment>', '#include <lights_physical_pars_fragment>\n' + COAT_LIGHT)
       .replace('#include <aomap_fragment>', AO_MAIN);
   };
-  mat.customProgramCacheKey = () => 'horse-coat-v11';
+  mat.customProgramCacheKey = () => (plain ? 'horse-coat-plain-v1' : 'horse-coat-v11');
   return mat;
 }
 
@@ -651,15 +674,20 @@ export function createCoatDepthMaterial(coat) {
   const mat = new THREE.MeshDepthMaterial();
   mat.onBeforeCompile = (shader) => {
     Object.assign(shader.uniforms, { uJiggle: u.uJiggle, uBoneQ: u.uBoneQ, uLbs: u.uLbs });
-    shader.vertexShader = corShader(
-      shader.vertexShader
-        .replace('#include <common>', '#include <common>\nuniform vec3 uJiggle;\nattribute vec3 restPos;')
-        .replace('#include <skinning_vertex>', '#include <skinning_vertex>\n' + JIGGLE),
-      BONE_DEFS.length,
-    );
+    shader.vertexShader = skinOnly(shader.vertexShader);
   };
   mat.customProgramCacheKey = () => 'horse-coat-depth-v1';
   return mat;
+}
+
+// the coat's skinning (centres of rotation) and jiggle without its other shaping
+function skinOnly(vs) {
+  return corShader(
+    vs
+      .replace('#include <common>', '#include <common>\nuniform vec3 uJiggle;\nattribute vec3 restPos;')
+      .replace('#include <skinning_vertex>', '#include <skinning_vertex>\n' + JIGGLE),
+    BONE_DEFS.length,
+  );
 }
 
 export function setCoat(mat, name) {
@@ -671,5 +699,5 @@ export function setCoat(mat, name) {
   u.uSkin.value.set(c.skin);
   u.uHoof.value.set(c.hoof);
   u.uDapple.value = c.dapple;
-  mat.sheenColor.set(c.sheen).multiplyScalar(0.55);
+  mat.sheenColor?.set(c.sheen).multiplyScalar(0.55);
 }
