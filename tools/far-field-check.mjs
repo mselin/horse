@@ -9,6 +9,9 @@
 // for each band it prints:
 //   L       mean luminance (Rec. 709 weights on the 0-255 display values) and the mean colour
 //   sd      standard deviation of the luminance: everything, gradients included
+//   tint    standard deviation of the balance of red and green, 100 (R - G) / (R + G + B):
+//           colour apart from brightness, such as stands and swales hundreds of metres
+//           across, which the three measures below are too small to see
 //   fine    mean difference between horizontally adjacent pixels: blade-scale texture
 //   mid     the same between adjacent 4x4 pixel blocks: clumps
 //   coarse  the same between adjacent 16x16 pixel blocks: stands, patches, gusts
@@ -26,6 +29,7 @@
 //            --frames dir (the frames as PNG files)   --no-run (stations only)
 //            --hide blades,combs (the plain without those layers, to compare a layer with
 //            what lies under it)
+//            --heading 25,155 (degrees between the view and the sun's bearing)
 //   CHROMIUM=/path/to/chromium uses that browser instead of Playwright's own.
 
 import { chromium } from 'playwright';
@@ -44,6 +48,7 @@ const [W, H] = opt('--size', '1280x720').split('x').map(Number);
 const DIST = opt('--dist', 'dist'), JSON_OUT = opt('--json', ''), FRAMES = opt('--frames', '');
 const RUN = !flag('--no-run');
 const HIDE = opt('--hide', '').split(',').filter(Boolean);
+const OFFS = opt('--heading', '25,155').split(',').map(Number);
 for (const h of HIDE) if (h !== 'blades' && h !== 'combs') throw new Error(`--hide takes blades and combs, not ${h}`);
 if (args.length) throw new Error(`unknown argument ${args[0]}`);
 
@@ -60,7 +65,7 @@ const STATIONS = [
 ];
 // degrees between the view and the sun's bearing: backlit grass and the haze's glow, or
 // front-lit grass near the shadow-hiding hotspot
-const HEADINGS = [{ name: 'toward the sun', off: 25 }, { name: 'away from the sun', off: 155 }];
+const HEADINGS = OFFS.map((off) => ({ name: off === 25 ? 'toward the sun' : off === 155 ? 'away from the sun' : `${off}° from the sun`, off }));
 const AHEAD = 6; // the camera stands this far from the (hidden) horse, looking away from it
 const EDGES = [3, 8, 16, 24, 32, 45, 60, 90, 180, 400, 1400]; // band edges, m
 const STEP = 2, PROFILE_TO = 120; // the profile in the JSON file: 2 m steps out to 120 m
@@ -111,7 +116,7 @@ function blockContrast(Y, dist, s, out, key) {
 }
 function measure(img, dist) {
   const Y = luminance(img), c = img.data;
-  const acc = EDGES.slice(1).map(() => ({ n: 0, y: 0, yy: 0, r: 0, g: 0, b: 0, f: 0, fn: 0 }));
+  const acc = EDGES.slice(1).map(() => ({ n: 0, y: 0, yy: 0, r: 0, g: 0, b: 0, t: 0, tt: 0, f: 0, fn: 0 }));
   const prof = Array.from({ length: Math.ceil(PROFILE_TO / STEP) }, () => ({ n: 0, y: 0, f: 0, fn: 0 }));
   for (let y = 0; y < H; y++)
     for (let x = 0; x < W; x++) {
@@ -124,13 +129,15 @@ function measure(img, dist) {
       }
       if (b < 0) continue;
       const a = acc[b];
-      a.n++; a.y += Y[i]; a.yy += Y[i] * Y[i]; a.r += c[i * 3]; a.g += c[i * 3 + 1]; a.b += c[i * 3 + 2];
+      const t = (100 * (c[i * 3] - c[i * 3 + 1])) / (c[i * 3] + c[i * 3 + 1] + c[i * 3 + 2] + 1);
+      a.n++; a.y += Y[i]; a.yy += Y[i] * Y[i]; a.r += c[i * 3]; a.g += c[i * 3 + 1]; a.b += c[i * 3 + 2]; a.t += t; a.tt += t * t;
       if (df >= 0) { a.f += df; a.fn++; }
     }
   const bands = acc.map((a, b) => ({
     from: EDGES[b], to: EDGES[b + 1], share: a.n / (W * H),
     L: a.n ? a.y / a.n : null, rgb: a.n ? [a.r / a.n, a.g / a.n, a.b / a.n] : null,
-    sd: a.n ? Math.sqrt(Math.max(a.yy / a.n - (a.y / a.n) ** 2, 0)) : null, fine: a.fn ? a.f / a.fn : null,
+    sd: a.n ? Math.sqrt(Math.max(a.yy / a.n - (a.y / a.n) ** 2, 0)) : null,
+    tint: a.n ? Math.sqrt(Math.max(a.tt / a.n - (a.t / a.n) ** 2, 0)) : null, fine: a.fn ? a.f / a.fn : null,
   }));
   blockContrast(Y, dist, 4, bands, 'mid');
   blockContrast(Y, dist, 16, bands, 'coarse');
@@ -153,12 +160,12 @@ function change(frames, dist) {
 const num = (v, w, digits = 1) => (v == null ? '-' : v.toFixed(digits)).padStart(w);
 function table(title, bands, still, run) {
   console.log(`\n${title}`);
-  console.log(`  band, m     frame   L   colour         sd   fine   mid  coarse${still ? '  still   run' : ''}`);
+  console.log(`  band, m     frame   L   colour         sd  tint   fine   mid  coarse${still ? '  still   run' : ''}`);
   bands.forEach((b, i) => {
     if (b.share < 0.002) return; // a sliver of the frame
     const rgb = b.rgb.map((v) => Math.round(v).toString().padStart(3)).join(' ');
     console.log(
-      `  ${`${b.from}-${b.to}`.padEnd(9)} ${num(b.share * 100, 5)} % ${num(b.L, 4, 0)}  ${rgb}  ${num(b.sd, 5)} ${num(b.fine, 6, 2)} ${num(b.mid, 5, 2)} ${num(b.coarse, 6, 2)}` +
+      `  ${`${b.from}-${b.to}`.padEnd(9)} ${num(b.share * 100, 5)} % ${num(b.L, 4, 0)}  ${rgb}  ${num(b.sd, 5)} ${num(b.tint, 5, 2)} ${num(b.fine, 6, 2)} ${num(b.mid, 5, 2)} ${num(b.coarse, 6, 2)}` +
         (still ? ` ${num(still[i], 6, 2)} ${num(run[i], 5, 2)}` : ''),
     );
   });

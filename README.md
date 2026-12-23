@@ -409,9 +409,11 @@ caps its specular light, so one bad pixel cannot spread into a block.
      blade stands through the face
    - the blades end raggedly at 26–31 / 37–44 / 45–53 m from the camera
      (`low` / `medium` / `high`): whole clumps sink, and small fan-shaped
-     clumps come up in their place. Blades thinner than a pixel are drawn
-     one pixel wide with matching coverage (alpha to coverage), so far grass
-     does not flicker
+     clumps come up in their place. Over the outer half of that reach a
+     blade's own colour and light go over to what the ground under it
+     shows, so the field has no edge where its texture stops. Blades
+     thinner than a pixel are drawn one pixel wide with matching coverage
+     (alpha to coverage), so far grass does not flicker
    - wherever the field thins out (past 8 m, at the ragged end, where the
      far clumps take over and where they end), each
      blade and clump has its own distance and grows out of the ground or
@@ -424,6 +426,12 @@ caps its specular light, so one bad pixel cannot spread into a block.
      drifting cloud shadows out to the horizon. Out to about 50 / 70 / 85 m
      from the camera, the fan-shaped clumps stand on it, so that band has upright
      texture too; seen from high above they give way to the ground
+   - the lie of the land: stands of bronze bluestem and greener swales,
+     hundreds of metres across and fixed to the ground, tint the ground,
+     the far clumps and the blades alike and run up onto the foot of the
+     hills. `node tools/far-field-check.mjs` measures how even the field is
+     from near to far: contrast, colour spread and shimmer per band of
+     ground distance (`docs/research/far-field.md`, "What was built")
    - grassy hills with darker draws and brush, paler crests and the same
      cloud shadows, and a fringe of grass and rounded bushes standing on
      their skylines; one haze for everything, thinner with height and

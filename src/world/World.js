@@ -48,6 +48,10 @@ vec3 wCanopy(float big, float patchN){
   vec3 c = mix(vec3(0.4, 0.3, 0.13), vec3(0.56, 0.43, 0.2), big) * mix(0.72, 1.0, smoothstep(0.15, 0.5, patchN));
   return mix(c, vec3(0.19, 0.22, 0.07), smoothstep(0.55, 0.8, patchN) * 0.5);
 }
+// The lie of the land, hundreds of metres across, as on the hills: 1 in a stand of bronze
+// bluestem, -1 in a greener swale. The ground, the far clumps and the blades all take it.
+float wLand(vec2 wp){ float m = wFbm3(wp * 0.004 + 42.5); return smoothstep(0.56, 0.68, m) - smoothstep(0.4, 0.28, m); }
+vec3 wLandCol(vec3 c, float l){ return mix(mix(c, vec3(0.42, 0.22, 0.11), 0.45 * max(l, 0.0)), vec3(0.13, 0.14, 0.05), 0.5 * max(-l, 0.0)); }
 // wClump: clumps and stands of 1-9 m in it, lighter and darker (-0.6..0.6); each size fades
 // out before it gets smaller than a few pixels, so it never shimmers (fp: the ground a pixel
 // spans, in metres).
@@ -233,6 +237,9 @@ vec3 hillColor(vec2 hp, vec3 wpos, float fold, out float brush) {
   // the plain's canopy colours, with stands of bronze bluestem
   vec3 c = mix(vec3(0.4, 0.3, 0.13), vec3(0.56, 0.43, 0.2), smoothstep(0.3, 0.7, n));
   c = mix(c, vec3(0.42, 0.22, 0.11), smoothstep(0.58, 0.72, sp) * 0.45);
+  // the plain's own stands and swales run up onto the foot of the hills, so none ends in a line there
+  float lf = 1.0 - smoothstep(180.0, 320.0, length(hp));
+  if (lf > 0.0) c = wLandCol(c, wLand(wpos.xz) * lf);
   // draws: denser, greener grass and brush; crests: short, pale grass
   float draw = smoothstep(0.1, 0.7, fold + 0.4 * (sp - 0.5));
   c = mix(c, vec3(0.13, 0.14, 0.05), draw * 0.7);
@@ -421,13 +428,13 @@ export class World {
             c *= mix(1.0, 0.78 + 0.44 * straw, 1.0 - smoothstep(3.0, 10.0, camD));
           }
           // seen from afar the ground is the tops of the grass: golden, in big patches
-          vec3 canopy = wCanopy(wBig(wp), patchN);
+          vec2 fw = fwidth(wp);
+          vec3 canopy = wLandCol(wCanopy(wBig(wp), patchN), wLand(wp) * (1.0 - smoothstep(20.0, 70.0, max(fw.x, fw.y))));
           // how much of the soil shows between the blades: less at grazing angles (Beer-Lambert gap fraction)
           float gap = exp(-1.1 * dens / max(normalize(cameraPosition - vWPos).y, 0.03));
           gCover = max(1.0 - gap, far);
           c = mix(c, canopy, gCover);
           // past the blades, clumps and stands of 1-9 m keep the texture going
-          vec2 fw = fwidth(wp);
           c *= 1.0 + 0.5 * wClump(wp, max(fw.x, fw.y)) * smoothstep(3.0, 16.0, camD);
           // gusts lay the grass over and show its paler side (the same gusts as the blades);
           // far away, long slow waves across the wind as well, lighter where the grass
@@ -709,7 +716,8 @@ export class World {
           vGInfo = vec4(kind, rb, aMeta.w, gust);
           vWPos = gp;
           // the ground's colour here, for the far blades that take it (the fragment shader): wBig
-          // in 31 steps of 2, plus the ground's clump shading (0.7-1.3), in one number
+          // in 31 steps of 2, plus the ground's clump shading (0.7-1.3), in one number; the
+          // lie of the land is added to it below, in steps of 64
           float gw = 1.0;
           if (dcam > 0.38 * uEdge) {
             // the ground a pixel spans here, as the ground's own shader finds it with fwidth:
@@ -719,6 +727,8 @@ export class World {
             vec2 cu = abs(cv.xz) / dcam;
             gw = 2.0 * floor(31.0 * wBig(wpos)) + 1.0 + 0.5 * wClump(wpos, max(pa * cu.y + pl * cu.x, pa * cu.x + pl * cu.y));
           }
+          // and the lie of the land (wLand), for every blade, in 63 steps of 64
+          gw += 64.0 * floor(31.0 * wLand(wpos) + 31.5);
           // x: far away, light the grass like the ground under it;
           // y: sunlight left at this height after passing through the grass above (Beer-Lambert)
           vGUp = vec4(0.25 + 0.6 * smoothstep(4.0, 26.0, dcam), exp(-0.35 * dens * (1.0 - t) / max(uSunSin, 0.1)), patchN, gw);`
@@ -756,6 +766,9 @@ export class World {
           vec3 col = mix(low, mix(mid, tip, smoothstep(0.35, 1.0, t)), smoothstep(0.0, 0.4, t));
           float green = smoothstep(0.5, 0.75, vGUp.z) * (0.4 + 0.6 * cr) * (1.0 - 0.75 * t);
           col = mix(col, vec3(0.13, 0.18, 0.04) * (0.8 + 0.4 * rb), green * 0.8);
+          float gl = floor(vGUp.w / 64.0), gb = vGUp.w - 64.0 * gl;
+          gl = gl / 31.0 - 1.0;
+          col = wLandCol(col, gl);
           if (kind > 0.5) {
             vec3 stem = mix(vec3(0.42, 0.32, 0.15), vec3(0.58, 0.46, 0.24), rb);
             vec3 head = kind > 1.5
@@ -774,8 +787,8 @@ export class World {
           float camD = length(vWPos.xz - cameraPosition.xz);
           gOwn = 1.0 - smoothstep(0.4, 0.82, camD / uEdge);
           gFar = smoothstep(6.0, 38.0, camD);
-          float cm = mod(vGUp.w, 2.0);
-          diffuseColor.rgb = mix(wCanopy((vGUp.w - cm) / 62.0, vGUp.z) * cm * (1.0 + 0.16 * vGInfo.w), col, gOwn);
+          float cm = mod(gb, 2.0);
+          diffuseColor.rgb = mix(wLandCol(wCanopy((gb - cm) / 62.0, vGUp.z), gl) * cm * (1.0 + 0.16 * vGInfo.w), col, gOwn);
           diffuseColor.a = max(vCov, 0.25);
           gAO = contactAO(vWPos);`
         )
@@ -877,13 +890,13 @@ export class World {
   }
 
   // Past the blades: grass clumps as camera-facing "combs" (a low body with five
-  // spikes), from where the blades drop out to a ragged edge at about 43-56 m. Seen
-  // at a grazing angle, they give that band the upright, broken texture of grass,
-  // which the flat ground cannot. They share the blades' tile wrap, ragged edge,
-  // patches, wind and light, and take the colours of the ground's canopy, so they
-  // melt into it where they end.
+  // spikes), from where the blades drop out (medium: 37-44 m) to a ragged edge of their
+  // own (medium: 53-69 m; low 38-49 m, high 65-84 m). Seen at a grazing angle, they give
+  // that band the upright, broken texture of grass, which the flat ground cannot. They
+  // share the blades' tile wrap, ragged edge, patches, wind and light, and take the colours
+  // of the ground's canopy, so they melt into it where they end.
   buildFarGrass() {
-    const REACH = 1.6 * this.opts.grassReach; // scale of the clumps' reach from the camera (medium 55-69 m)
+    const REACH = 1.6 * this.opts.grassReach; // scale of the clumps' reach from the camera: they end at 0.74-0.96 of it
     const RC = Math.round(0.6 * REACH); // tile half-size, 0.75 of it ahead of the camera
     const COUNT = Math.round(2.2 * 4 * RC * RC); // 2.2 per square metre
     // a fan: narrow at the base, splayed at the tips, so no clump shows a long flat bottom edge.
@@ -987,7 +1000,7 @@ export class World {
           // they stand on and show only as texture: darker deep in the clump, paler at the tips
           vec3 objectNormal = vec3(0.0, 1.0, 0.0);
           // the ground's canopy colour here; darker low in the clump, paler tips, one clump in eight bronze
-          vec3 canopy = wCanopy(wBig(wpos), patchN);
+          vec3 canopy = wLandCol(wCanopy(wBig(wpos), patchN), wLand(wpos));
           float cr = fract(rnd * 5.17);
           vec3 tip = mix(canopy * 1.2, mix(vec3(0.6, 0.45, 0.2), vec3(0.74, 0.6, 0.34), cr), 0.3);
           tip = mix(tip, vec3(0.36, 0.15, 0.07), 0.35 * step(0.88, fract(cr * 7.31)));
