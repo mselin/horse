@@ -7,17 +7,16 @@ built" table in `docs/MOTION-NOTES.md`; the roadmap is the realism checklist
 and "Known gaps" at the end of `docs/MOTION-NOTES.md`.
 
 ## Task
-Then continue improving
+Continue improving
 
-(2026-12-23, said right after the owner's "Yes" merged the far-field research, #48, as 0fe6542. Read as: start on that report's first proposals, in its order: the evidence set (0), then the blade contrast fade (1) and the far-plain structure (2) judged against it, with the near plane (6) riding along. Branch `far-field` from main 0fe6542. It does not authorize a merge: open a PR, wait for green, then ask.)
+(2026-12-23, the owner's reply to "Should I go on with the next grass and landscape improvements?", after #49 was merged as cb4889a. Read as: the far-field report's next proposals, in this order: the far combs against their absence (3), the pale hills (5), the haze colours against the sky (4). Branch `far-horizon` from main cb4889a. It does not authorize a merge: open a PR, wait for green, then ask.)
 
 ## Plan
-1. Evidence set (proposal 0), the part a container can do: `tools/far-field-check.mjs` renders fixed camera stations (1.6 m, 12 m, 25 m up; toward and away from the sun) on all three qualities and three times of day, plus a standing and a forward frame sequence, and prints per band of ground distance the luminance, fine, mid and coarse contrast and the frame-to-frame change. **Done (59bbe6d); main measured (see Verification); the numbers go into the research document in step 6.** Frame times on a real GPU and a phone cannot be taken here.
-2. Blade fade into the ground (proposal 1; `GROUND_FN`, `GRASS_LIGHT`, `buildGrass` in `src/world/World.js`; the `grade` pass in `src/main.js`): over 0.4-0.82 of the reach a blade's colour and light go over to what the ground under it shows, through functions the ground, the combs and the blades now share (`wBig`, `wCanopy`, `wClump`, `wCanopyLit`); the `grade` pass writes alpha 1. Check: fine contrast falls as a ramp to the plain's level at the blades' end, nothing rises, the pop check prints what it printed on main. **Done, see Verification.**
-3. Far-plain structure (proposal 2; `wLand`, `wLandCol` in `GROUND_FN`, used by the ground, the combs, the blades and `hillColor`): stands of bronze bluestem and greener swales 60-250 m across. Check: `sd` and `tint` past the blades' end rise, `still` and `run` do not, no edge at the hills' foot. **Done, see Established and Verification.** (`coarse` cannot see a pattern this broad; the tool got a `tint` column for it.)
-4. Near plane (proposal 6; `src/main.js:118`) and the two stale comments in `buildFarGrass`. **Done: the comments are fixed; the near plane was measured and stays at 0.05 m (Dead ends).**
-5. Verify: `npm run test:motion`, `test:adaptive`, `build`, `test:size`, the smoke test, html-validate. **Done, all pass (see Verification); the two smoke baselines are renewed for the new look.**
-6. Docs (README grass section and the new tool, statuses in `docs/IMPROVEMENTS.md`, results in `docs/research/far-field.md`, this file): **done.** Pushed, PR #49 opened, checks green: **done.** Merging waits for the owner's word.
+1. Combs against their absence (proposal 3; `buildFarGrass` in `src/world/World.js`): `far-field-check.mjs` with and without `--hide combs` on all three qualities, eye and rise stations, several headings and times, the 12 m/s sequences, and frames side by side. Check: a decision with numbers (retire, keep or rework); if retired, the bytes returned by `npm run test:size`, the triangle count, and `grass-pop-check` adapted. **Not started.**
+2. Pale hills (proposal 5; hill material, haze, `scene.environmentIntensity`): switch the environment light, the haze and the cloud shadows off in turn and compare the hills' colour against distance with the haze formula (11 % at 180 m to 61 % at 1.4 km); then set the amount on purpose. Check: the cause named with numbers, frames before and after at three times of day. **Not started.**
+3. Haze against the sky (proposal 4; `setTimeOfDay`): at each time-of-day preset and eight bearings, the last ground row and the hill crests against the sky row above them. Change the code only if a fault shows and the bytes fit (0.7 kB free before step 1). **Not started.**
+4. Verify: `npm run test:motion`, `test:adaptive`, `build`, `test:size`, the smoke test (baselines renewed if the look changes on purpose), html-validate, `grass-pop-check`, link check. **Not started.**
+5. Docs (README, `docs/IMPROVEMENTS.md` statuses, `docs/research/far-field.md` results, this file), push, PR, wait for green, ask before merging. **Not started.**
 
 ## Established
 
@@ -83,9 +82,8 @@ Then continue improving
 
 ## Changes
 
-- `far-field` (from `main` 0fe6542): `tools/far-field-check.mjs` (59bbe6d); the blade fade, the alpha fix and the tool's `--hide` (e46b246); the land pattern on ground, combs, blades and the hills' foot (`src/world/World.js`), the comb comments, the tool's `tint` column and `--heading`, and the docs (README grass section, `docs/IMPROVEMENTS.md` statuses, `docs/research/far-field.md` "What was built"), committed in 3a6ed55; the renewed smoke baselines (`tests/baselines/2-computer.png`, `3-phone.png`) with this file.
-- PR #49 (`far-field` → `main`): https://github.com/mselin/horse/pull/49. Open; merge only when the owner says so.
-- Merged: #48 far-field research (0fe6542; documents only), #45 hoofbeat volume and adaptive resolution, #47 Firefox fixes, #46 page icon, #44 grazing, #43 chunked grass and earlier; details in git.
+- `far-horizon` (from `main` cb4889a): this task; nothing committed yet.
+- Merged: #49 far grass (cb4889a: the far-field tool, the blade fade, the alpha fix, the land pattern), #48 far-field research (0fe6542; documents only), #45 hoofbeat volume and adaptive resolution, #47 Firefox fixes, #46 page icon, #44 grazing, #43 chunked grass and earlier; details in git.
 
 ## Verification
 
@@ -129,9 +127,9 @@ Then continue improving
 
 ## Next
 
-If PR #49 is still open: it is green; ask the owner before merging (`mergeable_state` must be clean; merge commit; then wait for `main`'s four checks, "Publish the horse" included). After it is merged, start the next task on a new branch from `main`.
+Plan step 1: build main (`npm run build`), then `CHROMIUM=/opt/pw-browsers/chromium node tools/far-field-check.mjs --json a.json --frames dirA` and the same with `--hide combs`; compare per band with `python3 $S/ffj.py a.json b.json` and look at eye-height frames side by side at the combs' band (38-84 m by quality).
 
-Candidate next tasks, from the research file's table: proposal 3 (do the combs earn their place? `--hide combs` gives the comparison), 4 (haze colours from the sky), 5 (the pale hills; try `scene.environmentIntensity = 0` first), 7 (the blade program in 8 varying rows); frame times on a real GPU and a phone for all of it; the owner's choice between a flat prairie and rolling ground (proposal 9). Only 0.7 kB of the JS budget is free.
+Candidates after this task: proposal 7 (the blade program in 8 varying rows, so the grass draws in Firefox with resist-fingerprinting); frame times on a real GPU and a phone; the owner's choice between a flat prairie and rolling ground (proposal 9).
 
 ## Subagent files
 
