@@ -24,6 +24,8 @@
 //            --size 1280x720             --dist dist (the build to serve)
 //            --json file (every number, and "fine" and L in 2 m steps)
 //            --frames dir (the frames as PNG files)   --no-run (stations only)
+//            --hide blades,combs (the plain without those layers, to compare a layer with
+//            what lies under it)
 //   CHROMIUM=/path/to/chromium uses that browser instead of Playwright's own.
 
 import { chromium } from 'playwright';
@@ -41,6 +43,8 @@ const TIMES = opt('--time', '0.045,0.25,0.5').split(',').map(Number);
 const [W, H] = opt('--size', '1280x720').split('x').map(Number);
 const DIST = opt('--dist', 'dist'), JSON_OUT = opt('--json', ''), FRAMES = opt('--frames', '');
 const RUN = !flag('--no-run');
+const HIDE = opt('--hide', '').split(',').filter(Boolean);
+for (const h of HIDE) if (h !== 'blades' && h !== 'combs') throw new Error(`--hide takes blades and combs, not ${h}`);
 if (args.length) throw new Error(`unknown argument ${args[0]}`);
 
 const PORT = 4175, BASE = `http://127.0.0.1:${PORT}/`;
@@ -179,12 +183,14 @@ try {
     await page.goto(`${BASE}?quality=${quality}&sim=1&gait=0&freeze&still&flies=0`);
     await page.waitForFunction(() => window.__stillDone === true, null, { timeout: 600000 });
     // the page's own loop has stopped (?still); from here every frame is rendered on request
-    const info = await page.evaluate(() => {
+    const info = await page.evaluate((hide) => {
       const a = window.__app, grade = a.composer.passes.find((p) => p.uniforms && p.uniforms.uGrain);
       grade.uniforms.uGrain.value = 0;
       grade.uniforms.uVignette.value = 0;
       a.horse.group.visible = false;
       a.hair.group.visible = false;
+      if (hide.includes('blades')) a.world.grass.visible = false;
+      if (hide.includes('combs')) a.world.farGrass.visible = false;
       const at = a.horse.group.position.clone();
       window.__far = {
         time(t) {
@@ -208,7 +214,7 @@ try {
         },
       };
       return { reach: a.world.grassField.REACH, w: a.renderer.domElement.width, h: a.renderer.domElement.height };
-    });
+    }, HIDE);
     if (info.w !== W || info.h !== H) throw new Error(`the canvas is ${info.w}x${info.h}, not ${W}x${H}`);
     const ends = `blades end at ${(0.82 * info.reach).toFixed(0)}-${(0.97 * info.reach).toFixed(0)} m`;
     const shot = async (st, bearing, ahead, time, file) => {

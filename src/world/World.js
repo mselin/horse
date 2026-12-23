@@ -40,6 +40,43 @@ float wFbm(vec2 p){ float s=0.0, a=0.5; for(int i=0;i<5;i++){ s+=a*wNoise(p); p*
 float wFbm3(vec2 p){ float s=0.0, a=0.5; for(int i=0;i<3;i++){ s+=a*wNoise(p); p*=2.07; a*=0.5; } return s * 1.107; }
 // brighter where the view is straight down-sun (the shadow-hiding hotspot)
 float wHot(vec3 v, vec3 l){ float cg = dot(v, l); return 1.0 + 0.3 / (1.0 + sqrt(max(1.0 - cg, 0.0) / max(1.0 + cg, 1e-4)) / 0.06); }
+// The grass seen from afar, as the far ground, the far clumps and the last of the blades
+// show it. wBig: where it stands golden in big patches. wCanopy: its colour, paler where it
+// grows thin and greener where it is moist (patchN: wFbm3(wp * 0.08), as the blades have it).
+float wBig(vec2 wp){ return smoothstep(0.3, 0.7, wFbm(wp * 0.012 + 7.0)); }
+vec3 wCanopy(float big, float patchN){
+  vec3 c = mix(vec3(0.4, 0.3, 0.13), vec3(0.56, 0.43, 0.2), big) * mix(0.72, 1.0, smoothstep(0.15, 0.5, patchN));
+  return mix(c, vec3(0.19, 0.22, 0.07), smoothstep(0.55, 0.8, patchN) * 0.5);
+}
+// wClump: clumps and stands of 1-9 m in it, lighter and darker (-0.6..0.6); each size fades
+// out before it gets smaller than a few pixels, so it never shimmers (fp: the ground a pixel
+// spans, in metres).
+float wClump(vec2 wp, float fp){
+  return (wNoise(wp * 0.8 + 3.1) - 0.5) * (1.0 - smoothstep(0.12, 0.35, fp * 0.8))
+       + (wNoise(wp * 0.33 + 9.7) - 0.5) * (1.0 - smoothstep(0.12, 0.35, fp * 0.33)) * 0.8
+       + (wNoise(wp * 0.11 + 1.3) - 0.5) * (1.0 - smoothstep(0.12, 0.35, fp * 0.11)) * 0.6;
+}
+// wCanopyLit: the sunlight it sends back (before the Lambert 1/pi), standing for a tangle of
+// straw and grass rather than flat earth: its blades face every way, so a low sun still
+// lights it and a high sun lights it a little less than bare ground.
+// far: 1 where the surface stands for a whole canopy seen from afar; glow: scales the glow toward the sun
+vec3 wCanopyLit(vec3 c, vec3 n, vec3 v, vec3 l, float far, float glow){
+  float nlUp = saturate(dot(n, l));
+  vec3 sv = v - n * dot(v, n);
+  vec3 lt = l - n * dot(l, n);
+  float lh = length(lt);
+  float ca = dot(sv, lt) / max(length(sv) * lh, 1e-4);
+  float nlV = lh * (0.25 + 0.3925 * ca + 0.1425 * ca * ca);
+  float kUp = pow(1.0 - saturate(dot(v, n)), 2.0);
+  float irr = 0.3 + 0.5 * mix(nlUp, nlV, kUp);
+  // looking toward the sun, the grass glows with the light coming through it (as the blades do)
+  float fwd = pow(saturate(dot(-v, l)), 5.0) * 1.6;
+  // a canopy is brighter seen edge-on than from above (the "bowl" of grassland
+  // reflectance models): 1 at the angle the blades end, 0.82 on a slope facing
+  // the viewer, 1.1 at the horizon
+  float bowl = mix(1.0, pow(saturate(dot(n, v)) + 0.1, -0.22) * 0.668, far);
+  return irr * c * bowl + (c * c * 2.2 + c * 0.25) * fwd * 0.8 * glow;
+}
 `;
 
 // Grass and far combs grow out of the ground and sink into it instead of popping
@@ -66,11 +103,16 @@ float grassEnd(vec2 wpos){ return uEdge * (0.97 - 0.15 * wNoise(wpos * 0.09)); }
 // Lighting for thin grass blades (replaces Lambert's direct term): diffuse on
 // the lit side, light through the blade from behind, a bright forward glow
 // when looking toward the sun, and a faint waxy sheen. directLight.color
-// already carries the shadow.
+// already carries the shadow. Over the far half of their reach the blades give
+// this up for the ground's light (and its colour, in the blades' colour code):
+// the field then loses its texture before it loses its blades, and no line
+// shows where they end against the plain, which has none.
 const GRASS_LIGHT = /* glsl */ `
 varying vec3 vViewPosition;
 struct LambertMaterial { vec3 diffuseColor; float specularStrength; };
 float gAO = 1.0; // sky light the horse leaves (contactAO)
+float gOwn = 1.0; // how much of its own colour and light a blade keeps: 0 where it is lit as the ground
+float gFar = 0.0; // as the ground's (CANOPY_LIGHT)
 void RE_Direct_Lambert(const in IncidentLight directLight, const in vec3 geometryPosition, const in vec3 geometryNormal, const in vec3 geometryViewDir, const in vec3 geometryClearcoatNormal, const in LambertMaterial material, inout ReflectedLight reflectedLight) {
   float nl = dot(geometryNormal, directLight.direction);
   vec3 c = material.diffuseColor;
@@ -83,20 +125,20 @@ void RE_Direct_Lambert(const in IncidentLight directLight, const in vec3 geometr
   vec3 hv = normalize(directLight.direction + geometryViewDir);
   float sheen = pow(saturate(dot(geometryNormal, hv)), 20.0) * 0.12 * vGH;
   // vGUp.y: share of the sunlight that gets this far down into the grass
-  float sun = vGUp.y * wHot(geometryViewDir, directLight.direction);
-  reflectedLight.directDiffuse += sun * directLight.color * (BRDF_Lambert(lit + through * (back + fwd) * thinTip) + sheen);
+  vec3 e = vGUp.y * (BRDF_Lambert(lit + through * (back + fwd) * thinTip) + sheen);
+  if (gOwn < 1.0) e = mix(BRDF_Lambert(wCanopyLit(c, geometryNormal, geometryViewDir, directLight.direction, gFar, 1.0)), e, gOwn);
+  reflectedLight.directDiffuse += wHot(geometryViewDir, directLight.direction) * directLight.color * e;
 }
 void RE_IndirectDiffuse_Lambert(const in vec3 irradiance, const in vec3 geometryPosition, const in vec3 geometryNormal, const in vec3 geometryViewDir, const in vec3 geometryClearcoatNormal, const in LambertMaterial material, inout ReflectedLight reflectedLight) {
   // less of the sky reaches the base of the clump
-  reflectedLight.indirectDiffuse += gAO * irradiance * BRDF_Lambert(material.diffuseColor) * mix(0.5, 1.0, smoothstep(0.0, 0.6, vGH));
+  reflectedLight.indirectDiffuse += gAO * irradiance * BRDF_Lambert(material.diffuseColor) * (1.0 - 0.5 * gOwn * (1.0 - smoothstep(0.0, 0.6, vGH)));
 }
 #define RE_Direct RE_Direct_Lambert
 #define RE_IndirectDiffuse RE_IndirectDiffuse_Lambert
 `;
 
-// Lighting for the ground, which stands for a tangle of straw and grass rather
-// than flat earth: its blades face every way, so a low sun still lights it and
-// a high sun lights it a little less than bare ground.
+// Lighting for the ground and whatever else stands for the grass seen from afar
+// (wCanopyLit in GROUND_FN).
 const CANOPY_LIGHT = /* glsl */ `
 varying vec3 vViewPosition;
 struct LambertMaterial { vec3 diffuseColor; float specularStrength; };
@@ -106,23 +148,7 @@ float gCloud = 1.0; // sunlight left under the cloud shadows
 float gGlow = 1.0; // scales the glow toward the sun (more where the grass stands thin against the sky)
 float gAO = 1.0; // sky light the horse leaves (contactAO; near ground only)
 void RE_Direct_Lambert(const in IncidentLight directLight, const in vec3 geometryPosition, const in vec3 geometryNormal, const in vec3 geometryViewDir, const in vec3 geometryClearcoatNormal, const in LambertMaterial material, inout ReflectedLight reflectedLight) {
-  vec3 c = material.diffuseColor;
-  vec3 L = directLight.direction;
-  float nlUp = saturate(dot(geometryNormal, L));
-  vec3 sv = geometryViewDir - geometryNormal * dot(geometryViewDir, geometryNormal);
-  vec3 lt = L - geometryNormal * dot(L, geometryNormal);
-  float lh = length(lt);
-  float ca = dot(sv, lt) / max(length(sv) * lh, 1e-4);
-  float nlV = lh * (0.25 + 0.3925 * ca + 0.1425 * ca * ca);
-  float kUp = pow(1.0 - saturate(dot(geometryViewDir, geometryNormal)), 2.0);
-  float irr = 0.3 + 0.5 * mix(nlUp, nlV, kUp);
-  // looking toward the sun, the grass glows with the light coming through it (as the blades do)
-  float fwd = pow(saturate(dot(-geometryViewDir, directLight.direction)), 5.0) * 1.6;
-  // a canopy is brighter seen edge-on than from above (the "bowl" of grassland
-  // reflectance models): 1 at the angle the blades end, 0.82 on a slope facing
-  // the viewer, 1.1 at the horizon
-  float bowl = mix(1.0, pow(saturate(dot(geometryNormal, geometryViewDir)) + 0.1, -0.22) * 0.668, gFar);
-  vec3 e = irr * c * bowl + (c * c * 2.2 + c * 0.25) * fwd * 0.8 * gCover * gGlow;
+  vec3 e = wCanopyLit(material.diffuseColor, geometryNormal, geometryViewDir, directLight.direction, gFar, gCover * gGlow);
   reflectedLight.directDiffuse += gCloud * wHot(geometryViewDir, directLight.direction) * directLight.color * BRDF_Lambert(e);
 }
 void RE_IndirectDiffuse_Lambert(const in vec3 irradiance, const in vec3 geometryPosition, const in vec3 geometryNormal, const in vec3 geometryViewDir, const in vec3 geometryClearcoatNormal, const in LambertMaterial material, inout ReflectedLight reflectedLight) {
@@ -395,21 +421,14 @@ export class World {
             c *= mix(1.0, 0.78 + 0.44 * straw, 1.0 - smoothstep(3.0, 10.0, camD));
           }
           // seen from afar the ground is the tops of the grass: golden, in big patches
-          float big = wFbm(wp * 0.012 + 7.0);
-          vec3 canopy = mix(vec3(0.4, 0.3, 0.13), vec3(0.56, 0.43, 0.2), smoothstep(0.3, 0.7, big)) * mix(0.72, 1.0, dens);
-          canopy = mix(canopy, vec3(0.19, 0.22, 0.07), smoothstep(0.55, 0.8, patchN) * 0.5);
+          vec3 canopy = wCanopy(wBig(wp), patchN);
           // how much of the soil shows between the blades: less at grazing angles (Beer-Lambert gap fraction)
           float gap = exp(-1.1 * dens / max(normalize(cameraPosition - vWPos).y, 0.03));
           gCover = max(1.0 - gap, far);
           c = mix(c, canopy, gCover);
-          // past the blades, clumps and stands of 1-9 m keep the texture going;
-          // each size fades out before it gets smaller than a few pixels, so it never shimmers
+          // past the blades, clumps and stands of 1-9 m keep the texture going
           vec2 fw = fwidth(wp);
-          float fp = max(fw.x, fw.y);
-          float cl = (wNoise(wp * 0.8 + 3.1) - 0.5) * (1.0 - smoothstep(0.12, 0.35, fp * 0.8))
-                   + (wNoise(wp * 0.33 + 9.7) - 0.5) * (1.0 - smoothstep(0.12, 0.35, fp * 0.33)) * 0.8
-                   + (wNoise(wp * 0.11 + 1.3) - 0.5) * (1.0 - smoothstep(0.12, 0.35, fp * 0.11)) * 0.6;
-          c *= 1.0 + 0.5 * cl * smoothstep(3.0, 16.0, camD);
+          c *= 1.0 + 0.5 * wClump(wp, max(fw.x, fw.y)) * smoothstep(3.0, 16.0, camD);
           // gusts lay the grass over and show its paler side (the same gusts as the blades);
           // far away, long slow waves across the wind as well, lighter where the grass
           // leans away from the viewer and darker where it leans toward them
@@ -566,7 +585,8 @@ export class World {
           uniform float uSunSin, uPx;
           varying float vGH, vCov;
           varying vec4 vGInfo;
-          varying vec3 vGUp, vGFace, vGRound;
+          varying vec4 vGUp;
+          varying vec3 vGFace, vGRound;
           varying vec3 vWPos;
           ${GROUND_FN}
           ${FADE_FN}
@@ -688,18 +708,31 @@ export class World {
           vGH = t;
           vGInfo = vec4(kind, rb, aMeta.w, gust);
           vWPos = gp;
+          // the ground's colour here, for the far blades that take it (the fragment shader): wBig
+          // in 31 steps of 2, plus the ground's clump shading (0.7-1.3), in one number
+          float gw = 1.0;
+          if (dcam > 0.38 * uEdge) {
+            // the ground a pixel spans here, as the ground's own shader finds it with fwidth:
+            // pa across the line of sight, pl along it (longer, as it meets the ground at a low angle)
+            vec3 cv = vec3(wpos.x, 0.0, wpos.y) - cameraPosition;
+            float pa = uPx * length(cv), pl = pa * length(cv) / max(abs(cv.y), 0.05);
+            vec2 cu = abs(cv.xz) / dcam;
+            gw = 2.0 * floor(31.0 * wBig(wpos)) + 1.0 + 0.5 * wClump(wpos, max(pa * cu.y + pl * cu.x, pa * cu.x + pl * cu.y));
+          }
           // x: far away, light the grass like the ground under it;
           // y: sunlight left at this height after passing through the grass above (Beer-Lambert)
-          vGUp = vec3(0.25 + 0.6 * smoothstep(4.0, 26.0, dcam), exp(-0.35 * dens * (1.0 - t) / max(uSunSin, 0.1)), patchN);`
+          vGUp = vec4(0.25 + 0.6 * smoothstep(4.0, 26.0, dcam), exp(-0.35 * dens * (1.0 - t) / max(uSunSin, 0.1)), patchN, gw);`
         )
         .replace('#include <begin_vertex>', 'vec3 transformed = gp - vec3(morg.x, 0.0, morg.y);');
       sh.fragmentShader = sh.fragmentShader
         .replace(
           '#include <common>',
           `#include <common>
+          uniform float uEdge;
           varying float vGH, vCov;
           varying vec4 vGInfo;
-          varying vec3 vGUp, vGFace, vGRound;
+          varying vec4 vGUp;
+          varying vec3 vGFace, vGRound;
           varying vec3 vWPos;
           ${HAZE_PARS}
           ${GROUND_FN}
@@ -736,7 +769,13 @@ export class World {
           col *= mix(0.8, 1.0, smoothstep(0.0, 0.5, t));
           // gusts lay the blades over and show their paler sides
           col *= 1.0 + 0.18 * vGInfo.w * t;
-          diffuseColor.rgb = col;
+          // from 0.4 of their reach to where the first of them end, the blades take the colour of
+          // the ground they stand on and its light (GRASS_LIGHT)
+          float camD = length(vWPos.xz - cameraPosition.xz);
+          gOwn = 1.0 - smoothstep(0.4, 0.82, camD / uEdge);
+          gFar = smoothstep(6.0, 38.0, camD);
+          float cm = mod(vGUp.w, 2.0);
+          diffuseColor.rgb = mix(wCanopy((vGUp.w - cm) / 62.0, vGUp.z) * cm * (1.0 + 0.16 * vGInfo.w), col, gOwn);
           diffuseColor.a = max(vCov, 0.25);
           gAO = contactAO(vWPos);`
         )
@@ -745,7 +784,7 @@ export class World {
           `#include <normal_fragment_begin>
           vec3 upV = normalize((viewMatrix * vec4(0.0, 1.0, 0.0, 0.0)).xyz);
           normal = normalize(vGFace * faceDirection + vGRound + 1e-4 * upV);
-          normal = normalize(mix(normal, upV, vGUp.x) + 1e-4 * upV);`
+          normal = normalize(mix(normal, upV, max(vGUp.x, 1.0 - gOwn)) + 1e-4 * upV);`
         );
     };
     // alpha to coverage (the scene target has 4 samples): a blade narrower than a pixel
@@ -948,9 +987,7 @@ export class World {
           // they stand on and show only as texture: darker deep in the clump, paler at the tips
           vec3 objectNormal = vec3(0.0, 1.0, 0.0);
           // the ground's canopy colour here; darker low in the clump, paler tips, one clump in eight bronze
-          float big = wFbm(wpos * 0.012 + 7.0);
-          vec3 canopy = mix(vec3(0.4, 0.3, 0.13), vec3(0.56, 0.43, 0.2), smoothstep(0.3, 0.7, big)) * mix(0.72, 1.0, dens);
-          canopy = mix(canopy, vec3(0.19, 0.22, 0.07), smoothstep(0.55, 0.8, patchN) * 0.5);
+          vec3 canopy = wCanopy(wBig(wpos), patchN);
           float cr = fract(rnd * 5.17);
           vec3 tip = mix(canopy * 1.2, mix(vec3(0.6, 0.45, 0.2), vec3(0.74, 0.6, 0.34), cr), 0.3);
           tip = mix(tip, vec3(0.36, 0.15, 0.07), 0.35 * step(0.88, fract(cr * 7.31)));
