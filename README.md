@@ -432,10 +432,10 @@ caps its specular light, so one bad pixel cannot spread into a block.
      hills. `node tools/far-field-check.mjs` measures how even the field is
      from near to far: contrast, colour spread and shimmer per band of
      ground distance (`docs/research/far-field.md`, "What was built")
-   - grassy hills with darker draws and brush, paler crests and the same
-     cloud shadows, and a fringe of grass and rounded bushes standing on
-     their skylines; one haze for everything, thinner with height and
-     warmer toward the sun; hoof dust
+   - grassy hills with darker draws and brush, paler crests, a shadow side
+     when the sun is low and the same cloud shadows, and a fringe of grass
+     and rounded bushes standing on their skylines; one haze for
+     everything, thinner with height and warmer around the sun; hoof dust
    - exposure follows the light like a camera's light meter, so midday
      keeps its colour instead of washing out; the sky brightens with the
      sun about as much as the ground does. The **Exposure** slider adds
