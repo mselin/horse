@@ -209,8 +209,8 @@ const HAZE_FRAGMENT = /* glsl */ `
 #ifdef HAZE_EDGE
     fogF = max(fogF, smoothstep(1000.0, 1400.0, length(vWPos.xz - cameraPosition.xz)));
 #endif
-    vec3 vd = normalize(vWPos - cameraPosition);
-    float toSun = saturate(dot(normalize(vec3(vd.x, 1e-5, vd.z)), normalize(vec3(uSunDirW.x, 1e-5, uSunDirW.z))));
+    // the glow follows the real angle to the sun, so it leaves the horizon as the sun climbs
+    float toSun = saturate(dot(normalize(vWPos - cameraPosition), uSunDirW));
     vec3 haze = mix(uHazeSky, uHazeSun, pow(toSun, 3.0));
     gl_FragColor.rgb = mix(gl_FragColor.rgb, haze, fogF);
   }
