@@ -549,6 +549,82 @@ no longer holds. Whether this is what lifts the hills toward the sky's colour is
 was rendered. It is the first switch to try in the tracing step of proposal 5: set
 `environmentIntensity` to 0 and compare the hills.
 
+## What was built: proposals 0, 1, 2 and 6
+
+Added on 2026-12-23, after the report, from work in this repository. Every number here is from
+`node tools/far-field-check.mjs` on software WebGL at 1280 × 720; frame times on a real GPU and on a
+phone are still unmeasured.
+
+**Proposal 0, the evidence set.** The tool renders 54 stations (three qualities, three times of day,
+1.6 m, 12 m and 25 m up, toward and away from the sun) and twelve short sequences (six with the
+camera still, six at 12 m/s), and prints per
+band of ground distance the luminance, its standard deviation (`sd`), the spread of the balance of
+red and green (`tint`), contrast at one, four and sixteen pixels (`fine`, `mid`, `coarse`) and the
+frame-to-frame change with the camera still and at 12 m/s (`still`, `run`). Two runs give the same
+numbers to the last digit. `--hide blades,combs` takes a layer out, `--heading` adds views.
+On `main` it showed the edge the report describes. `fine` at low sun, 12 m up, away from the sun:
+
+| Quality | 16–24 m | 24–32 m | 32–45 m | 45–60 m |
+| --- | --- | --- | --- | --- |
+| `low` | 15.67 | 7.31 | 0.42 | 0.37 |
+| `medium` | 18.97 | 16.33 | 9.33 | 0.66 |
+| `high` | 20.98 | 18.18 | 22.20 | 3.35 |
+
+**Proposal 1, the blade fade.** Over 0.4 to 0.82 of the blades' reach a blade's own colour and light
+now go over to what the ground under it shows: the ground, the far clumps and the blades share the
+functions for the canopy's colour and its light. The same table after it:
+
+| Quality | 16–24 m | 24–32 m | 32–45 m | 45–60 m |
+| --- | --- | --- | --- | --- |
+| `low` | 10.63 | 2.14 | 0.42 | 0.37 |
+| `medium` | 16.53 | 8.15 | 1.63 | 0.66 |
+| `high` | 18.71 | 12.39 | 6.43 | 1.00 |
+
+In the last blade band on `medium` the frame-to-frame change falls from 0.29 to 0.05 with the camera
+still and from 11.87 to 2.88 at 12 m/s; no band of any station got worse. Two things the report did
+not know:
+
+- **The blades leaked into the canvas alpha.** three.js creates the context with `alpha: true`, and
+  a material with `alphaToCoverage` is not drawn as opaque, so the blades' coverage went out as
+  alpha and the page's background showed through, added on top. The far blade field was 13 to 19
+  levels too bright at eye height. The `grade` pass now writes alpha 1. Of the fall in `fine` at
+  34 m (`medium`, 12 m up) from 17.50 to 2.07, the alpha fix alone gives 12.36.
+- **Evidence for proposal 3.** Hiding the combs shows that they darken the ground by 6 to 12 levels
+  over 38 to 58 m at eye height and by at most 1 from above. They are a tone layer more than a
+  texture layer.
+
+The colour code a blade needs for this rides in the fourth component of an existing varying
+(`vGUp.w`), so the count of varying rows did not grow. It cost 0.8 kB.
+
+**Proposal 2, structure for the far plain.** One world-fixed field, `wLand` (three octaves of noise;
+cells of 250, 121 and 58 m), is 1 in a stand of bronze bluestem and −1 in a greener swale, and
+`wLandCol` tints with the colours the hills already use for both. The ground, the far clumps and
+every blade take it, so no ring around the camera is left untinted; on the ground it fades out where
+a pixel covers more than 20 to 70 m, and it runs up onto the foot of the hills, fading over 180 to
+320 m of their radius, so a stand does not end in a line where the plain meets them. Eight headings
+on `medium` at two times of day, before and after:
+
+| Band | Luminance | `sd` | `tint` | `coarse` |
+| --- | --- | --- | --- | --- |
+| 60–90 m | 136.9 → 135.6 | 12.43 → 12.36 | 0.69 → 0.74 | 2.86 → 2.85 |
+| 90–180 m | 134.9 → 128.8 | 11.85 → 12.77 | 0.69 → 0.95 | 2.00 → 1.91 |
+| 180–400 m | 136.4 → 131.1 | 11.29 → 11.49 | 0.82 → 1.05 | 1.72 → 1.61 |
+
+The spread of colour at 90 to 180 m rises by 38 % and of luminance by 8 %, and that band is about
+6 levels darker. `coarse` does not move: a block of 16 pixels cannot see a pattern this broad, which
+is why the `tint` column was added. Over the full set no band's contrast or frame-to-frame change
+rises, and the bands out to 45 m are the same to two decimals. The largest step in colour between
+neighbouring rows from 120 to 400 m, the measure of an edge at the hills' foot, went from a mean of
+16.7 to 15.1 at eye height and from 17.0 to 15.4 from 12 m. `grass-pop-check` prints the same output
+as before. Two settings were tried and dropped: a first offset of the noise left four of the eight
+45° sectors around the start without a stand or a swale, and a pattern of half the size was
+compared by eye and not kept. The cloud shadows were left alone. It cost 0.4 kB, so 0.7 kB of the budget is left.
+
+**Proposal 6, the near plane: not done.** Between a near plane of 0.05, 0.1 and 0.15 m the far views
+differ in 5 to 140 of 921,600 pixels, so 0.05 m shows no depth fault to cure. At 0.45 m from the
+middle of the horse, which the orbit allows, 0.1 m changes 33 % of the pixels and 0.15 m 72 %: the
+near plane cuts the horse open. It stays at 0.05 m.
+
 ## Conclusion
 
 The scene does not have a draw-distance problem. It has a contrast schedule that stops at the
@@ -580,8 +656,9 @@ on exactly the two questions they leave open.
   least one named device.
 - **The comb layer.** If the comparison of proposal 3 shows no measurable texture from it, should it
   go, or stay for low grazing views?
-- **Budget.** Proposals 1, 2, 4 and 6 are estimated at about 1 kB together, against 1.9 kB left.
-  Proposals 8 and 9 need the limit in `tools/size-check.mjs` raised on purpose.
+- **Budget.** Proposals 1 and 2 took 1.2 kB, and 0.7 kB of the 254 kB is left. Proposal 4 has to
+  fit in that or bring a raise of the limit in `tools/size-check.mjs`; proposals 8 and 9 need the
+  raise in any case.
 
 ## Appendix: surveyed web projects
 

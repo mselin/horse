@@ -164,7 +164,8 @@ const grade = new ShaderPass({
       vec2 d = vUv - 0.5;
       c.rgb *= 1.0 - uVignette * smoothstep(0.25, 0.85, dot(d, d) * 2.2);
       c.rgb += (h(vUv * 1000.0 + uTime) - 0.5) * uGrain * (0.4 + l) / uKey; // same grain on screen at any exposure
-      gl_FragColor = c;
+      // alpha 1: the grass writes its coverage there, and the canvas would let the page show through
+      gl_FragColor = vec4(c.rgb, 1.0);
     }`,
 });
 composer.addPass(grade);
