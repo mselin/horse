@@ -17,7 +17,7 @@ Then continue improving
 3. Far-plain structure (proposal 2; `wLand`, `wLandCol` in `GROUND_FN`, used by the ground, the combs, the blades and `hillColor`): stands of bronze bluestem and greener swales 60-250 m across. Check: `sd` and `tint` past the blades' end rise, `still` and `run` do not, no edge at the hills' foot. **Done, see Established and Verification.** (`coarse` cannot see a pattern this broad; the tool got a `tint` column for it.)
 4. Near plane (proposal 6; `src/main.js:118`) and the two stale comments in `buildFarGrass`. **Done: the comments are fixed; the near plane was measured and stays at 0.05 m (Dead ends).**
 5. Verify: `npm run test:motion`, `test:adaptive`, `build`, `test:size`, the smoke test, html-validate. **Done, all pass (see Verification); the two smoke baselines are renewed for the new look.**
-6. Docs (README grass section and the new tool, statuses in `docs/IMPROVEMENTS.md`, results in `docs/research/far-field.md`, this file): **done.** Push, PR, wait for green, ask before merging: **see Next.**
+6. Docs (README grass section and the new tool, statuses in `docs/IMPROVEMENTS.md`, results in `docs/research/far-field.md`, this file): **done.** Pushed, PR #49 opened, checks green: **done.** Merging waits for the owner's word.
 
 ## Established
 
@@ -84,6 +84,7 @@ Then continue improving
 ## Changes
 
 - `far-field` (from `main` 0fe6542): `tools/far-field-check.mjs` (59bbe6d); the blade fade, the alpha fix and the tool's `--hide` (e46b246); the land pattern on ground, combs, blades and the hills' foot (`src/world/World.js`), the comb comments, the tool's `tint` column and `--heading`, and the docs (README grass section, `docs/IMPROVEMENTS.md` statuses, `docs/research/far-field.md` "What was built"), committed in 3a6ed55; the renewed smoke baselines (`tests/baselines/2-computer.png`, `3-phone.png`) with this file.
+- PR #49 (`far-field` → `main`): https://github.com/mselin/horse/pull/49. Open; merge only when the owner says so.
 - Merged: #48 far-field research (0fe6542; documents only), #45 hoofbeat volume and adaptive resolution, #47 Firefox fixes, #46 page icon, #44 grazing, #43 chunked grass and earlier; details in git.
 
 ## Verification
@@ -93,7 +94,8 @@ Then continue improving
 - With the land pattern (this commit; `$S/ff/land4.json` against `v4-full.json`, `python3 $S/ffj.py a.json b.json`): over all 540 station bands no `fine`, `mid`, `coarse`, `still` or `run` value rises (more than 0.3 and 15 %); bands to 45 m change by at most 0.001. Eight headings, medium, two times (`tint-v4.json` → `tint-land4.json`), 90-180 m: L 134.9 → 128.8, sd 11.85 → 12.77, tint 0.69 → 0.95; 180-400 m: tint 0.82 → 1.05; 60-90 m: tint 0.69 → 0.74. Largest row-to-row colour step over 120-400 m (`joinstep.py`, 54-station frames), mean: eye 16.72 → 15.05, 12 m 17.04 → 15.44 (plain only, without the hills' foot: 16.18, 16.77).
 - Frames looked at: 16 views around the start before and after (`$S/ff/lv0`, `lvA`, `lvH`) and the hills' foot at the two worst headings: stands and swales in every direction, no ring around the camera, the swale's green carries a little up the foot.
 - `node tools/grass-pop-check.mjs`: output identical to main's and e46b246's (`diff $S/ff/pop-v4.txt $S/ff/pop-land4.txt` empty; 0 pops, 0 missed). `npm run test:size`: js 253.3 kB of 254.0 kB, css 4.6 of 6.0 kB, largest baked mesh 3.29 of 3.43 MiB.
-- On 3a6ed55, local: `npm run test:motion` passed (ik max 17.2 cm, NaN 0), `npm run test:adaptive` 5 of 5 ok, `npm run build` ok, `npm run test:size` ok (js 253.3 of 254.0 kB), html-validate clean on `index.html` and `dist/index.html`. Smoke test (temporary copy naming the local Chromium) passed against the old baselines: `2-computer` mean 0.91, 1.05 % of cells over 8 (limit 2 %); `3-phone` mean 0.95, 1.30 %. So the change alone does not fail the comparison; the baselines were then renewed on purpose from that local run (`UPDATE_BASELINES=1`), both pairs looked at (far grass calmer, horse unchanged), and the run passed again. They are not CI-rendered: read the CI log's `matches: mean …` lines; if CI ever fails on them, take its candidates with `tools/baselines-from-log.mjs`.
+- On 3a6ed55, local: `npm run test:motion` passed (ik max 17.2 cm, NaN 0), `npm run test:adaptive` passed (exit 0; 12 scenarios, as in the CI log), `npm run build` ok, `npm run test:size` ok (js 253.3 of 254.0 kB), html-validate clean on `index.html` and `dist/index.html`. Smoke test (temporary copy naming the local Chromium) passed against the old baselines: `2-computer` mean 0.91, 1.05 % of cells over 8 (limit 2 %); `3-phone` mean 0.95, 1.30 %. So the change alone does not fail the comparison; the baselines were then renewed on purpose from that local run (`UPDATE_BASELINES=1`), both pairs looked at (far grass calmer, horse unchanged), and the run passed again. They are not CI-rendered, but the CI machine's frames match them closely (below).
+- CI on 4d55f39 (PR #49): Site checks, Build and browser smoke test and All checks passed all succeeded. Smoke baselines there: `2-computer` mean 0.49, 0.27 % of cells over 8; `3-phone` mean 0.68, 0.00 %. js 253.3 of 254.0 kB.
 - Unverified: frame time on a real GPU and a phone (software WebGL only here), so also the cost of the extra `wFbm3` per blade vertex, ground fragment and near hill fragment. Carried over: a real Mac (the user's), Kubuntu Firefox without RFP, real speakers, adaptive resolution on real devices.
 
 ## Dead ends
@@ -127,7 +129,7 @@ Then continue improving
 
 ## Next
 
-Push `far-field`, open the PR (`gh api repos/mselin/horse/pulls -f title=… -f head=far-field -f base=main -F body=@file`), poll `gh api repos/mselin/horse/commits/<sha>/check-runs` until the three checks are done, read the smoke step's `matches: mean …` lines, and ask the owner before merging. Scratch to remove: `git worktree remove --force $S/wt-v4`.
+If PR #49 is still open: it is green; ask the owner before merging (`mergeable_state` must be clean; merge commit; then wait for `main`'s four checks, "Publish the horse" included). After it is merged, start the next task on a new branch from `main`.
 
 Candidate next tasks, from the research file's table: proposal 3 (do the combs earn their place? `--hide combs` gives the comparison), 4 (haze colours from the sky), 5 (the pale hills; try `scene.environmentIntensity = 0` first), 7 (the blade program in 8 varying rows); frame times on a real GPU and a phone for all of it; the owner's choice between a flat prairie and rolling ground (proposal 9). Only 0.7 kB of the JS budget is free.
 
