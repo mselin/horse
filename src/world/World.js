@@ -209,8 +209,8 @@ const HAZE_FRAGMENT = /* glsl */ `
 #ifdef HAZE_EDGE
     fogF = max(fogF, smoothstep(1000.0, 1400.0, length(vWPos.xz - cameraPosition.xz)));
 #endif
-    vec3 vd = normalize(vWPos - cameraPosition);
-    float toSun = saturate(dot(normalize(vec3(vd.x, 1e-5, vd.z)), normalize(vec3(uSunDirW.x, 1e-5, uSunDirW.z))));
+    // the glow follows the real angle to the sun, so it leaves the horizon as the sun climbs
+    float toSun = saturate(dot(normalize(vWPos - cameraPosition), uSunDirW));
     vec3 haze = mix(uHazeSky, uHazeSun, pow(toSun, 3.0));
     gl_FragColor.rgb = mix(gl_FragColor.rgb, haze, fogF);
   }
@@ -230,6 +230,11 @@ float wCloud(vec3 p) {
 
 // The hills' colour at hill-local point hp (world point wpos, fold as aFold).
 // brush: how much of the point is dark brush. Needs GROUND_FN, uTime, uWind.
+// A slope turned from the sun lies in the hill's own shadow. Taken from the smooth slope, before
+// the relief: that is too fine to carry a shadow edge. The canopy light alone keeps 0.3 of the
+// sun on every slope, which lit the hills like smooth domes.
+const HILL_SHADE = 'gCloud *= smoothstep(-0.1, 0.2, dot(normal, directionalLights[0].direction));';
+
 const HILL_COLOR = /* glsl */ `
 vec3 hillColor(vec2 hp, vec3 wpos, float fold, out float brush) {
   float n = wFbm(hp * 0.01);
@@ -1098,6 +1103,7 @@ export class World {
         .replace(
           '#include <normal_fragment_maps>',
           `#include <normal_fragment_maps>
+          ${HILL_SHADE}
           // 10-40 m relief from one noise, with slopes from screen derivatives (bump mapping
           // without a map); metres throughout, so the 8 m amplitude is a real height
           float hb = wFbm3(vHP.xz * 0.035) * 8.0;
@@ -1231,7 +1237,7 @@ export class World {
           diffuseColor.rgb = c;`
         )
         // lit as the slope under it (no flip on the far side, no bump: it is faded out on the skyline too)
-        .replace('#include <normal_fragment_maps>', 'normal = normalize(vNormal);')
+        .replace('#include <normal_fragment_maps>', 'normal = normalize(vNormal);\n' + HILL_SHADE)
         .replace('#include <fog_fragment>', HAZE_FRAGMENT);
     };
     return new THREE.Mesh(fg, mat);

@@ -427,7 +427,8 @@ World.js:202-221](https://github.com/mselin/horse/blob/87ca54ebaad3fbbb1314f987f
 and, being high, receive less haze than ground at the same distance (the height term is about 0.73
 for a point 100 m up), so neither palette nor the haze formula explains their pale grey-beige; the
 scene notes estimate the look would need about 70 % haze where the formula gives 11–61 %
-**(inference)**. The cause is untraced. Fourth, the haze's ground-level coefficient is 0.0021 × 0.32
+**(inference)**. The cause is untraced (traced since:
+[low contrast, not light or haze](#what-was-built-next-proposals-3-4-and-5)). Fourth, the haze's ground-level coefficient is 0.0021 × 0.32
 ≈ 6.7e-4 per metre
 ([World.js:288](https://github.com/mselin/horse/blob/87ca54ebaad3fbbb1314f987fadb0f83ee3e2480/src/world/World.js#L288),
 [:178](https://github.com/mselin/horse/blob/87ca54ebaad3fbbb1314f987fadb0f83ee3e2480/src/world/World.js#L178)),
@@ -625,6 +626,80 @@ differ in 5 to 140 of 921,600 pixels, so 0.05 m shows no depth fault to cure. At
 middle of the horse, which the orbit allows, 0.1 m changes 33 % of the pixels and 0.15 m 72 %: the
 near plane cuts the horse open. It stays at 0.05 m.
 
+## What was built next: proposals 3, 4 and 5
+
+Added on 2026-12-23, from the next round of work in this repository. The numbers are from
+`node tools/far-field-check.mjs` and from linear-light frames rendered for the purpose, on software
+WebGL at 1280 × 720, on `medium` unless a row says otherwise. Frame times on a real GPU and on a
+phone are still unmeasured.
+
+**Proposal 3, the far clumps against their absence: they stay.** The full station set was run with
+the clumps and with `--hide combs`. At eye height they carry the upright texture on past the
+blades. `fine`, with the clumps and without them:
+
+| Quality | Band | With | Without |
+| --- | --- | --- | --- |
+| `low` | 32–45 m | 4.7–6.6 | 2.9–4.4 |
+| `medium` | 45–60 m | 5.2–7.6 | 2.5–4.6 |
+| `medium` | 60–90 m | 1.1–2.5 | 0.3–0.7 |
+| `high` | 60–90 m | 4.0–6.2 | 1.2–2.2 |
+
+They also step the luminance up more gently behind the blades (`medium`, away from the low sun,
+32–45 / 45–60 / 60–90 m: 118 / 128 / 133 with them, 119 / 135 / 132 without), and without them the
+frames show a smooth band from about 45 m on. From 12 m and 25 m up they change nothing that shows,
+which is by design: they give way to the ground there. No code changed and no bytes came back.
+
+**Proposal 5, the pale hills: a shadow side.** The trace switched the environment light, the haze
+and the hills off in turn, at a 10°, 43° and 60° sun and 25°, 90° and 155° off the sun. Haze is 13
+to 39 % of a hill pixel (most are 13 to 21 %), which is what the formula says, and adds about a
+third in luminance at low sun. Of the hills' own light the environment map gives 35 to 70 %, the
+hemisphere light 4 to 8 % and the sun 26 to 62 %, so the
+[lead from filing](#added-when-filing-the-environment-map-lights-the-far-layers) holds: the
+environment map does light the hills. But the hills are not brighter than the last of the plain
+(linear luminance at low sun, 25° off it: 0.32–0.34 against 0.41; at a 60° sun, 155° off it:
+0.48–0.49 against 0.58). "Pale" was low contrast, not too much light or haze: the canopy's light
+keeps 0.3 of the sun on every slope (`irr = 0.3 + 0.5 * …` in `wCanopyLit`), so a slope turned from
+the sun was lit nearly like one facing it, and the hills shaded as smooth domes. Now the sun's share
+falls to nothing as the smooth slope turns from the sun (over n·l from 0.2 to −0.1), on the slopes
+and on the fringe standing on them (`HILL_SHADE` in `src/world/World.js`). In the frames the hills
+show relief at a 10° sun at all three bearings, and next to nothing changes at 43° and 60°. Three
+other trials were not kept: clumps on the slopes, hill-on-hill shadows worked out per vertex, and a
+shadow side taken from the bumped normal instead of the smooth slope. The bundle did not grow. Still
+open: under a high sun the hills' own pattern, blurred shapes 14 to 100 m across, reads as soft
+blobs.
+
+**Proposal 4, the haze against the sky: the sun glow follows the real angle to the sun.** The sky
+just above the hill crests was compared with the haze colour at seven times of day (the sun 10° to
+60° up, morning and afternoon) and eight bearings off the sun. The hills form the skyline in every
+view that was looked at, so the join that matters is crest against sky. Away from the sun the haze
+has the sky's hue (red over blue, haze against the sky 3 px above the crests: 0.68 against 0.68 and
+0.69 at a 23° sun, 135° and 180° off it; 0.62 against 0.64 at a 43° sun) and is as bright as that
+sky or up to 1.7 times darker (sky over haze luminance 0.80 to 1.70, from 90° to 270° off the sun
+at the four sun heights). Far ridges therefore end blue-grey under a paler sky. That was left
+alone: it is what tells the eye how far away a ridge is.
+
+The fault was toward the sun under a high sun. The glow was taken from the compass bearing alone,
+so it kept its full strength however high the sun stood: a sandy haze (red over blue 1.47 at a 43°
+sun and 1.46 at 60°) under a blue-white sky (0.59 and 0.74), and the hills below the sun looked
+like another material. The glow now uses the angle between the view ray and the sun itself,
+`pow(saturate(dot(view, sun)), 3.0)`: on a level ray toward the sun that is 0.95 at a 10° sun, 0.77
+at 23°, 0.39 at 43° and 0.12 at 60°. Red over blue on the hill crests, before → after:
+
+| Sun height | Toward the sun | 45° off it | 90° off it |
+| --- | --- | --- | --- |
+| 10° | 2.98 → 2.97 | 1.81 → 1.80 | 1.31 → 1.31 |
+| 23° | 3.91 → 3.86 | 1.62 → 1.58 | 1.18 → 1.18 |
+| 43° | 2.20 → 2.02 | 1.36 → 1.28 | 0.96 → 0.97 |
+| 60° | 1.49 → 0.98 | 1.06 → 0.85 | 0.74 → 0.74 |
+
+The low-sun glow stays, and at midday the hills under the sun are the grey-olive of the others. The
+shader got shorter and the bundle did not grow (253.3 kB of 254.0 kB, as before). What the proposal
+asked for, sampling the sky for the haze's two colours, was not done: the horizon sky is brighter
+than the haze at most bearings, so matching it would make the hills pale again, and it costs bytes.
+
+With this, proposals 0 to 6 are settled. Proposal 7 is open, and 8 and 9 wait for the owner's
+decisions on the budget and on flat or rolling ground.
+
 ## Conclusion
 
 The scene does not have a draw-distance problem. It has a contrast schedule that stops at the
@@ -654,11 +729,8 @@ on exactly the two questions they leave open.
 - **Target phones.** Still undecided (also in
   [`IMPROVEMENTS.md`](../IMPROVEMENTS.md#open-questions-for-the-owner)). Proposals 0 and 8 need at
   least one named device.
-- **The comb layer.** If the comparison of proposal 3 shows no measurable texture from it, should it
-  go, or stay for low grazing views?
-- **Budget.** Proposals 1 and 2 took 1.2 kB, and 0.7 kB of the 254 kB is left. Proposal 4 has to
-  fit in that or bring a raise of the limit in `tools/size-check.mjs`; proposals 8 and 9 need the
-  raise in any case.
+- **Budget.** Proposals 1 and 2 took 1.2 kB, and 0.7 kB of the 254 kB is left; proposals 3, 4 and
+  5 took none. Proposals 8 and 9 need a raise of the limit in `tools/size-check.mjs`.
 
 ## Appendix: surveyed web projects
 
