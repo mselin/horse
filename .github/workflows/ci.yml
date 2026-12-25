@@ -92,12 +92,90 @@ jobs:
         with:
           path: dist
 
+  # The guardrails for coding agents (AGENTS.md): the hooks and tools are checked and tested,
+  # and the change is held to the gates and to the lanes of the roles. The whole history is
+  # fetched, because every one of these compares the change with the commit it started from.
+  guards:
+    name: Guard checks
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+          cache-dependency-path: package-lock.json
+      - run: npm ci --ignore-scripts
+      # jscpd and Fallow at the versions in the Makefile, without their install scripts.
+      - name: Install the gates' analyzers
+        run: make gates-tools
+      - name: shellcheck on the hooks and tools
+        run: make check-shell
+      - name: Tests of the hooks and tools
+        run: make check-kit
+      # A pull request is judged against the commit it branched from, a push against the commit before it.
+      - name: What a session has to pass before it stops
+        env:
+          BASE_REF: ${{ github.base_ref }}
+        run: |
+          if [ -n "$BASE_REF" ]; then
+            GATE_BASE=$(git merge-base "origin/$BASE_REF" HEAD)
+            export GATE_BASE
+          fi
+          make check-fast
+      - name: "Gates: no new duplication, unused code, over-complex function or suppression"
+        env:
+          BASE_REF: ${{ github.base_ref }}
+        run: |
+          if [ -n "$BASE_REF" ]; then
+            GATE_BASE=$(git merge-base "origin/$BASE_REF" HEAD)
+            export GATE_BASE
+          fi
+          make gates-all
+      - name: New function names, for the reviewer
+        if: github.event_name == 'pull_request'
+        env:
+          BASE_REF: ${{ github.base_ref }}
+        run: |
+          GATE_BASE=$(git merge-base "origin/$BASE_REF" HEAD)
+          export GATE_BASE
+          {
+            echo '### Gates report'
+            echo '```'
+            tools/gates/run symbols
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+      - name: A pull request changes the oracle or the rest, not both
+        if: github.event_name == 'pull_request'
+        env:
+          BASE_REF: ${{ github.base_ref }}
+        run: tools/oracle-guard-ci "origin/$BASE_REF...HEAD"
+      - name: A commit made in a role stays in that role's lane
+        if: github.event_name == 'pull_request'
+        env:
+          BASE_REF: ${{ github.base_ref }}
+        run: tools/path-guard-ci "origin/$BASE_REF..HEAD"
+      - name: Blast radius of the pull request
+        if: github.event_name == 'pull_request'
+        env:
+          BASE_REF: ${{ github.base_ref }}
+        run: |
+          radius=$(tools/blast-radius "origin/$BASE_REF...HEAD")
+          echo "Blast radius: **$radius**" >> "$GITHUB_STEP_SUMMARY"
+          if [ "$radius" = high ]; then
+            echo "::notice title=Blast radius high::This pull request touches a guardrail or the oracle: the owner merges it."
+          fi
+
   # The one check that branch protection requires, so jobs can be added or renamed
   # above without touching the repository settings.
   ok:
     name: All checks passed
     if: always()
-    needs: [site, build]
+    needs: [site, build, guards]
     runs-on: ubuntu-latest
     timeout-minutes: 2
     steps:

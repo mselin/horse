@@ -1,0 +1,26 @@
+# One regular expression per line, matched against the paths a change touches. tools/blast-radius
+# prints "high" for a change that touches any of them, and the owner merges a high one.
+
+# The guardrails: what the agents load, the checks, and what runs them.
+^AGENTS\.md$
+^CLAUDE\.md$
+^\.claude/
+^\.codex/
+^\.gates/
+^\.github/workflows/
+^\.github/dependabot\.yml$
+^Makefile$
+^\.blast-radius-critical$
+^\.htmlvalidate\.json$
+# The npm scripts are the commands the checks run.
+^package\.json$
+# Under tools/, the kit's own files and the size budget. Horse's measuring and checking tools,
+# tools/*.mjs, change with the features they measure and are ordinary files.
+^tools/gates/
+^tools/hooks/
+^tools/(blast-radius|hotspots|lint-file|oracle-guard-ci|path-guard-ci|test-kit|ticket|ticket\.settings\.json)$
+^tools/size-check\.mjs$
+
+# The oracle: specs and their acceptance tests.
+^specs/
+^tests/acceptance/
