@@ -39,7 +39,8 @@ Vite: the page in `src/`, the checks and the mesh bake in `tools/`, the browser 
   implementation does not change them. The three jobs have a role each: `test-author`, `implementer` and
   `reviewer`, in `.claude/agents/`.
 - **The page has a size budget.** `tools/size-check.mjs` holds it, and `make check-full` and CI fail a build
-  over it. Raising it is the owner's call. Comments cost nothing: the build strips them.
+  over it. Raising it is the owner's call. A JavaScript comment costs nothing: the build strips it. A comment
+  inside a shader string is part of the string and ships with the page.
 - **Reference footage stays out of `main`.** The clips are third-party material on the `video-snippets`
   branch. Only what was measured from them goes into `docs/VIDEO-REFERENCE.md`. The green-screen clips are
   generated video: never measure from them.
