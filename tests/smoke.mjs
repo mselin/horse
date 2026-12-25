@@ -15,16 +15,20 @@
 // machine, so a frame can differ on another one: README.md, "Checks and
 // publishing", says how a change to the look brings new baselines with it.
 //
-// The idea. Three passes, each a visitor the page has to serve:
+// The idea. Four passes, each a visitor the page has to serve:
 //   1. a browser without WebGL 2 gets the loader's message, not a blank page;
 //   2. a computer runs a short canter and renders one frame, with the horse
 //      mesh from the file the build baked (tools/bake.mjs);
 //   3. a phone starts at low quality with the on-screen controls, and a tap on
 //      "faster" takes over from the demo tour. It bakes the mesh in its worker
-//      (?bakefile=0), then a reload loads it from the cache (IndexedDB).
+//      (?bakefile=0), then a reload loads it from the cache (IndexedDB);
+//   4. a browser that reports the smallest limits, as Firefox does with
+//      resist fingerprinting on, gets the whole scene: every shader program
+//      the page builds fits in the 8 rows of varyings such a browser allows.
 // Each pass leaves a screenshot in smoke-screenshots/ (1-no-webgl2.png,
-// 2-computer.png, 3-phone.png; a pass that throws leaves <name>-failed.png).
-// CI keeps them as the run's "smoke-screenshots" artifact.
+// 2-computer.png, 3-phone.png, 4-smallest-limits.png; a pass that throws
+// leaves <name>-failed.png). CI keeps them as the run's "smoke-screenshots"
+// artifact.
 // The rendered frames of passes 2 and 3 (without the page's overlays) are
 // compared with tests/baselines/*.png, shrunk by block averaging; a frame that
 // differs too much fails the test and leaves <name>-candidate.png and
@@ -34,11 +38,17 @@
 // What it leaves out. It looks at one frame a pass, drawn by software WebGL,
 // so it says nothing about how fast the page runs or how the horse moves. The
 // motion is checked under Node, by tools/motion-check.mjs and
-// tools/freeform-check.mjs. The PNG reading and the comparing are in
-// tests/baseline.mjs.
+// tools/freeform-check.mjs. Pass 4 runs in Chromium, which links a program
+// whatever limit the page was told, so it counts the rows instead of waiting
+// for a refusal: tests/support/varying-rows.mjs counts as Firefox does, and
+// docs/research/far-field.md, "The varying rows of each program", has the
+// run in a real Firefox that the count was checked against. The frame of
+// pass 4 is not compared with a baseline. The PNG reading and the comparing
+// are in tests/baseline.mjs.
 //
-// How it is laid out. The settings first, then the three passes, then the
-// helpers the passes call: watch, checkFrame and shoot.
+// How it is laid out. The settings first, then the four passes, then the
+// helpers the passes call: freshPage, watch, checkFrame, shoot and
+// smallestLimits.
 import { chromium, devices } from 'playwright';
 import { spawn } from 'node:child_process';
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
@@ -46,6 +56,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { compare, decodePng, encodePng, shrink } from './baseline.mjs';
+import { varyingRows } from './support/varying-rows.mjs';
 
 // The run's settings and its state: the server, the browser profile, the
 // folder of screenshots and the list of what went wrong.
@@ -82,6 +93,9 @@ const UPDATE = process.env.UPDATE_BASELINES === '1';
 // the HUD, the panel and the touch controls are hidden for the frame: their
 // text depends on the machine's fonts
 const OVERLAYS = '#hud, .lil-root, #touch';
+// The rows of varyings Firefox reports with resist fingerprinting on, as
+// measured in Firefox 162 (docs/research/far-field.md).
+const SMALLEST_VARYING_ROWS = 8;
 
 // The run. Everything that goes wrong is collected in `errors`, so one run
 // reports all of it, and the server and the profile are cleared away whatever
@@ -97,10 +111,7 @@ try {
   }
 
   // 1. no WebGL 2: the loader says why instead of hanging
-  browser = await chromium.launch({ args: ARGS });
-  const bare = await browser.newPage({ viewport: { width: 640, height: 360 } });
-  await watch(bare, 'no WebGL 2');
-  open = { page: bare, name: '1-no-webgl2' };
+  const bare = await freshPage('no WebGL 2', '1-no-webgl2');
   await bare.addInitScript(() => delete window.WebGL2RenderingContext);
   await bare.goto(BASE);
   await bare.waitForSelector('#problem:not([hidden])', { timeout: 30000 });
@@ -197,6 +208,33 @@ try {
   console.log('smoke, phone reload:', JSON.stringify({ mesh: again }));
   if (again !== 'cache') errors.push(`phone: after a reload the mesh came from ${again}, expected the cache`);
   open = null;
+  await ctx.close();
+  ctx = null;
+
+  // 4. the smallest limits: the page takes the plain coat for it, raises no
+  // notice, and no program needs more rows of varyings than the limit
+  const small = await freshPage('smallest limits', '4-smallest-limits');
+  await small.addInitScript(smallestLimits, SMALLEST_VARYING_ROWS);
+  await small.goto(`${BASE}?quality=low&nodemo&still`);
+  await small.waitForFunction(() => window.__stillDone === true, null, { timeout: 240000 });
+  const built = await small.evaluate(() => {
+    const { renderer, scene, camera, support } = window.__app;
+    renderer.compile(scene, camera); // also the programs this one frame did not need
+    return { spoofed: support.spoofedLimits, notice: !document.getElementById('problem').hidden, programs: window.__programs };
+  });
+  const counted = built.programs.map((p) => varyingRows(p.vertex, p.fragment));
+  const most = Math.max(0, ...counted.map((c) => c.rows));
+  console.log('smoke, smallest limits:', JSON.stringify({ spoofed: built.spoofed, notice: built.notice, programs: counted.length, mostRows: most }));
+  if (!built.spoofed) errors.push('smallest limits: the page did not see the limit it was told');
+  if (built.notice) errors.push('smallest limits: the page raised a notice');
+  if (!counted.length) errors.push('smallest limits: no shader program was seen');
+  for (const { rows, varyings } of counted) {
+    if (rows <= SMALLEST_VARYING_ROWS) continue;
+    const list = varyings.map((v) => `${v.type} ${v.name}`).join(', ');
+    errors.push(`smallest limits: a program needs ${rows} rows of varyings, the limit is ${SMALLEST_VARYING_ROWS}: ${list}`);
+  }
+  await shoot(small, open.name);
+  open = null;
 } catch (e) {
   errors.push(String(e));
   if (open) await shoot(open.page, `${open.name}-failed`);
@@ -211,6 +249,16 @@ if (errors.length) {
   process.exit(1);
 }
 console.log('smoke test passed');
+
+// A pass that keeps nothing between loads gets a browser of its own, with
+// one watched page that the run can photograph if the pass throws.
+async function freshPage(pass, name) {
+  browser = await chromium.launch({ args: ARGS });
+  const page = await browser.newPage({ viewport: { width: 640, height: 360 } });
+  await watch(page, pass);
+  open = { page, name };
+  return page;
+}
 
 // Collects what goes wrong in a page while a pass runs: an uncaught error, a
 // console error or a policy violation fails the test even when the pass's own
@@ -281,4 +329,33 @@ async function shoot(page, name) {
   } catch (e) {
     console.log(`smoke: no screenshot ${name}: ${e.message.split('\n')[0]}`);
   }
+}
+
+// Makes a page's browser one that reports the smallest limits. It runs in the
+// page before the page's own modules: it answers the question for the number
+// of varying vectors with `rows`, and it keeps the two sources of every
+// program the page links in window.__programs. three.js deletes a shader once
+// its program is linked, so the sources are noted as they go by.
+function smallestLimits(rows) {
+  const gl = WebGL2RenderingContext.prototype;
+  const { getParameter, shaderSource, attachShader, linkProgram } = gl;
+  const sources = new WeakMap(); // shader → its source
+  const pairs = new WeakMap(); // program → { vertex, fragment }
+  window.__programs = [];
+  gl.getParameter = function (name) {
+    return name === this.MAX_VARYING_VECTORS ? rows : getParameter.call(this, name);
+  };
+  gl.shaderSource = function (shader, source) {
+    sources.set(shader, source);
+    shaderSource.call(this, shader, source);
+  };
+  gl.attachShader = function (program, shader) {
+    const stage = this.getShaderParameter(shader, this.SHADER_TYPE) === this.VERTEX_SHADER ? 'vertex' : 'fragment';
+    pairs.set(program, { ...pairs.get(program), [stage]: sources.get(shader) });
+    attachShader.call(this, program, shader);
+  };
+  gl.linkProgram = function (program) {
+    window.__programs.push(pairs.get(program));
+    linkProgram.call(this, program);
+  };
 }

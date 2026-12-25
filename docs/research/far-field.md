@@ -456,6 +456,9 @@ about 5 rows and the combs, hills and fins about 6 each **(inference; packing is
 driver-dependent)**; under that mode "the grass fails to build and is left out" ([README.md:142-146
 on the
 branch](https://github.com/mselin/horse/blob/2dacae404155a333d4bb46b0b806bac174e11131/README.md#L142-L146)).
+Counted since: the blades needed 10 rows, the ground 6, the combs and the hills 7 and the fins 8, by
+a packing that is Firefox's own and not the driver's
+([below](#the-varying-rows-of-each-program)).
 There is no compute stage, and without `WEBGL_multi_draw`, which Firefox lacks **(search summary)**
 ([MDN](https://developer.mozilla.org/docs/Web/API/WEBGL_multi_draw)), a three.js `BatchedMesh`
 issues one draw per instance
@@ -697,8 +700,111 @@ shader got shorter and the bundle did not grow (253.3 kB of 254.0 kB, as before)
 asked for, sampling the sky for the haze's two colours, was not done: the horizon sky is brighter
 than the haze at most bearings, so matching it would make the hills pale again, and it costs bytes.
 
-With this, proposals 0 to 6 are settled. Proposal 7 is open, and 8 and 9 wait for the owner's
-decisions on the budget and on flat or rolling ground.
+With this, proposals 0 to 6 are settled. Proposal 7 came next (the section below), and 8 and 9 wait
+for the owner's decisions on the budget and on flat or rolling ground.
+
+## What was built after that: proposal 7
+
+Added on 2026-12-25. The rows are counted by `tests/support/varying-rows.mjs` from the shader sources
+that the built page hands to WebGL (`?nodemo`, on `medium` unless a line says otherwise), in Chromium
+on software WebGL that was told `MAX_VARYING_VECTORS` is 8. The count was checked against Firefox 162
+on Linux with `privacy.resistFingerprinting` on, under a virtual display. Nothing here was run on a
+real graphics card, on macOS, or in LibreWolf, Mullvad Browser or Tor Browser.
+
+**The grass now draws where the browser reports 8 varying vectors, and no pixel changed elsewhere.**
+The blade program needed 10 rows and needs 8. The horse there still wears the plain coat: the coat
+program needs 12.
+
+### The varying rows of each program
+
+**The rule is Firefox's own and does not depend on the driver.** A varying vector is a row of four
+numbers. Before Firefox links a program it lists the varyings that the vertex shader declares and
+both shaders statically use, adds the built-in inputs that the fragment shader uses (`gl_FragCoord`
+as a `vec4`, `gl_FrontFacing` as a `bool`, `gl_PointCoord` as a `vec2`), and asks ANGLE's packer
+whether the list fits in the rows it reports
+([`CanLinkTo` in WebGLShaderValidator.cpp](https://github.com/mozilla-firefox/firefox/blob/76881a5ec75f46263b00a2feb9d2d513c922b342/dom/canvas/WebGLShaderValidator.cpp#L362-L464)).
+The packer ([VariablePacker.cpp](https://github.com/google/angle/blob/b96aa213020821979fe859d8ac7f5e76e4ab674d/src/compiler/translator/VariablePacker.cpp#L205-L333),
+in the order of [`VariableSortOrder`](https://github.com/google/angle/blob/b96aa213020821979fe859d8ac7f5e76e4ab674d/src/common/utilities.cpp#L795-L890))
+follows appendix A.7 of the GLSL ES 1.00 specification. A `vec4` takes a whole row. A `vec3` takes a
+row and leaves one column, which only single numbers can fill. Two `vec2` share a row. Single
+numbers go into the gaps that are left. So the sum of the components does not decide it: 8 `vec3`
+and 8 `float` fit in 8 rows, and 5 `vec3` with 7 `vec2`, 29 components, do not.
+The packer was read in ANGLE's own repository; Firefox builds its own copy of ANGLE, and the small
+programs below are what ties the count to Firefox 162.
+
+**What each program needed before the change.** The page builds 48 programs, the same with and
+without the reported limit except for the coat's two:
+
+| Program | Rows | What fills them |
+|---|---|---|
+| Blades of the field (two programs, and a second build of each) | 10 | `vGInfo`, `vGUp` and the shadow coordinate (`vec4`), `gl_FragCoord`; `vGFace`, `vGRound`, `vWPos`, `vViewPosition`, and three.js's `vWorldPosition` and `vNormal` (`vec3`); `vGH`, `vCov`, `vFogDepth`, `gl_FrontFacing` |
+| Fringe of grass on the hills' skyline (the fins) | 8 | 2 `vec4`, 5 `vec3`, 6 single numbers |
+| Hills, and the clumps of the far field (the combs) | 7 | 2 `vec4`, 5 `vec3`, 4 single numbers |
+| Ground | 6 | 2 `vec4`, 4 `vec3`, 2 single numbers |
+| Mane and tail (with tangents) | 7 | |
+| Hair cards | 6 | |
+| The horse's other materials | 4 to 5 | |
+| Sky | 4 | |
+| Lines | 2 | |
+| Dust, depth, the environment map's two passes, post-processing | 1 | |
+| An unlit material | 0 | |
+| The coat, where the browser reports the real limit | 12 | the plain coat that the page takes at a limit under 15 needs 4 |
+
+By rows: one program with 0, 16 with 1, 2 with 2, 9 with 4, 4 with 5, 4 with 6, 6 with 7, 2 with 8
+and 4 with 10. Firefox 162 refused exactly the four programs counted at 10, with "Statically used
+varyings do not fit within packing limits", linked the other 44, and the page raised its notice.
+
+**Two of the blades' ten rows carried values that nothing read.** Both came from three.js's Lambert
+material, and both were removed in `src/world/World.js` without a new varying:
+
+- `vNormal`. The blade shader builds its own normal from `vGFace` and `vGRound` and overwrote the one
+  that
+  [`normal_fragment_begin`](https://github.com/mrdoob/three.js/blob/r187/src/renderers/shaders/ShaderChunk/normal_fragment_begin.glsl.js)
+  had made from `vNormal`. Its own lines now stand in place of that chunk, so the fragment shader no
+  longer reads `vNormal`, and a varying the fragment shader does not read takes no row.
+- `vWorldPosition`. With the scene's environment set, three.js's
+  [`envmap_fragment`](https://github.com/mrdoob/three.js/blob/r187/src/renderers/shaders/ShaderChunk/envmap_fragment.glsl.js)
+  works out a reflection vector from `vWorldPosition` and uses it only for a cube map. The
+  environment here is the prefiltered one (`ENVMAP_TYPE_CUBE_UV`), which lights a Lambert material by
+  its normal alone, so the vector was dropped unused. The blade shader now leaves that chunk out.
+
+Neither removal changes what a pixel is computed from. The smoke test's two frames match their
+baselines (mean difference about 0.5 of 255 in two runs, where the limit is 2), and the page's
+JavaScript is 253.3 kB of 254.0 kB, as before. No frame was compared pixel for pixel with the one before the
+change: the frames carry film grain and wind.
+
+**After the change nothing needs more than 8 rows.** One program with 0, 16 with 1, 2 with 2, 9 with
+4, 4 with 5, 4 with 6, 6 with 7 and 6 with 8, and the same on `low`, `high` and `ultra`. The blade
+program holds 4 `vec4`, 4 `vec3` and 4 single numbers: 8 rows with all 32 components taken. Firefox
+162 with resist fingerprinting on links all 48 programs, raises no notice and draws the grass.
+
+**The count was tested against Firefox at the edge of the limit.** 47 small programs were linked in
+the same Firefox, most of them in twos, one that needs exactly 8 rows and one with a number more:
+rows of `vec4`, `vec3` with `float`, `vec2`, mixes of the three, matrices, arrays, each built-in
+input, and the blade program's own list. Firefox and the count agree on 46. A varying the fragment
+shader never reads takes no row, nor does one inside an `#ifdef` that is off; one read only in a
+function that nobody calls does take its row. The one difference is a varying named only in the body
+of a macro that nobody uses: the count says 9 rows and Firefox links the program. There the count is
+above Firefox's, never below it in these tests, and on the 48 programs of the page it gave Firefox's
+verdict for every one, before the change and after it.
+
+**What keeps it so.** The smoke test has a fourth pass: a browser that reports 8 varying vectors.
+The page must take the plain coat and raise no notice, and no program it builds may be counted above
+8 rows. Chromium links a program at any reported limit, which is why the rows are counted. With the
+limit set to 7 in a copy of the test, the pass failed and named the six programs at 8 rows. CI does
+not run Firefox.
+
+**What is left.**
+
+- The blade program has no room: one more `float` makes 9 rows, so a new varying has to take the
+  place of an old one. Working out the world position in the fragment shader from the view position
+  would free `vWPos` and with it room for a `vec2` or three single numbers; it was not done.
+- The ground, the combs, the hills and the fins still carry `vWorldPosition` for the same chunk, and
+  leaving the chunk out should free that row in each; it was not tried. They do light by `vNormal`.
+  None is short of room: the fins are counted at 8 rows and would still take a `vec3`, a `vec2` or
+  three single numbers.
+- The coat needs 12 rows (5 `vec4`, 6 `vec3`, a `vec2` and 2 single numbers). Fitting it into 8 would
+  bring the markings, the sweat and the dirt back in these browsers; nothing was tried.
 
 ## Conclusion
 
@@ -729,8 +835,8 @@ on exactly the two questions they leave open.
 - **Target phones.** Still undecided (also in
   [`IMPROVEMENTS.md`](../IMPROVEMENTS.md#open-questions-for-the-owner)). Proposals 0 and 8 need at
   least one named device.
-- **Budget.** Proposals 1 and 2 took 1.2 kB, and 0.7 kB of the 254 kB is left; proposals 3, 4 and
-  5 took none. Proposals 8 and 9 need a raise of the limit in `tools/size-check.mjs`.
+- **Budget.** Proposals 1 and 2 took 1.2 kB, and 0.7 kB of the 254 kB is left; proposals 3, 4, 5
+  and 7 took none. Proposals 8 and 9 need a raise of the limit in `tools/size-check.mjs`.
 
 ## Appendix: surveyed web projects
 

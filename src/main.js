@@ -150,6 +150,8 @@ renderer.setPixelRatio(baseDpr);
 renderer.setSize(innerWidth, innerHeight);
 // A shader that does not build leaves its object undrawn (the coat or the grass
 // gone): say so once the page is up, and why where the browser hides the limits.
+// Every program is kept within those hidden limits (tests/smoke.mjs counts), so
+// with them the notice means that one has outgrown them.
 const shaderFails = [];
 renderer.debug.onShaderError = (gl, program, vs, fs) => {
   const log = [program, vs, fs].map((o, i) => ((i ? gl.getShaderInfoLog(o) : gl.getProgramInfoLog(o)) || '').trim()).filter(Boolean);
@@ -161,7 +163,7 @@ function shaderProblem() {
     'Parts of the scene cannot be drawn here.',
     support.spoofedLimits
       ? [
-          'The browser reports the smallest graphics limits WebGL allows instead of the real ones. The coat and grass shaders do not fit in them, so the horse is drawn in a plain coat and the grass is left out.',
+          'The browser reports the smallest graphics limits WebGL allows instead of the real ones, and a shader does not fit in them.',
           'Firefox does this when resist fingerprinting is on, and so do LibreWolf, Mullvad Browser and Tor Browser.',
         ]
       : ['Some shaders did not build on this graphics card or driver.', shaderFails[0].slice(0, 160)],
@@ -372,7 +374,7 @@ let simDt = 0;
 const perf = new PerfStats(renderer, {
   getScene: () => ({
     quality: (autoQuality ? `${quality} (auto)` : quality) + (adaptive.scale < 1 ? ` · ${Math.round(adaptive.scale * 100)} % res` : ''),
-    browser: `${support.browser}${touch.shown ? ' · touch' : ''}`,
+    browser: `${support.browser}${touch.shown ? ' · touch' : ''}${support.spoofedLimits ? ' · plain coat' : ''}`,
     vertices: horse.geometry.attributes.position.count,
     strands: state.hair ? hair.strandsDrawn || hair.strandCount : 0, // drawn, after the level of detail
     strandsAll: hair.strandCount,
