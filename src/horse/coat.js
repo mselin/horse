@@ -1,7 +1,12 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 Mika Selin
-// Coat shader: MeshPhysicalMaterial extended with
-//   * coat colour presets (bay, chestnut, black, grey, palomino, buckskin)
+// Coat: the material of the horse's skinned body mesh, and the material that
+// draws its shadow.
+//
+// What it is for. createCoatMaterial gives three's MeshPhysicalMaterial
+// extended with
+//   * coat colour presets (bay, dark bay, chestnut, black, dapple grey,
+//     palomino, buckskin), each dappled by a strength of its own
 //   * "points" (black lower legs / ear rims / mane line) from the baked mask
 //   * white markings (star, blaze, socks) placed on the rest-pose skin
 //   * hair micro-detail: triplanar-scattered, tapered hair strands that overlap
@@ -15,6 +20,55 @@
 //     different with and against the lay), light lost between strands
 //   * muzzle skin: wrapped diffuse with a warm scatter, sparse short hairs,
 //     moist nostril rims and lip line
+//   * hoof horn with growth rings and pigment stripes
+//   * in the vertex shader: muscles that swell and sharpen as they work, a
+//     skin twitch at a fly, the nostrils' flare, the lower jaw (jaw.js), soft
+//     tissue that lags the trunk, and skinning about centres of rotation
+//     (cor.js)
+// createCoatDepthMaterial gives the material that draws the same mesh into
+// the shadow map. setCoat changes a coat's colours. COATS and MANE_COLORS
+// hold the colours by name.
+//
+// How it is loaded. src/horse/Horse.js imports createCoatMaterial,
+// createCoatDepthMaterial and COATS. It makes the coat for the body's skinned
+// mesh (the plain variant when the page asks for it), sets the depth material
+// as the mesh's customDepthMaterial, and hands the bones' rotations to the
+// uniform uBoneQ. The material keeps its uniforms in userData.uniforms, and
+// that is where the others reach them. src/main.js writes the markings there
+// (applyMarkings) and, every frame, the condition (dirt, sweat, veins, hair
+// detail) and the motion it reads from its Locomotion (jiggle, muscles,
+// twitch, the breath for the nostrils' flare, the jaw). It lists the keys of
+// COATS in its panel and calls setCoat when one is chosen. main.js and
+// src/preview.js take the colour they give Hair.js from MANE_COLORS, and
+// preview.js sets some of the uniforms from the address (?blaze, ?flare,
+// ?jaw, ?bulge).
+//
+// The idea. three builds a material's shader from named chunks.
+// onBeforeCompile puts a piece of GLSL after the chunk it extends, puts one in
+// the place of <aomap_fragment> and has cor.js swap the skinning chunks. The
+// rest of three's physically based shader stays in use. The pieces are the
+// template strings below the functions: the vertex shader's first, each side
+// in the order in which it runs. Colour and relief are worked out per
+// fragment from the rest position, in metres (x forward, y up, z to the right
+// side), and from the values that bake.js stores per vertex: the material
+// mix, occlusion and curvature, the hair flow, the nearest vein, the muscle
+// group and the sharp normal. There is no texture and there are no texture
+// coordinates. So a marking or a strand keeps its place on the skin in every
+// pose, and each layer of detail fades out by the size of a pixel on the skin
+// before it can alias.
+//
+// What it leaves out. The coat ends at the mesh's edge: no shell or fin pass
+// softens the outline (docs/research/look.md, item 9). The dapples have one
+// size over the whole trunk, and there is no grey ageing, sooty shading or
+// pangaré (item 12). Sweat darkens, glosses and clumps the coat and works up
+// lather, but leaves no streaks and no dried salt lines (item 14). The
+// muzzle's skin is not mottled (item 8). A white marking shows pink skin only
+// where the skin is bare, not under white hair. The nostrils' flare and the
+// jaw move vertices and leave the normals as they are. The plain variant has
+// the body colour, the skinning and the jiggle and nothing else. The depth
+// material has the skinning and the jiggle, not the muscles' swelling, the
+// twitch, the flare or the jaw. The mane, forelock and tail are Hair.js, the
+// lashes and whiskers FacialHairs.js, the eyes Eyes.js.
 
 import * as THREE from 'three';
 import { HEAD, headPt, BONE_DEFS } from './rig.js';
@@ -22,6 +76,11 @@ import { NOSTRIL } from './anatomy.js';
 import { corShader } from './cor.js';
 import { JAW_GLSL } from './jaw.js';
 
+// The coats by name. body and dark are the two colours the shader mixes for
+// the hair (COLOR_MAIN), points the colour of the baked points mask, skin the
+// bare skin and hoof the horn. sheen tints the material's sheen (setCoat) and
+// dapple is the strength of the dapples, from 0 to 1. Horse.js also reads
+// body and skin, for the eyelids, which it draws outside this shader.
 export const COATS = {
   bay: { body: '#6a3317', dark: '#3a190b', points: '#0f0b0a', sheen: '#c08a6a', dapple: 0.25, skin: '#1d1918', hoof: '#2a2522' },
   'dark bay': { body: '#3d1b0c', dark: '#1f0e07', points: '#0c0908', sheen: '#9a6c54', dapple: 0.15, skin: '#1b1817', hoof: '#26211f' },
@@ -32,6 +91,9 @@ export const COATS = {
   buckskin: { body: '#b0844a', dark: '#6e4a22', points: '#100c0a', sheen: '#f0cc96', dapple: 0.2, skin: '#1d1918', hoof: '#2a2522' },
 };
 
+// The colour of the mane, forelock and tail that goes with each coat, under
+// the same names. Nothing in this module reads it: src/main.js and
+// src/preview.js hand it to Hair.js.
 export const MANE_COLORS = {
   bay: '#0c0908',
   'dark bay': '#0a0807',
@@ -42,6 +104,190 @@ export const MANE_COLORS = {
   buckskin: '#0c0908',
 };
 
+// The coat's material in the named colours. Its uniforms stand in
+// userData.uniforms for Horse.js and the page to write. The shader pieces
+// further down go in when three compiles it.
+// plain: the body colour on the same skinning, for browsers that report
+// made-up minimum limits (support.spoofedLimits), where the coat's shader
+// does not fit and the horse would not be drawn at all
+export function createCoatMaterial(coatName = 'chestnut', { plain = false } = {}) {
+  // The base colour is white: COLOR_MAIN replaces the diffuse colour, and the
+  // plain variant multiplies it by the body colour. The sheen colour stands
+  // only until setCoat below. Roughness, sheen and anisotropy are those of
+  // clean, dry hair: the shader changes them per fragment (ROUGH_MAIN,
+  // LIGHTS_MAIN).
+  const mat = plain
+    ? new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.5, metalness: 0 })
+    : new THREE.MeshPhysicalMaterial({
+    color: 0xffffff,
+    roughness: 0.47,
+    metalness: 0,
+    sheen: 1.0,
+    sheenRoughness: 0.38,
+    sheenColor: new THREE.Color('#9a6c54'),
+    anisotropy: 0.55,
+    anisotropyRotation: Math.PI / 2, // highlight band runs across the hair direction
+    clearcoat: 0.0,
+    specularIntensity: 0.7,
+  });
+
+  // The uniforms. The depth material shares uJiggle, uBoneQ and uLbs.
+  // Positions are in rest space, in metres. uStar is the star's centre (xyz)
+  // and radius (w), and uBlazeA and uBlazeB are the ends of the line the blaze
+  // follows down the face: headPt gives them from the head's frame (rig.js).
+  // uSocks holds the height of each sock's top (m). uBlaze is 1 with a blaze
+  // and 0 without. uDetail, uDirt, uSweat and uVeins run from 0 to 1, as the
+  // page's sliders do. uBulge is 15 mm, tuned by eye: 10 mm was hard to see at
+  // canter and 20 mm outlines the hamstring sharply
+  // (docs/research/muscles.md). src/main.js replaces the markings set here by
+  // its own. src/preview.js keeps them, but for ?blaze.
+  const u = {
+    uBody: { value: new THREE.Color() },
+    uDark: { value: new THREE.Color() },
+    uPoints: { value: new THREE.Color() },
+    uSkin: { value: new THREE.Color() },
+    uHoof: { value: new THREE.Color() },
+    uHoofPale: { value: new THREE.Color('#b9a586') },
+    uWhite: { value: new THREE.Color('#e9e4dc') },
+    uDirtColor: { value: new THREE.Color('#7d6a52') },
+    uDapple: { value: 0.2 },
+    uStar: { value: new THREE.Vector4(...headPt(0.215, -0.072), 0.034) },
+    uBlaze: { value: 1.0 },
+    uBlazeA: { value: new THREE.Vector3(...headPt(0.24, -0.072)) },
+    uBlazeB: { value: new THREE.Vector3(...headPt(0.6, 0.02)) },
+    uSocks: { value: new THREE.Vector4(0, 0, 0.27, 0) }, // heights: LF, RF, LH, RH (0 = none)
+    uDetail: { value: 1.0 },
+    uDirt: { value: 0.15 },
+    uSweat: { value: 0.0 },
+    uVeins: { value: 0.5 },
+    uJiggle: { value: new THREE.Vector3() },
+    uFlare: { value: 0 },
+    uJaw: { value: new THREE.Vector3() },
+    uMuscle: { value: new Float32Array(20) }, // activation per muscle group and side (muscles.js), load per leg
+    uBulge: { value: 0.015 }, // metres of swelling at full activation
+    uTwitch: { value: new THREE.Vector4() },
+    uBoneQ: { value: new Float32Array(BONE_DEFS.length * 4) }, // bone rotations (cor.js; Horse fills them)
+    uLbs: { value: 0 }, // 1: linear blend skinning instead of centres of rotation (?lbs)
+    uNosO: { value: new THREE.Vector3(...NOSTRIL.O) },
+    uNosN: { value: new THREE.Vector3(...NOSTRIL.n) },
+    uNosL: { value: new THREE.Vector3(...NOSTRIL.L) },
+    uNosW: { value: new THREE.Vector3(...NOSTRIL.W) },
+    uHeadJ: { value: new THREE.Vector3(...HEAD.joint) },
+    uHeadU: { value: new THREE.Vector3(...HEAD.u) },
+    uHeadV: { value: new THREE.Vector3(...HEAD.v) },
+  };
+  mat.userData.uniforms = u;
+  setCoat(mat, coatName);
+
+  // three calls this when it compiles the material's shader. Each piece goes
+  // in directly after the chunk of three's shader that it extends, and AO_MAIN
+  // takes the place of <aomap_fragment>. In the order of three's shader:
+  //   vertex    common                         VERT_PARS
+  //             beginnormal_vertex             NORMAL_BULGE
+  //             begin_vertex                   VERT_MAIN
+  //             skinning_vertex                JIGGLE
+  //   fragment  common                         FRAG_PARS
+  //             lights_physical_pars_fragment  COAT_LIGHT
+  //             color_fragment                 COLOR_MAIN
+  //             roughnessmap_fragment          ROUGH_MAIN
+  //             normal_fragment_maps           NORMAL_MAIN
+  //             lights_physical_fragment       LIGHTS_MAIN
+  //             aomap_fragment                 AO_MAIN
+  // corShader then swaps three's skinning chunks for the skinning about
+  // centres of rotation (cor.js), and JIGGLE follows that. The plain variant
+  // takes the skinning, the jiggle and the body colour and nothing else.
+  mat.onBeforeCompile = (shader) => {
+    Object.assign(shader.uniforms, u);
+    if (plain) {
+      shader.vertexShader = skinOnly(shader.vertexShader);
+      shader.fragmentShader = shader.fragmentShader
+        .replace('#include <common>', '#include <common>\nuniform vec3 uBody;')
+        .replace('#include <color_fragment>', '#include <color_fragment>\ndiffuseColor.rgb *= uBody;');
+      return;
+    }
+    shader.vertexShader = corShader(
+      shader.vertexShader
+        .replace('#include <common>', '#include <common>\n' + VERT_PARS)
+        .replace('#include <beginnormal_vertex>', '#include <beginnormal_vertex>\n' + NORMAL_BULGE)
+        .replace('#include <begin_vertex>', '#include <begin_vertex>\n' + VERT_MAIN)
+        .replace('#include <skinning_vertex>', '#include <skinning_vertex>\n' + JIGGLE),
+      BONE_DEFS.length,
+    );
+    shader.fragmentShader = shader.fragmentShader
+      .replace('#include <common>', '#include <common>\n' + FRAG_PARS)
+      .replace('#include <color_fragment>', '#include <color_fragment>\n' + COLOR_MAIN)
+      .replace('#include <roughnessmap_fragment>', '#include <roughnessmap_fragment>\n' + ROUGH_MAIN)
+      .replace('#include <normal_fragment_maps>', '#include <normal_fragment_maps>\n' + NORMAL_MAIN)
+      .replace('#include <lights_physical_fragment>', '#include <lights_physical_fragment>\n' + LIGHTS_MAIN)
+      .replace('#include <lights_physical_pars_fragment>', '#include <lights_physical_pars_fragment>\n' + COAT_LIGHT)
+      .replace('#include <aomap_fragment>', AO_MAIN);
+  };
+  // By default three tells patched shaders apart by the text of
+  // onBeforeCompile, which is the same for the coat and the plain coat. Each
+  // has a key of its own instead.
+  mat.customProgramCacheKey = () => (plain ? 'horse-coat-plain-v1' : 'horse-coat-v11');
+  return mat;
+}
+
+// Sets a material's colours to those of the named coat: at creation, and when
+// the page's panel changes the coat. A name that is not in COATS gives the
+// bay. The sheen is the coat's sheen colour at 0.55 of its strength. The
+// plain material has no sheen colour, hence the ?. on it.
+export function setCoat(mat, name) {
+  const c = COATS[name] ?? COATS.bay;
+  const u = mat.userData.uniforms;
+  u.uBody.value.set(c.body);
+  u.uDark.value.set(c.dark);
+  u.uPoints.value.set(c.points);
+  u.uSkin.value.set(c.skin);
+  u.uHoof.value.set(c.hoof);
+  u.uDapple.value = c.dapple;
+  mat.sheenColor?.set(c.sheen).multiplyScalar(0.55);
+}
+
+// The horse's shadow: three's depth material with the coat's skinning (centres
+// of rotation) and jiggle, sharing its uniforms, so the shadow map holds the
+// surface the coat draws (the default depth material skins linearly, and
+// self-shadowing at the joints would then miss by up to a few centimetres).
+// The muscles' swelling, the twitch, the nostrils' flare and the jaw are not
+// in it.
+export function createCoatDepthMaterial(coat) {
+  const u = coat.userData.uniforms;
+  const mat = new THREE.MeshDepthMaterial();
+  mat.onBeforeCompile = (shader) => {
+    Object.assign(shader.uniforms, { uJiggle: u.uJiggle, uBoneQ: u.uBoneQ, uLbs: u.uLbs });
+    shader.vertexShader = skinOnly(shader.vertexShader);
+  };
+  mat.customProgramCacheKey = () => 'horse-coat-depth-v1';
+  return mat;
+}
+
+// The coat's skinning (centres of rotation) and jiggle without its other
+// shaping, for the plain coat and for the shadow. It declares what JIGGLE
+// reads, which VERT_PARS does for the full coat.
+function skinOnly(vs) {
+  return corShader(
+    vs
+      .replace('#include <common>', '#include <common>\nuniform vec3 uJiggle;\nattribute vec3 restPos;')
+      .replace('#include <skinning_vertex>', '#include <skinning_vertex>\n' + JIGGLE),
+    BONE_DEFS.length,
+  );
+}
+
+// The shader pieces follow: the vertex shader's four, then the fragment
+// shader's seven.
+//
+// Vertex shader, declarations (after three's <common>). The uniforms are the
+// motion that the page drives and the frames of the head and of the nostril.
+// The attributes are the bake's values per vertex (bake.js): mats, the
+// material mix (coat, hoof, skin, points); aoCurv, the occlusion and the
+// curvature; restPos, a copy of the rest position (m); sharp, the sharp
+// normal's tilt along and across the hair flow and the depth of the groove
+// (m); vein, the nearest point on a vein (xyz, m) and that vein's radius (w,
+// m; 0 where none is near); muscle, the muscle group with its mask and the
+// mask's gradient. The varyings hand the rest-space values to the fragment
+// shader, which paints in rest space. The jaw's functions (jaw.js) stand
+// last, below the uniforms they read.
 const VERT_PARS = /* glsl */ `
 uniform vec3 uJiggle;
 uniform float uFlare;
@@ -66,21 +312,28 @@ varying vec4 vVein;
 ${JAW_GLSL}
 `;
 
-// Muscle bulge (rest space, before skinning): the vertex's muscle group
-// (muscles.js) swells along the normal by its activation on this side (left
-// 0-7, right 8-15, blended across the midline), and the baked gradient of the
-// group's mask tilts the normal so the swelling shades. Runs before the
-// normal is skinned; the position follows in VERT_MAIN.
+// Vertex shader, the normal (after three's <beginnormal_vertex>, in rest
+// space). three skins the normal before <begin_vertex>, so what tilts the
+// normal runs here, before the normal is skinned; the position follows in
+// VERT_MAIN. Three stages, in this order.
+// The skin twitch at a fly (panniculus): three ripples 6–8 cm long cross at
+// odd angles over an oval patch of the trunk on one side, at about 10 to 14 a
+// second, so the skin shivers rather than showing stripes (one set of
+// parallel ridges read as ribs); their slope tilts the normal so the quiver
+// catches the light.
+// Muscle bulge: the vertex's muscle group (muscles.js) swells along the
+// normal by its activation on this side (left 0-7, right 8-15, blended across
+// the midline over ±3 cm, so the long muscle of the back has no seam:
+// docs/research/muscles.md), and the baked gradient of the group's mask tilts
+// the normal so the swelling shades.
 // Then the sharp normal (bake.js sharpNormals): the normal tilts toward that of
 // the sculpt with crisp muscle boundaries, by 0.55 and up to 1 with the tension
 // (the muscle group's activation or the load on the leg, whichever is higher),
 // so definition comes and goes with the stride; the groove darkens the AO
-// (VERT_MAIN). Tilting here, before skinning, keeps the hair frame (tangent)
-// square to the shading normal.
-// The skin twitch at a fly (panniculus): three ripples 6–8 cm long cross at
-// odd angles over an oval patch of the trunk on one side, at 11–14 a second,
-// so the skin shivers rather than showing stripes (one set of parallel ridges
-// read as ribs); their slope tilts the normal so the quiver catches the light.
+// (VERT_MAIN). A fore leg's load counts ahead of x 0.1 to 0.3 m and below y
+// 1.3 to 1.5 m, a hind leg's behind x -0.45 to -0.25 m
+// (docs/research/look.md, item 2). Tilting here, before skinning, keeps the
+// hair frame (tangent) square to the shading normal.
 const NORMAL_BULGE = /* glsl */ `
 float muscleLift = 0.0, tension = 0.0;
 if (uTwitch.z != 0.0) {
@@ -117,6 +370,22 @@ if (uTwitch.z != 0.0) {
 }
 `;
 
+// Vertex shader, the position (after three's <begin_vertex>, in rest space,
+// before skinning). The vertex moves out along the normal by the lift that
+// NORMAL_BULGE worked out for the muscles and the twitch.
+// The nostrils flare in the nostril's frame (anatomy.js NOSTRIL: O the centre
+// of the opening, n the way it faces, L and W its long and short axes, size
+// its half-length and half-width in metres; the right side's, mirrored here
+// for the left). A ring round the rim of the opening moves away from the
+// centre: at uFlare 1 by up to 4 mm along L, 5.5 mm along W and 1.5 mm along
+// n. The ring runs from 0.3 to 2.4 of the opening's size, strongest on the
+// rim, and falls off with the distance from the opening's plane (to 1/e at
+// 2 cm).
+// The lower jaw turns by jaw.js. Then the varyings: the baked occlusion is
+// darkened in the grooves between muscles, by 15 % and up to 30 % under full
+// tension. A groove 4 mm deep gets none of that and one of 30 mm all of it
+// (docs/research/look.md, item 2). A mesh without tangents gets a flow toward
+// the tail (-x) at full coherence.
 const VERT_MAIN = /* glsl */ `
 transformed += normal * muscleLift;
 // nostril flare: the rim of each nostril moves out radially round the
@@ -146,8 +415,12 @@ vRestT = vec4(-1.0, 0.0, 0.0, 1.0);
 #endif
 `;
 
-// soft tissue, after skinning: belly and flanks lag the trunk's vertical
-// motion (main.js sets uJiggle from Locomotion); the shadow does the same
+// Vertex shader, after the skinning (three's <skinning_vertex>, replaced by
+// cor.js): soft tissue. The belly and the flanks lag the trunk's vertical
+// motion (main.js sets uJiggle from Locomotion's jiggle, a spring that
+// bounces after footfalls). The belly moves by all of it, the flank by half
+// and the quarter by a quarter, each in a soft-edged region of the rest
+// pose. The shadow does the same (skinOnly).
 const JIGGLE = /* glsl */ `
 {
   vec3 rp = restPos;
@@ -158,6 +431,21 @@ const JIGGLE = /* glsl */ `
 }
 `;
 
+// Fragment shader, declarations (after three's <common>): the uniforms, the
+// rest-space varyings and the functions the later pieces call. The g* globals
+// carry what main() works out per fragment to the light loop (COAT_LIGHT),
+// which three calls with arguments of its own. hash13, hash12 and hash22 are
+// hashes, vnoise is value noise on unit cells and fbm its sum over four
+// octaves: called on the rest position times a factor, they give a pattern
+// with that many cells a metre. dapples gives the distance to the nearest of
+// one random point per unit cell. segDist is the distance to a line segment,
+// for the blaze. legSock is one sock: a vertical column where the leg stands
+// (full within 9 cm of its axis, none beyond 12 cm), white up to the given
+// height, with a ragged top (noise of up to ±1.25 cm, soft over ±1.2 cm).
+// strandField and strandsTri draw the hair's strands and say how in the
+// string (docs/research/look.md, item 3). bumpNormal turns a height in metres
+// into a tilted normal from the height's screen derivatives, so veins and
+// lather need no texture.
 const FRAG_PARS = /* glsl */ `
 uniform vec3 uBody, uDark, uPoints, uSkin, uHoof, uHoofPale, uWhite, uDirtColor;
 uniform float uDapple, uBlaze, uDetail, uDirt, uSweat, uVeins;
@@ -302,10 +590,39 @@ vec3 bumpNormal(vec3 n, float h) {
 }
 `;
 
-// The mouth slit's inner faces (gCav: within 3-6 mm of the lip line, facing across
-// it, or along it where the mesh steps, not out to the side; the front of the lips
-// left out) are shaded like the inside of a mouth: dark albedo, little direct or
-// ambient light. Lips parted at a bite then open on a dark gap, not on lit skin.
+// Fragment shader, the colour (after three's <color_fragment>): what the
+// surface is at this point of the rest pose (rp). Its stages, under the
+// labels the string gives them:
+//  * the masks: the baked material mix, hairy (coat or points, not hoof) and
+//    flowCoh (the hair lies one way here)
+//  * base coat colour: body toward dark over the back and with a slow noise
+//    (3 a metre), the underside up to 10 % paler, dapples from cells of about
+//    11 cm on the trunk; the points and the bare skin go over it
+//  * white markings: star, blaze and socks, pink on bare skin
+//  * hair micro-detail: strands in cells of 6 mm (clumps), 1.5 mm and 0.6 mm.
+//    Each layer fades out as a pixel grows on the skin: between 3 and 9.6 mm
+//    a pixel, 0.18 and 0.57 mm, and 0.09 and 0.3 mm. Sweat deepens the
+//    clumps.
+//  * muzzle: the bare skin beyond 38 to 43 cm along the face from the poll.
+//    Short hairs in cells of 2.5 mm (a tenth of the skin covered once they
+//    are under a pixel: docs/research/look.md, item 8), the moist nostril
+//    (anatomy.js NOSTRIL) and lip line (the sculpt's mouth line,
+//    b = 0.106 - 0.1 (a - 0.51) in the head frame, as in jaw.js)
+//  * hoof horn: growth rings and pigment stripes, paler under a sock
+//  * dust and dirt: on the lower legs and the underside, with spatter in
+//    cells of 1/70 m (about 14 mm), and on the lowest 8 cm of the hoof
+//  * sweat and lather: sweat on the neck, chest, girth, inner thighs and
+//    flanks darkens the coat to 0.66 of its colour; lather forms from uSweat
+//    0.55 upward where skin rubs
+//  * baked occlusion and curvature, which shade the colour itself
+// The mouth slit's inner faces (gCav: within 3-6 mm of the lip line, facing
+// across it, or along it where the mesh steps, not out to the side; the front
+// of the lips left out) are shaded like the inside of a mouth: dark albedo,
+// little direct or ambient light. Lips parted at a bite then open on a dark
+// gap, not on lit skin.
+// The piece sets diffuseColor and the g* globals but gHairT. Its locals
+// (hairy, flowCoh, hairTilt, moist, dirt, sweat, lather and others) stay in
+// scope for the pieces after it, which three puts into the same main().
 const COLOR_MAIN = /* glsl */ `
 float mCoat = vMats.x, mHoof = vMats.y, mSkin = vMats.z, mPts = vMats.w;
 vec3 rp = vRest;
@@ -450,6 +767,13 @@ gSkin = clamp(mSkin, 0.0, 1.0) * (1.0 - clamp(mHoof, 0.0, 1.0));
 gWrap = mix(0.15, 0.45, clamp(curv, 0.0, 1.0));
 `;
 
+// Fragment shader, the roughness (after three's <roughnessmap_fragment>,
+// which sets roughnessFactor to the material's 0.47). One material covers
+// surfaces that shine differently, so each gets its own: hoof horn 0.32, bare
+// skin 0.42, the points 0.12 above the coat. A strand's own gloss and its
+// variation show at close range (hairGloss, hairVar). Moist skin and sweat
+// take it to 0.2, dirt to 0.9, lather to 0.55. The result stays between 0.08
+// and 1.
 const ROUGH_MAIN = /* glsl */ `
 roughnessFactor = mix(roughnessFactor, 0.32, clamp(vMats.y, 0.0, 1.0));
 roughnessFactor = mix(roughnessFactor, 0.42, clamp(vMats.z, 0.0, 1.0));
@@ -463,6 +787,19 @@ roughnessFactor = mix(roughnessFactor, 0.55, lather); // wet foam: soft sheen, n
 roughnessFactor = clamp(roughnessFactor, 0.08, 1.0);
 `;
 
+// Fragment shader, the normal (after three's <normal_fragment_maps>): the
+// relief that is too fine for the mesh. With USE_TANGENT (three defines it
+// here because the geometry has tangents and the material anisotropy), the
+// roundness of each strand swings the normal across the hair (hairTilt from
+// COLOR_MAIN, none under dirt), and the flow in view space is kept for the
+// hair lobes (gHairT). Without it the lobes are off.
+// Then one bump from a height in metres (bumpNormal). A vein is a bell-shaped
+// ridge about the nearest baked vein, 0.45 of its radius high; the radius is
+// 0.9 to 1.5 of the baked one with uVeins, and on the face the ridge is 65 %
+// lower. A network of fine ridges (noise at 55 a metre) adds up to 0.6 mm on
+// the belly, 0.48 mm on the inner legs and 0.22 mm on the face. All of it
+// scales with uVeins and fades out between 1.5 and 5 mm a pixel. Lather
+// stands up to 1.5 mm proud and fades out between 0.6 and 2 mm a pixel.
 const NORMAL_MAIN = /* glsl */ `
 #ifdef USE_TANGENT
 {
@@ -505,6 +842,15 @@ gHair = 0.0;
 }
 `;
 
+// Fragment shader, the material's values (after three's
+// <lights_physical_fragment>, which fills in `material`): the highlights of
+// clean, dry hair are taken off where they do not belong. The sheen stays on
+// the coat and, weaker, on the points, dims in occluded folds and under
+// sweat, and goes under dirt. Sweat and moist skin reflect more at grazing
+// angles (specularF90 toward 1: all the way under full sweat, 0.6 of the way
+// on moist skin). The anisotropy fades where the hair does not lie one way
+// (flowCoh), under sweat and under dirt. alphaT is three's own formula once
+// more: three worked it out from the anisotropy before this change.
 const LIGHTS_MAIN = /* glsl */ `
 #ifdef USE_SHEEN
 material.sheenColor *= clamp(vMats.x + vMats.w * 0.6, 0.0, 1.0) * (0.6 + 0.4 * vAoCurv.x) * (1.0 - 0.7 * sweat) * (1.0 - clamp(dirt, 0.0, 1.0));
@@ -516,15 +862,26 @@ material.alphaT = mix(pow2(material.roughness), 1.0, pow2(material.anisotropy));
 #endif
 `;
 
-// Direct light: three's physical model, plus
+// Direct light (after three's <lights_physical_pars_fragment>, which defines
+// RE_Direct: the #define at the end gives three's light loop this function in
+// its place): three's physical model, plus
 //  * hair lobes (Kajiya-Kay with Marschner's shifts, as in Hair.js) on the flow
 //    tangent lifted about 15 degrees off the skin, so the coat looks different
-//    with and against the lay: R shifted toward the root (white, sharp), TRT the
-//    other way (broader, tinted by the coat). The GGX lobe is lowered on hair
-//    to keep about the same energy.
-//  * light lost in the gaps between strands, more when the light grazes
+//    with and against the lay: R shifted toward the root (white, sharp), TRT
+//    the other way (broader, tinted by the coat). The GGX lobe is lowered on
+//    hair, by 45 %, to keep about the same energy. R has exponent 16 and
+//    weight 0.03, TRT exponent 6 and weight 0.035. The exponents are low
+//    because the hairs of a short coat lie within about 15 degrees of the
+//    flow: at 50 a white spot showed where the flow turns on the point of the
+//    shoulder (docs/research/look.md, item 4).
+//  * light lost in the gaps between strands, more when the light grazes, and
+//    85 % of the light lost inside the mouth slit (gCav)
 //  * wrapped diffuse on bare skin, wider in red: light scattered under thin
-//    skin round the terminator (Penner-style, by curvature)
+//    skin round the terminator (Penner-style, by curvature). The wrap is 0.15
+//    to 0.45 with the baked curvature (gWrap), in full for red, 0.45 of it for
+//    green and 0.3 for blue (docs/research/look.md, item 8).
+// The cap of 1e3 on the direct specular keeps the page's half-float target
+// from overflowing.
 const COAT_LIGHT = /* glsl */ `
 void RE_Direct_Coat(const in IncidentLight directLight, const in vec3 geometryPosition, const in vec3 geometryNormal,
                     const in vec3 geometryViewDir, const in vec3 geometryClearcoatNormal,
@@ -562,6 +919,12 @@ void RE_Direct_Coat(const in IncidentLight directLight, const in vec3 geometryPo
 #define RE_Direct RE_Direct_Coat
 `;
 
+// Fragment shader, the ambient light (in place of three's <aomap_fragment>,
+// which does nothing without an occlusion texture): the baked occlusion and
+// the strands' own (hairOcc) dim the indirect light, and the inside of the
+// mouth slit loses three quarters of what is left. The diffuse part, the
+// clearcoat and the sheen take the factor once, the specular part its square.
+// Sweat then raises the indirect specular, by up to 2.5 times at full sweat.
 const AO_MAIN = /* glsl */ `
 {
   float ambientOcclusion = vAoCurv.x * hairOcc * (1.0 - 0.75 * gCav);
@@ -577,127 +940,3 @@ const AO_MAIN = /* glsl */ `
   reflectedLight.indirectSpecular *= 1.0 + 1.5 * sweat;
 }
 `;
-
-// plain: the body colour on the same skinning, for browsers that report
-// made-up minimum limits (support.spoofedLimits), where the coat's shader
-// does not fit and the horse would not be drawn at all
-export function createCoatMaterial(coatName = 'chestnut', { plain = false } = {}) {
-  const mat = plain
-    ? new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.5, metalness: 0 })
-    : new THREE.MeshPhysicalMaterial({
-    color: 0xffffff,
-    roughness: 0.47,
-    metalness: 0,
-    sheen: 1.0,
-    sheenRoughness: 0.38,
-    sheenColor: new THREE.Color('#9a6c54'),
-    anisotropy: 0.55,
-    anisotropyRotation: Math.PI / 2, // highlight band runs across the hair direction
-    clearcoat: 0.0,
-    specularIntensity: 0.7,
-  });
-
-  const u = {
-    uBody: { value: new THREE.Color() },
-    uDark: { value: new THREE.Color() },
-    uPoints: { value: new THREE.Color() },
-    uSkin: { value: new THREE.Color() },
-    uHoof: { value: new THREE.Color() },
-    uHoofPale: { value: new THREE.Color('#b9a586') },
-    uWhite: { value: new THREE.Color('#e9e4dc') },
-    uDirtColor: { value: new THREE.Color('#7d6a52') },
-    uDapple: { value: 0.2 },
-    uStar: { value: new THREE.Vector4(...headPt(0.215, -0.072), 0.034) },
-    uBlaze: { value: 1.0 },
-    uBlazeA: { value: new THREE.Vector3(...headPt(0.24, -0.072)) },
-    uBlazeB: { value: new THREE.Vector3(...headPt(0.6, 0.02)) },
-    uSocks: { value: new THREE.Vector4(0, 0, 0.27, 0) }, // heights: LF, RF, LH, RH (0 = none)
-    uDetail: { value: 1.0 },
-    uDirt: { value: 0.15 },
-    uSweat: { value: 0.0 },
-    uVeins: { value: 0.5 },
-    uJiggle: { value: new THREE.Vector3() },
-    uFlare: { value: 0 },
-    uJaw: { value: new THREE.Vector3() },
-    uMuscle: { value: new Float32Array(20) }, // activation per muscle group and side (muscles.js), load per leg
-    uBulge: { value: 0.015 }, // metres of swelling at full activation
-    uTwitch: { value: new THREE.Vector4() },
-    uBoneQ: { value: new Float32Array(BONE_DEFS.length * 4) }, // bone rotations (cor.js; Horse fills them)
-    uLbs: { value: 0 }, // 1: linear blend skinning instead of centres of rotation (?lbs)
-    uNosO: { value: new THREE.Vector3(...NOSTRIL.O) },
-    uNosN: { value: new THREE.Vector3(...NOSTRIL.n) },
-    uNosL: { value: new THREE.Vector3(...NOSTRIL.L) },
-    uNosW: { value: new THREE.Vector3(...NOSTRIL.W) },
-    uHeadJ: { value: new THREE.Vector3(...HEAD.joint) },
-    uHeadU: { value: new THREE.Vector3(...HEAD.u) },
-    uHeadV: { value: new THREE.Vector3(...HEAD.v) },
-  };
-  mat.userData.uniforms = u;
-  setCoat(mat, coatName);
-
-  mat.onBeforeCompile = (shader) => {
-    Object.assign(shader.uniforms, u);
-    if (plain) {
-      shader.vertexShader = skinOnly(shader.vertexShader);
-      shader.fragmentShader = shader.fragmentShader
-        .replace('#include <common>', '#include <common>\nuniform vec3 uBody;')
-        .replace('#include <color_fragment>', '#include <color_fragment>\ndiffuseColor.rgb *= uBody;');
-      return;
-    }
-    shader.vertexShader = corShader(
-      shader.vertexShader
-        .replace('#include <common>', '#include <common>\n' + VERT_PARS)
-        .replace('#include <beginnormal_vertex>', '#include <beginnormal_vertex>\n' + NORMAL_BULGE)
-        .replace('#include <begin_vertex>', '#include <begin_vertex>\n' + VERT_MAIN)
-        .replace('#include <skinning_vertex>', '#include <skinning_vertex>\n' + JIGGLE),
-      BONE_DEFS.length,
-    );
-    shader.fragmentShader = shader.fragmentShader
-      .replace('#include <common>', '#include <common>\n' + FRAG_PARS)
-      .replace('#include <color_fragment>', '#include <color_fragment>\n' + COLOR_MAIN)
-      .replace('#include <roughnessmap_fragment>', '#include <roughnessmap_fragment>\n' + ROUGH_MAIN)
-      .replace('#include <normal_fragment_maps>', '#include <normal_fragment_maps>\n' + NORMAL_MAIN)
-      .replace('#include <lights_physical_fragment>', '#include <lights_physical_fragment>\n' + LIGHTS_MAIN)
-      .replace('#include <lights_physical_pars_fragment>', '#include <lights_physical_pars_fragment>\n' + COAT_LIGHT)
-      .replace('#include <aomap_fragment>', AO_MAIN);
-  };
-  mat.customProgramCacheKey = () => (plain ? 'horse-coat-plain-v1' : 'horse-coat-v11');
-  return mat;
-}
-
-// The horse's shadow: three's depth material with the coat's skinning (centres
-// of rotation) and jiggle, sharing its uniforms, so the shadow map holds the
-// surface the coat draws (the default depth material skins linearly, and
-// self-shadowing at the joints would then miss by up to a few centimetres).
-export function createCoatDepthMaterial(coat) {
-  const u = coat.userData.uniforms;
-  const mat = new THREE.MeshDepthMaterial();
-  mat.onBeforeCompile = (shader) => {
-    Object.assign(shader.uniforms, { uJiggle: u.uJiggle, uBoneQ: u.uBoneQ, uLbs: u.uLbs });
-    shader.vertexShader = skinOnly(shader.vertexShader);
-  };
-  mat.customProgramCacheKey = () => 'horse-coat-depth-v1';
-  return mat;
-}
-
-// the coat's skinning (centres of rotation) and jiggle without its other shaping
-function skinOnly(vs) {
-  return corShader(
-    vs
-      .replace('#include <common>', '#include <common>\nuniform vec3 uJiggle;\nattribute vec3 restPos;')
-      .replace('#include <skinning_vertex>', '#include <skinning_vertex>\n' + JIGGLE),
-    BONE_DEFS.length,
-  );
-}
-
-export function setCoat(mat, name) {
-  const c = COATS[name] ?? COATS.bay;
-  const u = mat.userData.uniforms;
-  u.uBody.value.set(c.body);
-  u.uDark.value.set(c.dark);
-  u.uPoints.value.set(c.points);
-  u.uSkin.value.set(c.skin);
-  u.uHoof.value.set(c.hoof);
-  u.uDapple.value = c.dapple;
-  mat.sheenColor?.set(c.sheen).multiplyScalar(0.55);
-}

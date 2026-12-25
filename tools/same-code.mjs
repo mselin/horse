@@ -47,7 +47,8 @@ if (changed) console.log(`\n${changed} of ${files.length} modules changed in cod
 process.exit(changed ? 1 : 0);
 
 // One module's verdict. The text after "CHANGED" names the first statement
-// that differs, which is where to look in the diff.
+// that differs, which is where to look in the diff. "functions moved" says
+// that both rules hold and a function declaration stands in another place.
 function judge(file) {
   const before = atBase(file);
   const here = existsSync(file);
@@ -57,7 +58,7 @@ function judge(file) {
   const b = statements(readFileSync(file, 'utf8'), file);
   const difference = differentSet(a, b) || differentOrder(a, b);
   if (difference) return `CHANGED (${difference})`;
-  return names(a, true) === names(b, true) ? 'same' : 'same, functions moved';
+  return a.every((s, i) => s.text === b[i].text) ? 'same' : 'same, functions moved';
 }
 
 function changedModules() {
@@ -114,8 +115,4 @@ function differentOrder(a, b) {
   const before = loads(a);
   const moved = loads(b).find((s, i) => s.text !== before[i].text);
   return moved ? `${moved.name} is not where it was` : '';
-}
-
-function names(list, functionsOnly) {
-  return list.filter((s) => s.isFunction === functionsOnly).map((s) => s.name).join();
 }

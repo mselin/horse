@@ -1,15 +1,27 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 Mika Selin
-// Browser smoke test: serves the production build and loads the page in
-// headless Chromium (software WebGL) three times:
+// The browser smoke test: the built page, loaded in a real browser.
+//
+// What it is for. The other checks run the modules under Node. This one shows
+// that the page as built starts in a browser, draws the horse and looks as it
+// did. It fails on any page error, console error or Content-Security-Policy
+// violation, on a missing policy, if the horse never appears, or if a frame
+// differs too much from its baseline.
+//
+// How it is run. `npm run test:smoke` after a build, which is what `make smoke`
+// and CI do. It serves the production build with `vite preview` and loads the
+// page in headless Chromium with software WebGL. UPDATE_BASELINES=1 writes the
+// baselines instead of comparing. The baselines are rendered on the CI
+// machine, so a frame can differ on another one: README.md, "Checks and
+// publishing", says how a change to the look brings new baselines with it.
+//
+// The idea. Three passes, each a visitor the page has to serve:
 //   1. a browser without WebGL 2 gets the loader's message, not a blank page;
 //   2. a computer runs a short canter and renders one frame, with the horse
 //      mesh from the file the build baked (tools/bake.mjs);
 //   3. a phone starts at low quality with the on-screen controls, and a tap on
 //      "faster" takes over from the demo tour. It bakes the mesh in its worker
 //      (?bakefile=0), then a reload loads it from the cache (IndexedDB).
-// Fails on any page error, console error, Content-Security-Policy violation,
-// a missing policy, or if the horse never appears.
 // Each pass leaves a screenshot in smoke-screenshots/ (1-no-webgl2.png,
 // 2-computer.png, 3-phone.png; a pass that throws leaves <name>-failed.png).
 // CI keeps them as the run's "smoke-screenshots" artifact.
@@ -18,7 +30,15 @@
 // differs too much fails the test and leaves <name>-candidate.png and
 // <name>-diff.png next to the screenshots, and the candidate goes into the log
 // as base64 (tools/baselines-from-log.mjs turns a CI log back into baselines).
-// UPDATE_BASELINES=1 writes the baselines instead of comparing.
+//
+// What it leaves out. It looks at one frame a pass, drawn by software WebGL,
+// so it says nothing about how fast the page runs or how the horse moves. The
+// motion is checked under Node, by tools/motion-check.mjs and
+// tools/freeform-check.mjs. The PNG reading and the comparing are in
+// tests/baseline.mjs.
+//
+// How it is laid out. The settings first, then the three passes, then the
+// helpers the passes call: watch, checkFrame and shoot.
 import { chromium, devices } from 'playwright';
 import { spawn } from 'node:child_process';
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
@@ -27,6 +47,8 @@ import { join } from 'node:path';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { compare, decodePng, encodePng, shrink } from './baseline.mjs';
 
+// The run's settings and its state: the server, the browser profile, the
+// folder of screenshots and the list of what went wrong.
 const PORT = 4173;
 const BASE = `http://127.0.0.1:${PORT}/`;
 const ARGS = ['--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--ignore-gpu-blocklist'];
@@ -41,23 +63,15 @@ mkdirSync(SHOTS);
 const errors = [];
 let browser, ctx;
 let open = null; // the running pass's page and name, for a screenshot if it throws
-// a screenshot is for people to look at: one that fails is reported, not a
-// failed test. CSS transitions are run to their end, so the loader's fade-out
-// is over and the frame is the same every run.
-async function shoot(page, name) {
-  try {
-    await page.screenshot({ path: join(SHOTS, `${name}.png`), animations: 'disabled', timeout: 60000 });
-  } catch (e) {
-    console.log(`smoke: no screenshot ${name}: ${e.message.split('\n')[0]}`);
-  }
-}
-// A frame fails when more than `share` of its cells differ by more than
-// `level` (of 255) in a channel, for either limit, or when the mean difference
-// is above MAX_MEAN. Between local runs (film grain, an ear flick, grass in
-// the wind) 0.3 % of the computer frame's cells differ by more than 8 and
-// 0.1 % by more than 24, with a mean of 0.5; the phone frame about none.
-// A chestnut coat 12 levels lighter moves 7.6 % of the computer frame's cells
-// by more than 8 (mean 1.2).
+
+// The limits of the comparison. A frame fails when more than `share` of its
+// cells differ by more than `level` (of 255) in a channel, for either limit,
+// or when the mean difference is above MAX_MEAN. Two measurements to read them
+// against. Between local runs (film grain, an ear flick, grass in the wind)
+// 0.3 % of the computer frame's cells differ by more than 8 and 0.1 % by more
+// than 24, with a mean of 0.5; the phone frame about none. A chestnut coat 12
+// levels lighter moves 7.6 % of the computer frame's cells by more than 8
+// (mean 1.2).
 const BASELINES = 'tests/baselines';
 const LIMITS = [
   { level: 8, share: 0.02 }, // a shift of colour or light over a larger area
@@ -68,59 +82,12 @@ const UPDATE = process.env.UPDATE_BASELINES === '1';
 // the HUD, the panel and the touch controls are hidden for the frame: their
 // text depends on the machine's fonts
 const OVERLAYS = '#hud, .lil-root, #touch';
-async function checkFrame(page, name, block) {
-  const show = (v) => page.evaluate(([sel, v]) => document.querySelectorAll(sel).forEach((e) => (e.style.visibility = v)), [OVERLAYS, v]);
-  await show('hidden');
-  let png;
-  try {
-    png = await page.screenshot({ animations: 'disabled', timeout: 60000 });
-  } finally {
-    await show('');
-  }
-  const frame = shrink(decodePng(png), block);
-  const file = join(BASELINES, `${name}.png`);
-  if (UPDATE) {
-    mkdirSync(BASELINES, { recursive: true });
-    writeFileSync(file, encodePng(frame));
-    console.log(`smoke, baseline ${name}: written to ${file} (${frame.width}×${frame.height})`);
-    return;
-  }
-  const levels = LIMITS.map((l) => l.level);
-  const r = existsSync(file) ? compare(decodePng(readFileSync(file)), frame, levels) : { size: `no baseline ${file}` };
-  const stats =
-    r.size ??
-    [
-      `mean ${r.mean.toFixed(2)} (limit ${MAX_MEAN})`,
-      ...LIMITS.map((l, j) => `${(r.over[j] * 100).toFixed(2)} % of cells over ${l.level} (limit ${l.share * 100} %)`),
-      `max ${r.max}`,
-    ].join(', ');
-  const fails = r.size || r.mean > MAX_MEAN || LIMITS.some((l, j) => r.over[j] > l.share);
-  console.log(`smoke, baseline ${name}: ${fails ? 'DIFFERS' : 'matches'}: ${stats}`);
-  if (!fails) return;
-  errors.push(`${name}: the frame does not match its baseline: ${stats}; see smoke-screenshots/${name}-candidate.png and -diff.png`);
-  const candidate = encodePng(frame);
-  writeFileSync(join(SHOTS, `${name}-candidate.png`), candidate);
-  if (r.diff) writeFileSync(join(SHOTS, `${name}-diff.png`), encodePng(r.diff));
-  // the run's artifact holds the same file; the log is for readers without it
-  const b64 = candidate.toString('base64');
-  const lines = b64.match(/.{1,4000}/g);
-  lines.forEach((l, i) => console.log(`baseline-candidate ${name} ${i + 1}/${lines.length} ${l}`));
-}
-async function watch(page, pass) {
-  page.on('pageerror', (e) => errors.push(`${pass}: pageerror: ${e.message}`));
-  page.on('console', (m) => {
-    if (m.type() === 'error') errors.push(`${pass}: console.error: ${m.text()}`);
-  });
-  // report every policy violation by name, not only through the browser's
-  // own console message
-  await page.exposeFunction('__cspViolation', (v) => errors.push(`${pass}: CSP violation: ${v}`));
-  await page.addInitScript(() =>
-    document.addEventListener('securitypolicyviolation', (e) =>
-      window.__cspViolation(`${e.effectiveDirective} blocked ${e.blockedURI || '(inline)'} at ${e.sourceFile}:${e.lineNumber}`),
-    ),
-  );
-}
+
+// The run. Everything that goes wrong is collected in `errors`, so one run
+// reports all of it, and the server and the profile are cleared away whatever
+// happens.
 try {
+  // wait for the server to answer, for up to half a minute
   for (let i = 0; i < 60; i++) {
     try {
       const r = await fetch(BASE);
@@ -244,3 +211,74 @@ if (errors.length) {
   process.exit(1);
 }
 console.log('smoke test passed');
+
+// Collects what goes wrong in a page while a pass runs: an uncaught error, a
+// console error or a policy violation fails the test even when the pass's own
+// checks hold.
+async function watch(page, pass) {
+  page.on('pageerror', (e) => errors.push(`${pass}: pageerror: ${e.message}`));
+  page.on('console', (m) => {
+    if (m.type() === 'error') errors.push(`${pass}: console.error: ${m.text()}`);
+  });
+  // report every policy violation by name, not only through the browser's
+  // own console message
+  await page.exposeFunction('__cspViolation', (v) => errors.push(`${pass}: CSP violation: ${v}`));
+  await page.addInitScript(() =>
+    document.addEventListener('securitypolicyviolation', (e) =>
+      window.__cspViolation(`${e.effectiveDirective} blocked ${e.blockedURI || '(inline)'} at ${e.sourceFile}:${e.lineNumber}`),
+    ),
+  );
+}
+
+// Compares the frame the page shows with its baseline, or writes the baseline
+// when UPDATE_BASELINES=1. `block` is the side of the blocks the frame is
+// averaged over before it is compared.
+async function checkFrame(page, name, block) {
+  const show = (v) => page.evaluate(([sel, v]) => document.querySelectorAll(sel).forEach((e) => (e.style.visibility = v)), [OVERLAYS, v]);
+  await show('hidden');
+  let png;
+  try {
+    png = await page.screenshot({ animations: 'disabled', timeout: 60000 });
+  } finally {
+    await show('');
+  }
+  const frame = shrink(decodePng(png), block);
+  const file = join(BASELINES, `${name}.png`);
+  if (UPDATE) {
+    mkdirSync(BASELINES, { recursive: true });
+    writeFileSync(file, encodePng(frame));
+    console.log(`smoke, baseline ${name}: written to ${file} (${frame.width}×${frame.height})`);
+    return;
+  }
+  const levels = LIMITS.map((l) => l.level);
+  const r = existsSync(file) ? compare(decodePng(readFileSync(file)), frame, levels) : { size: `no baseline ${file}` };
+  const stats =
+    r.size ??
+    [
+      `mean ${r.mean.toFixed(2)} (limit ${MAX_MEAN})`,
+      ...LIMITS.map((l, j) => `${(r.over[j] * 100).toFixed(2)} % of cells over ${l.level} (limit ${l.share * 100} %)`),
+      `max ${r.max}`,
+    ].join(', ');
+  const fails = r.size || r.mean > MAX_MEAN || LIMITS.some((l, j) => r.over[j] > l.share);
+  console.log(`smoke, baseline ${name}: ${fails ? 'DIFFERS' : 'matches'}: ${stats}`);
+  if (!fails) return;
+  errors.push(`${name}: the frame does not match its baseline: ${stats}; see smoke-screenshots/${name}-candidate.png and -diff.png`);
+  const candidate = encodePng(frame);
+  writeFileSync(join(SHOTS, `${name}-candidate.png`), candidate);
+  if (r.diff) writeFileSync(join(SHOTS, `${name}-diff.png`), encodePng(r.diff));
+  // the run's artifact holds the same file; the log is for readers without it
+  const b64 = candidate.toString('base64');
+  const lines = b64.match(/.{1,4000}/g);
+  lines.forEach((l, i) => console.log(`baseline-candidate ${name} ${i + 1}/${lines.length} ${l}`));
+}
+
+// A screenshot is for people to look at: one that fails is reported, not a
+// failed test. CSS transitions are run to their end, so the loader's fade-out
+// is over and the frame is the same every run.
+async function shoot(page, name) {
+  try {
+    await page.screenshot({ path: join(SHOTS, `${name}.png`), animations: 'disabled', timeout: 60000 });
+  } catch (e) {
+    console.log(`smoke: no screenshot ${name}: ${e.message.split('\n')[0]}`);
+  }
+}

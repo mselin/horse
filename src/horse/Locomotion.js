@@ -1,6 +1,10 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 Mika Selin
-// Procedural locomotion.
+// Procedural locomotion: from a speed and a steer to the pose of every bone,
+// once a frame.
+//
+// What it is for. `Locomotion.update(dt)` moves the horse over the ground
+// and poses its skeleton:
 //
 //  * Legs: footfall-driven stance/swing state machines. Hooves plant in world
 //    space; stance length adapts to speed so a leg is never asked to reach
@@ -18,6 +22,55 @@
 //  * Neck, head and tail are cascades of springs, so motion travels along them
 //    with natural lag and overshoot (follow-through), and they react to the
 //    trunk's acceleration. The head is stabilised like a real horse's.
+//
+// It also keeps what the skin is drawn from: the muscles' activation, a skin
+// twitch, the bounce of the soft tissue and the breath.
+//
+// How it is loaded. main.js makes the one `new Locomotion(horse)`: the horse
+// gives its bones by name and the group that places it in the world. Each
+// frame main.js sets `targetSpeed` (m/s) and `steer` (-1 to 1) and calls
+// `update(dt)`. It reads `speed` and `yaw` (the horse's velocity, for the
+// hair), `gaitName`, `lead`, `standing` and `action` for the HUD, and
+// `muscle`, `twitch`, `jiggle`, `breath` and the jaw in `act.o` for the
+// coat's uniforms.
+// `perform(name)` asks for an action, `onFootfall(fn)` hangs the dust and
+// the hoofbeat on each touchdown, and `flies` (0 to 1) is the fly pressure,
+// which the caller may set. Eyes.js and Freeform.js are handed the object:
+// the eyes read where the head looks, and Freeform reads the speed and asks
+// for actions. preview.js holds one gait with `setGait` and runs it to a
+// still frame. The tools motion-check, freeform-check and gait-timing in
+// tools/ run it without a mesh, on the bones of buildSkeleton.
+//
+// The idea. One stride phase runs at the gait's frequency, and each leg has
+// a cycle of its own (stance first) that chases the place the gait's
+// footfall table gives it, catching up only in the air. A planted toe is
+// fixed in the world. A swinging hoof follows a path planned in the root's
+// frame, from where it lifted to where it will land. The legs in stance
+// give loads, and the loads drive the trunk's springs. The back, the neck,
+// the head and the tail are springs too, each after a target of its own,
+// which gives the lag and the follow-through. The legs are solved last, in
+// the frame of the thorax or the pelvis, once those are posed. Actions.js
+// lays its offsets over all of this, and gaits.js holds the numbers of each
+// gait.
+//
+// What it leaves out. It is kinematic: a load is a curve over the stance,
+// not a force, and nothing here collides. The ground is flat, at y = 0. It
+// reads no input: the caller sets the speed and the steer. It does not
+// deform the skin or move a hair: coat.js and Hair.js do that. The motion
+// itself has gaps, listed in docs/MOTION-NOTES.md ("Realism checklist"): no
+// pivot about the forefeet in a turn on the spot, no sinking of the thorax
+// between the shoulder blades, and a planted hoof that can slide a few
+// centimetres at the end of stance at a full gallop.
+//
+// Axes, as in rig.js: +X forward, +Y up, +Z to the horse's right. Lengths
+// are metres, angles radians, times seconds.
+//
+// The parts in order: the constants and small helpers, the posture numbers
+// with `turnAbout`, `Spring` and `Leg`, then `Locomotion`: its state, the
+// small methods, and `update`, which is the frame from top to bottom (its
+// head lists the stages). After it come `solveLeg`, the tail, the flies, the
+// head's looks, the ears and `setGait`. Below the class stand `setZ` and the
+// two-bone solve. A reader who came for the motion can start at `update`.
 
 import * as THREE from 'three';
 import { GAITS, GAIT_ORDER, GAIT_UP, GAIT_DOWN, LEGS, blendGait } from './gaits.js';
@@ -40,6 +93,9 @@ const HOCK_EXT_MAX = 16 * (Math.PI / 180);
 const NECK_W = [0.34, 0.24, 0.17, 0.13, 0.12];
 // skin twitch centres (rest x, y): over the shoulder blade, the ribs, the flank
 const TWITCH = [[0.42, 1.3], [0.08, 1.2], [-0.3, 1.18]];
+// Small helpers. mod1 wraps a phase into 0..1. smootherstep is the ease the
+// bumps below are made of: its slope and its curvature are zero at both
+// ends, so a joint curve built from it starts and ends without a jolt.
 const mod1 = (x) => ((x % 1) + 1) % 1;
 const clamp = (x, a, b) => (x < a ? a : x > b ? b : x);
 const smootherstep = (t) => {
@@ -52,12 +108,15 @@ const sbump = (w, peak) => (w <= 0 || w >= 1 ? 0 : w < peak ? smootherstep(w / p
 const sbumpIn = (w, a, peak, b) => (w <= a || w >= b ? 0 : w < peak ? smootherstep((w - a) / (peak - a)) : smootherstep((b - w) / (b - peak)));
 // soft limit: identity below `soft`, approaches `hard` asymptotically
 const softLimit = (x, soft, hard) => (x <= soft ? x : soft + (hard - soft) * (1 - Math.exp(-(x - soft) / (hard - soft))));
+// soft limit at both ends of [lo, hi], each starting 0.15 inside its end
 const softClamp = (x, lo, hi) => {
   const m = 0.15;
   if (x > hi - m) return softLimit(x, hi - m, hi);
   if (x < lo + m) return -softLimit(-x, -(lo + m), -lo);
   return x;
 };
+// The axis the leg joints hinge on, and scratch objects that the frame
+// reuses in place of a new one per call.
 const Z = new THREE.Vector3(0, 0, 1);
 const _e = new THREE.Euler();
 const _m = new THREE.Matrix4();
@@ -75,6 +134,8 @@ const POSTURE = {
   under: 0.02, // m further forward the hinds land per m/s² braking
   neck: 0.035, // rad neck carriage per m/s² (down speeding up, up braking)
 };
+// The hip and the shoulder joint in the trunk's own frame (x, y from the body
+// bone's rest position, m): the points the posture turns the trunk about.
 const HIP_AT = [HIND.hip[0] - SPINE.body[0], HIND.hip[1] - SPINE.body[1]];
 const SHOULDER_AT = [FORE.shoulder[0] - SPINE.body[0], FORE.shoulder[1] - SPINE.body[1]];
 
@@ -89,6 +150,11 @@ function turnAbout(body, rollTot, from, to, px, py) {
 }
 
 // Second-order follower (mass-spring-damper), sub-stepped for stability.
+// The trunk, the back, the neck, the head and the tail follow their targets
+// through one, which is where the lag and the overshoot come from. step()
+// takes the natural frequency in Hz, the damping ratio (1 is critical: no
+// overshoot) and an extra acceleration, and advances in steps of at most
+// 1/240 s.
 class Spring {
   constructor(x = 0) {
     this.x = x;
@@ -107,12 +173,17 @@ class Spring {
   }
 }
 
+// One leg: its bones and their rest geometry, how far it can reach, and its
+// state in the stride. The geometry the solve uses is in the sagittal plane
+// (x forward, y up): a roll at the top bone takes up the sideways offset.
+// Actions.js adds `air`, `airT`, `airJ` and `kick`, for a leg that an action
+// takes off the gait.
 class Leg {
   constructor(name, bones) {
     this.name = name;
-    this.side = name[0] === 'L' ? -1 : 1;
+    this.side = name[0] === 'L' ? -1 : 1; // the sign of the leg's z
     this.fore = name[1] === 'F';
-    this.key = this.fore ? 'F' : 'H';
+    this.key = this.fore ? 'F' : 'H'; // its key in a gait's fore/hind pairs
     const s = this.side === 1 ? 'R' : 'L';
     const names = this.fore
       ? ['scap_', 'humerus_', 'radius_', 'fcannon_', 'fpastern_', 'fhoof_']
@@ -120,6 +191,8 @@ class Leg {
     this.bones = names.map((n) => bones[n + s]);
     this.parent = bones[this.fore ? 'thorax' : 'pelvis'];
     const pr = this.parent.userData.rest;
+    // P: each bone's rest origin relative to the parent bone (the thorax or
+    // the pelvis). v: from each origin to the next, in the sagittal plane.
     this.P = this.bones.map((b) => [b.userData.rest[0] - pr[0], b.userData.rest[1] - pr[1], b.userData.rest[2] - pr[2]]);
     this.v = [];
     for (let i = 0; i < this.P.length - 1; i++) this.v.push([this.P[i + 1][0] - this.P[i][0], this.P[i + 1][1] - this.P[i][1]]);
@@ -149,6 +222,11 @@ class Leg {
     }
     this.restCoffinRel = L.coffin[0] - this.pivot[0];
 
+    // State in the stride. `hold` is a planted hoof that stays planted: at a
+    // stand, or at the end of a stance while stopping, when it is already in
+    // its place. `s` and `w` are the progress through the stance and through
+    // the swing (0-1). `load` is its share in carrying the horse, a sin^2
+    // hump over the stance.
     this.stance = true;
     this.hold = false;
     this.toe = new THREE.Vector3(); // planted toe (world)
@@ -162,7 +240,7 @@ class Leg {
     this.s = 0;
     this.w = 0;
     this.load = 0;
-    this.scap = new Spring();
+    this.scap = new Spring(); // the scapula's swing with the fore's reach
     this.leadOff = 0; // stance shift for leading (+) or trailing (-) at canter and gallop
     this.retime = 0; // swing rate fixed for a flying change, until touchdown
     this.stomp = 0; // lift of a stomp at a fly (0-1, Locomotion.updateFlies)
@@ -170,7 +248,11 @@ class Leg {
   }
 }
 
+// The horse in motion. The caller sets `targetSpeed` and `steer` and calls
+// `update(dt)` once a frame.
 export class Locomotion {
+  // `horse` needs two things: `bones`, the skeleton's bones by name, and
+  // `group`, the object that places the horse in the world.
   constructor(horse) {
     this.horse = horse;
     this.bones = horse.bones;
@@ -178,15 +260,21 @@ export class Locomotion {
     this.legs = LEGS.map((n) => new Leg(n, horse.bones));
     this.legByName = Object.fromEntries(this.legs.map((l) => [l.name, l]));
 
+    // Speed and heading. The heading is a turn about +Y: 0 faces +X, and a
+    // positive yaw turns left.
     this.speed = 0; // m/s commanded (smoothed)
-    this.targetSpeed = 0;
+    this.targetSpeed = 0; // m/s asked for
     this.steer = 0; // -1..1
-    this.yaw = 0;
-    this.yawRate = 0;
+    this.yaw = 0; // rad
+    this.yawRate = 0; // rad/s
     this.lean = 0; // trunk roll into the current turn (rad), positive to the right
     this.speedGate = { F: 1, H: 1 }; // speed steps by fore and hind load (update)
     this.aLong = 0; // stride-mean fore-aft acceleration, m/s² (smoothed)
     this.sv = 0; // where the speed sits in the gait's range, 0-1 (update)
+    // The stride: its phase (0-1) and frequency (strides a second), the
+    // gait, and the blend (0-1) from the parameters the horse had when the
+    // gait changed to the gait's own. `duty` is the duty factor in use, fore
+    // and hind.
     this.phase = 0;
     this.freq = 1;
     this.gaitName = 'walk';
@@ -195,16 +283,17 @@ export class Locomotion {
     this.params = blendGait(GAITS.walk, GAITS.walk, 1);
     this.duty = { F: 0.6, H: 0.6 };
     this.standing = true;
-    this.time = 0;
-    this.listeners = [];
+    this.time = 0; // s, the sum of the steps
+    this.listeners = []; // footfall callbacks (onFootfall)
     // lead at canter and gallop: 1 = right (the right legs lead), -1 = left
     this.lead = 1;
-    this.leadTimer = 0;
-    this.changeLead = false;
-    this.leadChanges = 0;
-    this.strikeOff = false;
+    this.leadTimer = 0; // s turned against the lead
+    this.changeLead = false; // a flying change is wanted
+    this.leadChanges = 0; // flying changes made
+    this.strikeOff = false; // a symmetric gait changed to canter or gallop
 
-    // sprung body & chains
+    // sprung body & chains: one Spring for each value that follows a target.
+    // Each gets its frequency and damping where it is stepped.
     this.s = {
       y: new Spring(),
       pitch: new Spring(),
@@ -226,6 +315,8 @@ export class Locomotion {
       tail: [0, 1, 2, 3, 4, 5].map(() => new Spring()),
       tailYaw: [0, 1, 2, 3, 4, 5].map(() => new Spring()),
     };
+    // the trunk's vertical acceleration (m/s²), and the velocity of the
+    // frame before, which it is taken from
     this.prevBodyVy = 0;
     this.bodyAy = 0;
     this.jiggle = new Spring(); // soft tissue (belly, flanks) bouncing after footfalls
@@ -234,11 +325,17 @@ export class Locomotion {
     this.muscle = new Float32Array(20);
     this.muscleTarget = new Float32Array(20);
     this.effort = new Float32Array(8); // an action's, per group (Actions.js)
-    this.back = { bend: 0, ext: 0 };
+    this.back = { bend: 0, ext: 0 }; // for the back's muscles (update)
+    // where the head looks: the angles and their targets, the seconds to the
+    // next look, and the seconds left of a turn to the flank
     this.headLook = { yaw: 0, pitch: 0, tYaw: 0, tPitch: 0, timer: 2, fly: 0 };
+    // the ears: angles and targets left and right, the seconds to their next
+    // move, the seconds left of a flick at a fly and its side
     this.ears = { l: 0, r: 0, tl: 0, tr: 0, timer: 1, flick: 0, fs: 1 };
     this.breath = 0;
     this.breathPh = 0;
+    // a tail swish: the seconds left, its length, its side, and the side of
+    // one that waits for it to end
     this.swish = { t: 0, dur: 1, dir: 1, q: 0 };
     // idle: resting (cocked) hind leg after standing a while, changed now and
     // then; dozing after a while longer
@@ -267,6 +364,7 @@ export class Locomotion {
     return this.act.perform(name, opts);
   }
 
+  // the running action's name, or null: the page's HUD shows it
   get action() {
     return this.act.name;
   }
@@ -277,10 +375,15 @@ export class Locomotion {
     return this.lead < 0 && g.rockPeak !== undefined ? MIRROR[leg.name] : leg.name;
   }
 
+  // fn(leg, toe, speed) is called at each touchdown, with the toe's place in
+  // the world and the horse's speed (m/s), and when a stomp comes down (with
+  // 2.5 for the speed): main.js makes the dust and the hoofbeat from it
   onFootfall(fn) {
     this.listeners.push(fn);
   }
 
+  // Plant all four hooves at their rest places under the root, held: the
+  // state a horse starts from.
   resetFeet() {
     this.root.updateMatrixWorld(true);
     for (const leg of this.legs) {
@@ -292,6 +395,10 @@ export class Locomotion {
   }
 
   // ---- gait selection ------------------------------------------------------
+  // Up a gait above GAIT_UP and down one below GAIT_DOWN, which lie apart so
+  // a speed between them keeps the gait it has. A forced gait (setGait)
+  // overrules the speed. A change keeps a copy of the parameters in use to
+  // blend from, and starts the blend again.
   chooseGait(v) {
     const idx = GAIT_ORDER.indexOf(this.gaitName);
     let name = this.gaitName;
@@ -315,6 +422,20 @@ export class Locomotion {
     return Math.sqrt(Math.max(0.01, R * R - h * h)) + leg.reachBonus;
   }
 
+  // One frame. The stages run in the order one needs the other:
+  //   the speed, the turn rate and the gait that goes with the speed;
+  //   the lead and the stride's frequency;
+  //   the stance the legs can span, which bounds the duty factors;
+  //   standing or moving, and each leg's place in its cycle;
+  //   the root's step over the ground;
+  //   where each leg will land;
+  //   stance or swing for each leg, the footfalls, and the loads;
+  //   idle life and the running action's offsets;
+  //   the trunk on its springs, the back, the muscles, the neck and head,
+  //   the ears and the tail;
+  //   the legs, last: each is solved in the frame of the thorax or the
+  //   pelvis, which the stages before have posed.
+  // The speed gate worked out from this frame's loads is used in the next.
   update(dt) {
     dt = Math.min(dt, 1 / 20);
     this.time += dt;
@@ -351,6 +472,10 @@ export class Locomotion {
     this.chooseGait(Math.max(v, 0.6));
 
     // ---- gait parameters ----
+    // `g` is the gait's own table and `p` the numbers in use: after a change
+    // of gait they blend over 0.8 s from those the horse had, so no
+    // amplitude jumps. The footfall timing does not blend: see the legs'
+    // cycles below.
     const g = GAITS[this.gaitName];
     this.gaitBlend = Math.min(1, this.gaitBlend + dt * 1.25);
     const p = blendGait(this.prevGait, g, smootherstep(this.gaitBlend), this.params);
@@ -379,6 +504,8 @@ export class Locomotion {
       const trailing = this.legs.find((l) => this.role(l, g) === 'LH');
       this.phase = trailing.psi;
     }
+    // stride frequency: the gait's curve at this speed, kept inside the
+    // gait's speed range, and eased toward
     const fTarget = g.freq(clamp(Math.max(v, 0.9), g.speed[0], g.speed[1]));
     this.freq += (fTarget - this.freq) * Math.min(1, dt * 3);
 
@@ -405,6 +532,9 @@ export class Locomotion {
     for (const k in g.phase) ph[k] = g.phase[k] + ((g.phaseFast ?? g.phase)[k] - g.phase[k]) * sv;
 
     // standing / stopping logic
+    // The horse is at a stand only once every hoof is planted within 7 cm of
+    // its rest place. Until then the stride runs on, and a leg that is out of
+    // place takes one more step.
     const stopping = (want < 0.05 || (creep > 0 && want <= creep)) && v < 0.6;
     let anyFar = false;
     this.root.updateMatrixWorld(true);
@@ -461,10 +591,13 @@ export class Locomotion {
       this.standing = true;
       for (const leg of this.legs) if (leg.stance) leg.hold = true;
     }
+    // mv fades the stride's motions in: 0 at a stand, 1 from 1 m/s up
     const mv = moving ? clamp(v / 1.0, 0, 1) : 0;
     this.mv = mv;
 
     // ---- root motion, with a small forward surge inside each stride ----
+    // Moving the root moves the whole horse. The planted toes are kept in
+    // the world's frame, so they stay where they are while it passes.
     const surge = 1 + p.surge * mv * Math.sin(TAU * p.surgeHarm * (this.phase - 0.15));
     this.yaw += this.yawRate * dt;
     this.root.rotation.y = this.yaw;
@@ -489,6 +622,10 @@ export class Locomotion {
     }
 
     // ---- leg phases, footfalls and loads ----
+    // A leg's place in its cycle becomes stance or swing here. A touchdown
+    // plants the toe on the planned landing and calls the listeners. A
+    // lift-off notes where the swing starts. The loads are what the trunk's
+    // springs, the muscles and the speed gate read.
     const loads = { F: 0, H: 0, L: 0, R: 0, all: 0 };
     for (const leg of this.legs) {
       const D = duty[leg.key];
@@ -561,6 +698,9 @@ export class Locomotion {
     const cockSide = this.cockLeg === 'LH' ? -1 : 1;
 
     // ---- sprung trunk ----
+    // Each motion of the trunk has a target, most of them from the loads on
+    // the legs, and a spring that follows it, so the trunk lags and
+    // overshoots like a sprung mass.
     const yT = -p.bob * 1.6 * (loads.all - meanAll) * mv - drop;
     // Asymmetric gaits (canter, gallop) rock: footage of cantering horses
     // (docs/VIDEO-REFERENCE.md) shows the forehand lowest as the trailing hind
@@ -703,6 +843,9 @@ export class Locomotion {
     let yawTarget = this.headLook.yaw * (1 - o.faceW) + clamp(this.yawRate * 0.35, -0.35, 0.35) * clamp(v / 3, 0, 1) + o.neckYaw;
     // a lowered neck (grazing) bends mostly at its base
     const nw = NECK_W.map((w, i) => w + (NECK_REACH[i] - w) * o.neckReach);
+    // each segment's share of the neck's yaw (sums to 1), and the frequency
+    // of its pitch spring (Hz), lower toward the head. A segment follows the
+    // one before it: that is the cascade.
     const ny = [0.1, 0.2, 0.25, 0.25, 0.2];
     const hz = [3.4, 3.0, 2.7, 2.5, 2.3];
     // the neck base turns back against the thorax's stride yaw (a little more
@@ -739,6 +882,10 @@ export class Locomotion {
     this.root.updateMatrixWorld(true);
 
     // ---- legs ----
+    // Last, as the thorax and the pelvis are posed. Each leg gets a target
+    // for its coffin joint in the world: in stance from the planted toe and
+    // the hoof's pitch, in swing along the path from lift-off to the planned
+    // landing. solveLeg then bends the leg to reach it.
     const yaw = this.yaw;
     const cosY = Math.cos(yaw), sinY = Math.sin(yaw);
     for (const leg of this.legs) {
@@ -812,6 +959,15 @@ export class Locomotion {
     }
   }
 
+  // Bend one leg so that its coffin joint reaches `leg.coffinTarget`, which
+  // is first taken into the frame of the leg's parent bone. The distal
+  // joints (carpus or hock, fetlock, coffin) follow curves over the stance
+  // and the swing, and the fore's scapula swings with the reach. That leaves
+  // a two-bone problem: the humerus or the femur, and one stiff piece from
+  // the elbow or the stifle down to the coffin joint, shaped by the distal
+  // angles. The hoof is last: `hoofAbs` is its pitch in the world, and
+  // `blendRel` (0-1) blends that toward the swing's flexion at the coffin
+  // joint.
   solveLeg(leg, p, hoofAbs, blendRel) {
     leg.parent.updateWorldMatrix(true, false);
     _m.copy(leg.parent.matrixWorld).invert();
@@ -999,6 +1155,9 @@ export class Locomotion {
     }
   }
 
+  // Start a tail swish to a side. One asked for while another runs waits
+  // and follows it, which makes bouts. Under more flies a swish is shorter:
+  // 1.1 s with none, 0.75 s at full pressure.
   swishAt(side) {
     const sw = this.swish;
     if (sw.t > 0) sw.q = side;
@@ -1008,6 +1167,9 @@ export class Locomotion {
     }
   }
 
+  // The head looks about: every few seconds a new direction, wide at a stand
+  // (narrower dozing) and slight on the move. updateFlies sets a turn to the
+  // flank through the same targets. Eyes.js reads `headLook` too.
   updateHeadLook(dt, v) {
     const h = this.headLook;
     h.timer -= dt;
@@ -1029,6 +1191,9 @@ export class Locomotion {
     h.pitch += (h.tPitch - h.pitch) * k;
   }
 
+  // The ears move on their own: new angles every 0.6 to 3.1 s (longer
+  // dozing), the right often with the left. Above 8 m/s they lie back. A fly
+  // and an action come on top, as noted below.
   updateEars(dt, v, o) {
     const e = this.ears;
     e.timer -= dt;
@@ -1056,6 +1221,9 @@ export class Locomotion {
     this.bones.ear_L.quaternion.setFromEuler(_e);
   }
 
+  // Hold the horse in one gait whatever its speed, and ask for the middle of
+  // that gait's speed range: preview.js and tools/gait-timing.mjs use it.
+  // Without a name the gait follows the speed again.
   setGait(name) {
     this.forcedGait = name;
     if (name) {
@@ -1065,6 +1233,8 @@ export class Locomotion {
   }
 }
 
+// Set a joint of a leg: a turn about Z, and for the leg's top bone a roll
+// about X as well, which carries the hoof out to the side.
 function setZ(bone, angle, roll = 0) {
   if (roll) {
     _e.set(roll, 0, angle, 'XYZ');

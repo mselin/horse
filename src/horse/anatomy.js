@@ -2,91 +2,80 @@
 // Copyright (C) 2026 Mika Selin
 // The horse sculpt: an ordered list of anatomical primitives.
 //
+// What it is for. This is the shape of the horse, and the place to change it.
+// Each muscle belly, bony point, fold and opening is one node: a primitive of
+// sdf.js, with what the bake has to know about that piece of anatomy. sdf.js
+// combines the list into one distance field and bake.js meshes it. The
+// module also holds what is placed on that surface by hand: the superficial
+// veins, the forehead whorl and the frame of the right nostril.
+//
+// How it is loaded. It is a data module built when it loads: its top-level
+// statements run once, in order, and push the nodes onto the list. bake.js
+// imports the nodes, the veins and the whorl to bake them. cache.js imports
+// the same three to hash them into the key of the baked mesh. coat.js imports
+// NOSTRIL for the breathing flare. cache.js and coat.js load with the page,
+// so the list is built on the main thread as well as where the bake runs.
+//
+// The idea. A node is a piece of anatomy, so it says more than its shape.
 // Every node carries
-//   prim   – SDF primitive (Ellipsoid / RoundCone)
-//   op, k  – smooth CSG operation and blend radius
-//   weights(x,y,z,out) – bone influence of this piece of anatomy
-//   hair   – direction the coat lies in (world, rest pose)
-//   mat    – material region weights [coat, hoof, bareSkin, points]
+//   prim     SDF primitive: an Ellipsoid, a RoundCone or, for the trunk, a
+//            Loft
+//   op, k    smooth CSG operation (add or carve) and blend radius (m)
+//   stage    when it is applied: the list is sorted by it before it is used
+//   weights(prim, x, y, z, out, s)
+//            bone influence of this piece of anatomy: adds its weight for
+//            each bone at a point, times s, to out
+//   hair     direction the coat lies in (world, rest pose)
+//   mat      material region weights [coat, hoof, bareSkin, points]
+//   wk       its weights, hair and material count at a point while its
+//            distance there is within wk of the nearest node's (m)
+//   name     its anatomical name: muscles.js and bake.js pick nodes by it
+//   side     1 for the right of a pair, -1 for the left, 0 for a single node
+//   def      what an ellipsoid or a cone was made from: cache.js hashes it
+// The bake gives a vertex the weights, hair and material of the nodes that
+// shape the surface there (influence in bake.js), so a form brings its
+// skinning and its coat with it.
 //
 // Landmarks come from rig.js. Shapes were blocked out against classic
 // anatomical plates (Stubbs 1766, Ellenberger/Baum/Dittrich) and conformation
 // proportions; see docs/RESOURCES.md.
+//
+// How it is laid out. The module runs from top to bottom, so the data stands
+// in the order in which it is built:
+//   the three chains that share the trunk, the neck and the tail among bones
+//   the material regions, the list, and how a node is written
+//   the sculpt by region: trunk, hindquarters and hind limbs, forehand and
+//     fore limbs, neck, head (skull, muzzle, mouth, nostrils, eyes, ears),
+//     tail dock
+//   the sort by stage, and the exports
+//   the superficial veins and the forehead whorl
+//   the functions the sculpt is written with: a function declaration can
+//     stand below the code that calls it, a constant cannot
+//
+// What it leaves out. The rest pose only: nothing here moves. The eyeball is
+// not sculpted: the sculpt leaves an almond opening and Eyes.js puts the
+// globe behind it. Hair is only a direction on the skin: the mane, the tail
+// on the dock and the facial hairs are Hair.js and FacialHairs.js. A node
+// says which region it belongs to and not which colour: coat.js colours it.
+// The muscle groups are not marked here: muscles.js finds them by name.
 
 import { Ellipsoid, RoundCone, Loft, Field, OP_ADD, OP_SUB, basisFromAxis, eulerMatrix, norm, sub, add, scale, lerp3, dot, cross } from './sdf.js';
 import { FORE, HIND, SPINE, HEAD, EAR, EYE, EYE_LID, eyeFrame, eyePoint, headPt, headDir, BONE_INDEX } from './rig.js';
 
+// The number of bones: a weights function adds into a vector of this length.
 const NB = Object.keys(BONE_INDEX).length;
 
 // ---------------------------------------------------------------------------
-// Bone-weight helpers
+// The chains. A long form crosses several bones. The trunk, the neck and the
+// tail dock each follow a polyline of joints, and a node on one gives the
+// chain as its `bone`. makeChain, at the end of the module, gives each
+// segment to a bone and blends from one bone to the next. The points are in
+// metres.
 // ---------------------------------------------------------------------------
 
-function constWeights(map) {
-  const entries = Object.entries(map).map(([b, w]) => [BONE_INDEX[b], w]);
-  for (const [i] of entries) if (i === undefined) throw new Error('unknown bone in ' + JSON.stringify(map));
-  return (prim, x, y, z, out, s) => {
-    for (const [i, w] of entries) out[i] += w * s;
-  };
-}
-
-// stops: [[t, boneName], ...] along the primitive's main axis (t in 0..1)
-function stopWeights(stops) {
-  const st = stops.map(([t, b]) => {
-    const i = BONE_INDEX[b];
-    if (i === undefined) throw new Error('unknown bone ' + b);
-    return [t, i];
-  });
-  return (prim, x, y, z, out, s) => {
-    const t = prim.param(x, y, z);
-    if (t <= st[0][0]) return void (out[st[0][1]] += s);
-    for (let i = 0; i < st.length - 1; i++) {
-      const [t0, b0] = st[i], [t1, b1] = st[i + 1];
-      if (t <= t1) {
-        let u = (t - t0) / Math.max(1e-6, t1 - t0);
-        u = u * u * (3 - 2 * u);
-        out[b0] += (1 - u) * s;
-        out[b1] += u * s;
-        return;
-      }
-    }
-    out[st[st.length - 1][1]] += s;
-  };
-}
-
-// A chain is a polyline of joints; each segment belongs to one bone. Weights
-// are hat functions centred on segment midpoints so joints blend 50/50.
-function makeChain(points, bones) {
-  const mids = [];
-  for (let i = 0; i < points.length - 1; i++) mids.push(lerp3(points[i], points[i + 1], 0.5));
-  const segs = [];
-  for (let i = 0; i < mids.length - 1; i++) segs.push([mids[i], mids[i + 1], BONE_INDEX[bones[i]], BONE_INDEX[bones[i + 1]]]);
-  for (const b of bones) if (BONE_INDEX[b] === undefined) throw new Error('unknown bone ' + b);
-  return (prim, x, y, z, out, s) => {
-    // find closest segment of the midpoint polyline
-    let best = 1e9, bi = 0, bu = 0;
-    for (let i = 0; i < segs.length; i++) {
-      const [a, b] = segs[i];
-      const ab = [b[0] - a[0], b[1] - a[1], b[2] - a[2]];
-      const l2 = ab[0] * ab[0] + ab[1] * ab[1] + ab[2] * ab[2];
-      let u = ((x - a[0]) * ab[0] + (y - a[1]) * ab[1] + (z - a[2]) * ab[2]) / l2;
-      const uc = Math.min(1, Math.max(0, u));
-      const px = a[0] + ab[0] * uc - x, py = a[1] + ab[1] * uc - y, pz = a[2] + ab[2] * uc - z;
-      const d = px * px + py * py + pz * pz;
-      if (d < best) {
-        best = d;
-        bi = i;
-        bu = u;
-      }
-    }
-    const [, , b0, b1] = segs[bi];
-    let u = Math.min(1, Math.max(0, bu));
-    u = u * u * (3 - 2 * u);
-    out[b0] += (1 - u) * s;
-    out[b1] += u * s;
-  };
-}
-
+// The trunk, from behind the quarters to in front of the chest. The first two
+// segments are both the pelvis's: it alone holds everything behind the middle
+// of the second.
 const SPINE_CHAIN = makeChain(
   [
     [-1.2, 1.46, 0],
@@ -99,6 +88,9 @@ const SPINE_CHAIN = makeChain(
   ['pelvis', 'pelvis', 'lumbar', 'body', 'thorax', 'thorax']
 );
 
+// The neck, from inside the chest up the five neck joints to the head's joint
+// and on along the face: the thorax holds the base of the neck and the head
+// its top.
 const NECK_CHAIN = makeChain(
   [
     [0.3, 1.24, 0],
@@ -113,15 +105,36 @@ const NECK_CHAIN = makeChain(
   ['thorax', 'neck0', 'neck1', 'neck2', 'neck3', 'neck4', 'head']
 );
 
+// The tail, from the pelvis along the six tail joints to the tip.
 const TAIL_CHAIN = makeChain(
   [SPINE.pelvis, SPINE.tail0, SPINE.tail1, SPINE.tail2, SPINE.tail3, SPINE.tail4, SPINE.tail5, SPINE.tailTip],
   ['pelvis', 'tail0', 'tail1', 'tail2', 'tail3', 'tail4', 'tail5']
 );
 
 // ---------------------------------------------------------------------------
-// Node construction
+// How a node is written. ell(centre, radii, options) adds an ellipsoid and
+// cone(a, b, ra, rb, options) a round cone from a to b. ell2 and cone2 take
+// the right side and add its mirror image too. The four functions stand at
+// the end of the module. Positions and radii are in metres in the rest pose:
+// x forward, y up from the ground, z to the horse's right (rig.js).
+// The options:
+//   op, k, stage, hair, mat, wk, name
+//             as in the opening. Left out, a node is added with k = 0.05 m,
+//             the coat's material and hair lying back and a little down
+//   bone      what the node follows: a bone's name, fixed shares
+//             ({ lumbar: 0.5, femur_R: 0.5 }), stops [t, bone] along the
+//             primitive's axis (t from 0 to 1), or one of the chains above
+//   rot       an ellipsoid's Euler angles in degrees (eulerMatrix in sdf.js)
+//   axis, up  in place of rot: where its first axis points, and what its
+//             second axis leans toward (basisFromAxis in sdf.js)
+//   flat, flatAxis
+//             thin a cone in one direction across its axis (RoundCone in
+//             sdf.js)
 // ---------------------------------------------------------------------------
 
+// The material regions, one weight each for coat, hoof, bare skin and points.
+// A node takes one of these or mixes its own ([0.6, 0, 0, 0.4] on the crest).
+// The bake blends them into the vertex attribute `mats` for the coat's shader.
 const MAT = {
   coat: [1, 0, 0, 0],
   hoof: [0, 1, 0, 0],
@@ -129,82 +142,20 @@ const MAT = {
   points: [0, 0, 0, 1], // area that shows "points" colour (lower legs, mane-line, ear rims)
 };
 
-function resolveWeights(w) {
-  if (typeof w === 'function') return w;
-  if (typeof w === 'string') return constWeights({ [w]: 1 });
-  if (Array.isArray(w)) return stopWeights(w);
-  return constWeights(w);
-}
-
-function makeNode(prim, o) {
-  return {
-    prim,
-    op: o.op ?? OP_ADD,
-    k: o.k ?? 0.05,
-    stage: o.stage ?? (o.op === OP_SUB ? 1 : 0),
-    weights: resolveWeights(o.bone),
-    hair: norm(o.hair ?? [-1, -0.3, 0]),
-    mat: o.mat ?? MAT.coat,
-    name: o.name ?? '',
-    // per-node blend sharpness for weights/material (defaults to k)
-    wk: o.wk ?? Math.max(0.012, o.k ?? 0.05),
-    side: o.side ?? 0,
-  };
-}
-
+// The list. ell and cone push onto it, in the order the sculpt is written.
 const nodes = [];
 
-function ell(c, r, o = {}) {
-  let m;
-  if (o.axis) m = basisFromAxis(o.axis, o.up ?? [0, 1, 0]);
-  else m = eulerMatrix(...(o.rot ?? [0, 0, 0]));
-  const n = makeNode(new Ellipsoid(c, r, m), o);
-  n.def = { type: 'ell', c, r, o };
-  nodes.push(n);
-  return n;
-}
-
-function cone(a, b, ra, rb, o = {}) {
-  const n = makeNode(new RoundCone(a, b, ra, rb, o.flat ?? 1, o.flatAxis ?? [0, 0, 1]), o);
-  n.def = { type: 'cone', a, b, ra, rb, o };
-  nodes.push(n);
-  return n;
-}
-
-// Mirror helpers ------------------------------------------------------------
+// Mirror helper: a right-side point or direction on the left side (z changes
+// sign). ell2, cone2 and the veins use it.
 const M = (p) => [p[0], p[1], -p[2]];
-function mirrorBone(b) {
-  if (typeof b === 'string') return b.replace(/_R$/, '_L');
-  if (typeof b === 'function') return b;
-  if (Array.isArray(b)) return b.map(([t, n]) => [t, n.replace(/_R$/, '_L')]);
-  const o = {};
-  for (const [k, v] of Object.entries(b)) o[k.replace(/_R$/, '_L')] = v;
-  return o;
-}
-function mirrorOpts(o) {
-  const r = { ...o, side: -1 };
-  if (o.bone) r.bone = mirrorBone(o.bone);
-  if (o.axis) r.axis = M(o.axis);
-  if (o.up) r.up = M(o.up);
-  if (o.hair) r.hair = M(o.hair);
-  if (o.flatAxis) r.flatAxis = M(o.flatAxis);
-  if (o.rot) r.rot = [-o.rot[0], -o.rot[1], o.rot[2]];
-  return r;
-}
-// Bilateral ellipsoid / cone: define the right side, get both.
-function ell2(c, r, o = {}) {
-  ell(c, r, { ...o, side: 1 });
-  ell(M(c), r, mirrorOpts(o));
-}
-function cone2(a, b, ra, rb, o = {}) {
-  cone(a, b, ra, rb, { ...o, side: 1 });
-  cone(M(a), M(b), ra, rb, mirrorOpts(o));
-}
 
-// Head-frame helpers: positions/dirs given as (a, b, z)
+// Degrees to radians, for the angles of the nostril's rim and of the lid fold.
 const DEG = Math.PI / 180;
 // Right nostril frame (filled in by the head sculpt below)
 export const NOSTRIL = {};
+// Head-frame helpers: positions/dirs given as (a, b, z), with a along the
+// face from the poll, b toward the jaw and z to the side (headPt and headDir
+// in rig.js).
 const H = (a, b, z = 0) => headPt(a, b, z);
 const HD = (a, b, z = 0) => headDir(a, b, z);
 
@@ -212,9 +163,11 @@ const HD = (a, b, z = 0) => headDir(a, b, z);
 //  TRUNK  – lofted from cross-section stations (Thoroughbred conformation:
 //  deep girth, tucked-up waist, high withers, short strong back)
 // ===========================================================================
+// The lie of the coat on the barrel and the back: backward and a little down.
 const trunkHair = [-1, -0.22, 0];
 {
   // Cross-section stations: x, top, widest level (mid), bottom, half-width
+  // (m), from front to back
   const ST = [
     [0.68, 1.3, 1.15, 1.05, 0.09],
     [0.57, 1.42, 1.17, 0.975, 0.165],
@@ -230,6 +183,7 @@ const trunkHair = [-1, -0.22, 0];
     [-0.86, 1.505, 1.32, 1.15, 0.165],
     [-0.95, 1.43, 1.32, 1.2, 0.085],
   ].map(([x, top, mid, bot, hw]) => ({ x, top, mid, bot, hw }));
+  // the one Loft: ell and cone do not make one, so it is made and pushed here
   const n = makeNode(new Loft(ST), { k: 0.06, bone: SPINE_CHAIN, hair: trunkHair, name: 'trunk' });
   nodes.push(n);
 }
@@ -241,13 +195,17 @@ ell2([-0.14, 1.455, 0.085], [0.4, 0.06, 0.09], { k: 0.1, bone: SPINE_CHAIN, hair
 ell2([-0.62, 1.478, 0.085], [0.3, 0.085, 0.12], { rot: [0, 0, -7], k: 0.12, bone: SPINE_CHAIN, hair: [-1, -0.35, 0], name: 'gluteal' });
 // Point of hip (tuber coxae)
 ell2([-0.45, 1.41, 0.17], [0.07, 0.055, 0.045], { k: 0.1, bone: 'pelvis', hair: [-1, -0.6, 0.3], name: 'hipPoint' });
-// Spring of rib / serratus behind the shoulder
-// External oblique over the flank
+// The spring of rib and the serratus behind the shoulder, and the external
+// oblique over the flank, have no form of their own.
 // Flank fold toward the stifle
 ell2([-0.48, 1.07, 0.15], [0.12, 0.1, 0.09], { rot: [0, 0, -25], k: 0.1, bone: { lumbar: 0.5, femur_R: 0.5 }, hair: [-1, -0.2, 0], name: 'flankFold' });
 
 // ===========================================================================
 //  HINDQUARTERS & HIND LIMBS
+//  The right side, from the quarter down to the hoof: ell2 and cone2 add the
+//  left. A form that lies on one bone names it. A muscle that crosses a joint
+//  gives stops along its axis and blends from the one bone to the other
+//  between them.
 // ===========================================================================
 
 // Biceps femoris: the big muscle on the side of the quarter
@@ -262,7 +220,8 @@ ell2([-0.74, 1.17, 0.13], [0.3, 0.2, 0.12], {
   hair: [-0.45, -1, 0],
   name: 'bicepsFemoris',
 });
-// Semitendinosus: back line of the thigh, from the point of buttock to the gaskin
+// Semitendinosus: back line of the thigh, from the point of buttock to the
+// gaskin
 cone2([-0.925, 1.26, 0.075], [-0.795, 0.73, 0.1], 0.075, 0.042, {
   k: 0.08,
   bone: [
@@ -388,6 +347,8 @@ ell2([-0.678, 0.04, 0.115], [0.016, 0.02, 0.036], { k: 0.02, wk: 0.008, bone: 'h
 
 // ===========================================================================
 //  FOREHAND & FORE LIMBS
+//  The right side again, from the shoulder blade down to the hoof. The deep
+//  pectoral is the one form on the midline.
 // ===========================================================================
 
 // Shoulder blade plate (supra/infraspinatus) – long, sloping ~47 degrees
@@ -405,7 +366,8 @@ ell2(lerp3(FORE.scapTop, FORE.shoulder, 0.48).map((v, i) => (i === 2 ? 0.16 : v)
   hair: [-0.35, -1, 0],
   name: 'shoulder',
 });
-// Serratus ventralis cervicis: fills in front of the shoulder blade at the neck base
+// Serratus ventralis cervicis: fills in front of the shoulder blade at the
+// neck base
 ell2([0.56, 1.4, 0.115], [0.14, 0.11, 0.07], { rot: [0, 0, 40], k: 0.1, bone: { thorax: 0.6, neck0: 0.4 }, hair: [-0.4, -1, 0], name: 'serratusCervicis' });
 // Point of shoulder
 ell2([0.685, 1.15, 0.135], [0.06, 0.066, 0.056], { k: 0.08, bone: { humerus_R: 0.6, scap_R: 0.4 }, hair: [-0.3, -1, 0], name: 'pointOfShoulder' });
@@ -499,6 +461,10 @@ ell2([0.552, 0.04, 0.12], [0.016, 0.02, 0.039], { k: 0.02, wk: 0.008, bone: 'fho
   const top = [1.0, 1.9, 0];
   const d = norm(sub(top, base));
   const n = [-d[1], d[0], 0]; // in-plane perpendicular toward the crest
+  // Six ellipsoids along the line from base to top. For each: where it
+  // stands along the line (0 to 1), then in metres its half-height toward
+  // the crest, its half-width, and its offset toward the crest, which gives
+  // the arch.
   const st = [
     [0.0, 0.29, 0.175, 0.0],
     [0.2, 0.235, 0.148, 0.01],
@@ -516,7 +482,8 @@ ell2([0.552, 0.04, 0.12], [0.016, 0.02, 0.039], { k: 0.02, wk: 0.008, bone: 'fho
   cone([0.4, 1.6, 0], [0.98, 1.99, 0], 0.055, 0.04, { k: 0.09, bone: NECK_CHAIN, hair: [-0.25, -1, 0], name: 'crest', mat: [0.6, 0, 0, 0.4] });
   // Splenius: upper side of the neck
   ell2([0.75, 1.68, 0.05], [0.26, 0.1, 0.07], { axis: d, up: n, k: 0.08, bone: NECK_CHAIN, hair: [-0.25, -1, 0], name: 'splenius' });
-  // Brachiocephalicus: point of shoulder up to behind the jaw; borders the jugular groove
+  // Brachiocephalicus: point of shoulder up to behind the jaw; borders the
+  // jugular groove
   cone2([0.7, 1.16, 0.118], [1.03, 1.8, 0.065], 0.055, 0.038, { k: 0.06, bone: NECK_CHAIN, hair: [-0.25, -1, 0], name: 'brachiocephalicus' });
   // Trachea / underline of the neck
   cone([0.78, 1.2, 0], [1.03, 1.77, 0], 0.052, 0.043, { k: 0.08, bone: NECK_CHAIN, hair: [-0.4, -1, 0], name: 'trachea' });
@@ -528,6 +495,9 @@ ell2([0.552, 0.04, 0.12], [0.016, 0.02, 0.039], { k: 0.02, wk: 0.008, bone: 'fho
 //  fine muzzle with large nostrils.
 // ===========================================================================
 {
+  // u: along the face toward the muzzle. up: away from the jaw, the way the
+  // second axis of the head's ellipsoids leans. faceHair: down the face and a
+  // little toward the jaw.
   const u = HEAD.u;
   const v = HEAD.v;
   const up = scale(v, -1);
@@ -575,6 +545,9 @@ ell2([0.552, 0.04, 0.12], [0.016, 0.02, 0.039], { k: 0.02, wk: 0.008, bone: 'fho
   {
     const base = new Field(nodes.filter((q) => q.op === OP_ADD && q.stage === 0));
     const g = [0, 0, 0];
+    // p brought onto the surface of base, or `depth` metres under it, in four
+    // steps along the gradient. Returns the point and the outward normal
+    // there.
     const onSkin = (p, depth = 0) => {
       let q = p.slice();
       for (let it = 0; it < 4; it++) {
@@ -591,7 +564,11 @@ ell2([0.552, 0.04, 0.12], [0.016, 0.02, 0.039], { k: 0.02, wk: 0.008, bone: 'fho
     L = norm(sub(L, scale(n, dot(L, n))));
     let W = norm(cross(n, L));
     if (dot(W, u) < 0) W = scale(W, -1);
+    // a point in the nostril's frame: l along L, w along W, d outward (m)
     const P = (l, w, d) => add(O, add(scale(L, l), add(scale(W, w), scale(n, d))));
+    // size: the half-axes along L and W (m) of the ellipse that the alar fold
+    // below follows, a little wider than the carved opening. coat.js reads it
+    // for the flare.
     Object.assign(NOSTRIL, { O, n, L, W, size: [0.023, 0.0128] });
     const skinIn = [0.1, 0, 0.9, 0];
     // the opening, then the passage running in and back toward the nasal cavity
@@ -619,11 +596,16 @@ ell2([0.552, 0.04, 0.12], [0.016, 0.02, 0.039], { k: 0.02, wk: 0.008, bone: 'fho
   {
     const F = eyeFrame(1);
     const R = EYE.radius;
+    // a point in the right eye's frame, in metres from the globe's centre:
+    // x along the eye toward the muzzle, u up, z along the gaze (rig.js)
     const at = (x, u, z) => add(EYE.center, add(scale(F.x, x), add(scale(F.u, u), scale(F.z, z))));
     ell2(EYE.center, [R + 0.0032, R + 0.0032, R + 0.0032], { stage: 2, k: 0.01, bone: hb, hair: faceHair, name: 'eyeShell' });
     ell2(at(0, 0.0017, 0.012), [0.023, 0.0164, 0.03], { axis: F.x, up: F.u, op: OP_SUB, stage: 3, k: 0.002, bone: hb, mat: MAT.skin, name: 'eyeOpening' });
     // lid margins: chains of round cones hugging the eyeball, thick on the
-    // upper lid, thinner below
+    // upper lid, thinner below. t runs from the inner corner (0) to the outer
+    // one (1), as in EYE_LID. tube(t): the radius of the margin (m). rOff:
+    // how far its centre line stands off the globe for that radius (m).
+    // elOff: lifts it (radians). n cones from t0 to t1.
     const lid = (name, upper, tube, rOff, elOff, t0, t1, n, o) => {
       const pts = [];
       for (let i = 0; i <= n; i++) {
@@ -633,6 +615,9 @@ ell2([0.552, 0.04, 0.12], [0.016, 0.02, 0.039], { k: 0.02, wk: 0.008, bone: 'fho
       }
       for (let i = 0; i < n; i++) cone2(pts[i][0], pts[i + 1][0], pts[i][1], pts[i + 1][1], { bone: hb, hair: faceHair, name, ...o });
     };
+    // 0 at the corners of the eye and 1 at the middle of the lid. Math.pow
+    // can differ in the last bit between engines: sculptKey in cache.js rounds
+    // what it hashes for that.
     const bump = (t) => Math.pow(Math.sin(Math.PI * t), 0.7);
     lid('upperLid', true, (t) => 0.0018 + 0.0022 * bump(t), (tr) => 0.45 * tr, 0, 0, 1, 10, { stage: 4, k: 0.004, mat: [0.3, 0, 0.7, 0] });
     lid('lowerLid', false, (t) => 0.0015 + 0.0012 * bump(t), (tr) => 0.4 * tr, 0, 0, 1, 10, { stage: 4, k: 0.004, mat: [0.3, 0, 0.7, 0] });
@@ -650,6 +635,9 @@ ell2([0.552, 0.04, 0.12], [0.016, 0.02, 0.039], { k: 0.02, wk: 0.008, bone: 'fho
 
 // ===========================================================================
 //  TAIL DOCK
+//  The fleshy part of the tail, on which the tail's hair grows (Hair.js):
+//  one cone from each tail joint to the next, with the radii in metres. The
+//  first blends widely into the croup. The coat lies along the dock.
 // ===========================================================================
 {
   const pts = [SPINE.tail0, SPINE.tail1, SPINE.tail2, SPINE.tail3, SPINE.tail4, SPINE.tail5, SPINE.tailTip];
@@ -659,10 +647,14 @@ ell2([0.552, 0.04, 0.12], [0.016, 0.02, 0.039], { k: 0.02, wk: 0.008, bone: 'fho
   }
 }
 
+// The field applies the nodes in the order of the list, and a carve cuts only
+// what was added before it. So the list is sorted by stage. Nodes of one
+// stage keep the order in which they were written: the sort is stable.
 // Order: additive (stage 0), carve (1), post-add (2), post-carve (3), and the
 // eyelids after those (4)
 nodes.sort((a, b) => a.stage - b.stage);
 
+// The sculpt as bake.js and cache.js take it.
 export const HORSE_NODES = nodes;
 export const NUM_BONES = NB;
 export { MAT };
@@ -693,10 +685,192 @@ const veinDefs = [
   // small vein over the point of shoulder toward the neck
   { r: 0.0024, pts: [[0.7, 1.16, 0.15], [0.66, 1.26, 0.16], [0.62, 1.36, 0.15]] },
 ];
+// Both sides: each vein as written, then its mirror image.
 export const VEINS = [];
 for (const v of veinDefs) {
   VEINS.push({ r: v.r, pts: v.pts });
   VEINS.push({ r: v.r, pts: v.pts.map(M) });
 }
-// Forehead hair whorl (cowlick) – centre on the skin of the forehead
+// Forehead hair whorl (cowlick): its centre on the skin of the forehead and
+// its radius (m). bakeHorse turns the hair's flow about the centre within it.
 export const WHORL = { center: headPt(0.2, -0.068, 0), radius: 0.045 };
+
+// ---------------------------------------------------------------------------
+// The functions the sculpt is written with. They stand here, below the data
+// that calls them, in the order of need: a node of one primitive, what it
+// follows among the bones, and the pair of a bilateral form.
+// ---------------------------------------------------------------------------
+
+// Adds an ellipsoid: centre c and radii r along its own axes (m). o.axis and
+// o.up turn it (where its first axis points, and what its second leans
+// toward), or else o.rot does, Euler angles in degrees. def keeps what the
+// node was made from: sculptKey in cache.js hashes it into the key of the
+// baked mesh.
+function ell(c, r, o = {}) {
+  let m;
+  if (o.axis) m = basisFromAxis(o.axis, o.up ?? [0, 1, 0]);
+  else m = eulerMatrix(...(o.rot ?? [0, 0, 0]));
+  const n = makeNode(new Ellipsoid(c, r, m), o);
+  n.def = { type: 'ell', c, r, o };
+  nodes.push(n);
+  return n;
+}
+
+// Adds a round cone from a to b with the radii ra and rb (m). o.flat under 1
+// thins it to that share of its radius in the direction o.flatAxis, taken
+// across its axis: 0.85 on the forearm, 0.55 on the tip of the ear.
+function cone(a, b, ra, rb, o = {}) {
+  const n = makeNode(new RoundCone(a, b, ra, rb, o.flat ?? 1, o.flatAxis ?? [0, 0, 1]), o);
+  n.def = { type: 'cone', a, b, ra, rb, o };
+  nodes.push(n);
+  return n;
+}
+
+// A node from its primitive and its options, with what an option left out
+// stands for: an added form, a blend radius of 5 cm, the coat's material and
+// hair lying back and a little down. A carve goes to stage 1 and any other
+// node to stage 0, unless o.stage says otherwise.
+function makeNode(prim, o) {
+  return {
+    prim,
+    op: o.op ?? OP_ADD,
+    k: o.k ?? 0.05,
+    stage: o.stage ?? (o.op === OP_SUB ? 1 : 0),
+    weights: resolveWeights(o.bone),
+    hair: norm(o.hair ?? [-1, -0.3, 0]),
+    mat: o.mat ?? MAT.coat,
+    name: o.name ?? '',
+    // per-node blend sharpness for weights/material (defaults to k, and to
+    // no less than 12 mm): the node's weights, hair and material count at a
+    // point while its distance there is within wk of the nearest node's (m;
+    // influence in bake.js)
+    wk: o.wk ?? Math.max(0.012, o.k ?? 0.05),
+    side: o.side ?? 0,
+  };
+}
+
+// The four ways to write `bone`: a weights function (one of the chains) is
+// taken as it is, a name gives that bone everything, a list is stops along
+// the primitive's axis, and an object is fixed shares.
+function resolveWeights(w) {
+  if (typeof w === 'function') return w;
+  if (typeof w === 'string') return constWeights({ [w]: 1 });
+  if (Array.isArray(w)) return stopWeights(w);
+  return constWeights(w);
+}
+
+// The next three functions each return a weights function for a node:
+// (prim, x, y, z, out, s) adds the node's weight for each bone at the point
+// (x, y, z), times s, to out, which is indexed by bone. They look the bones'
+// names up as the module loads, and an unknown one throws there.
+
+// Fixed shares: the same bones in the same measure everywhere on the node.
+// map is { bone name: share }.
+function constWeights(map) {
+  const entries = Object.entries(map).map(([b, w]) => [BONE_INDEX[b], w]);
+  for (const [i] of entries) if (i === undefined) throw new Error('unknown bone in ' + JSON.stringify(map));
+  return (prim, x, y, z, out, s) => {
+    for (const [i, w] of entries) out[i] += w * s;
+  };
+}
+
+// stops: [[t, boneName], ...] along the primitive's main axis (t in 0..1)
+// t is prim.param: along an ellipsoid's first axis from end to end, along a
+// cone from a to b. Between two stops the weight passes from the one bone to
+// the other by a smoothstep. Outside them the end bone has it all.
+function stopWeights(stops) {
+  const st = stops.map(([t, b]) => {
+    const i = BONE_INDEX[b];
+    if (i === undefined) throw new Error('unknown bone ' + b);
+    return [t, i];
+  });
+  return (prim, x, y, z, out, s) => {
+    const t = prim.param(x, y, z);
+    if (t <= st[0][0]) return void (out[st[0][1]] += s);
+    for (let i = 0; i < st.length - 1; i++) {
+      const [t0, b0] = st[i], [t1, b1] = st[i + 1];
+      if (t <= t1) {
+        let u = (t - t0) / Math.max(1e-6, t1 - t0);
+        u = u * u * (3 - 2 * u);
+        out[b0] += (1 - u) * s;
+        out[b1] += u * s;
+        return;
+      }
+    }
+    out[st[st.length - 1][1]] += s;
+  };
+}
+
+// A chain is a polyline of joints; each segment belongs to one bone. Weights
+// are hat functions centred on segment midpoints, rounded by a smoothstep, so
+// the joint between two segments of the same length blends 50/50. A point
+// takes its weights from the nearest stretch between two midpoints. Before
+// the first midpoint and after the last the end bone has it all.
+function makeChain(points, bones) {
+  const mids = [];
+  for (let i = 0; i < points.length - 1; i++) mids.push(lerp3(points[i], points[i + 1], 0.5));
+  const segs = [];
+  for (let i = 0; i < mids.length - 1; i++) segs.push([mids[i], mids[i + 1], BONE_INDEX[bones[i]], BONE_INDEX[bones[i + 1]]]);
+  for (const b of bones) if (BONE_INDEX[b] === undefined) throw new Error('unknown bone ' + b);
+  return (prim, x, y, z, out, s) => {
+    // find closest segment of the midpoint polyline
+    let best = 1e9, bi = 0, bu = 0;
+    for (let i = 0; i < segs.length; i++) {
+      const [a, b] = segs[i];
+      const ab = [b[0] - a[0], b[1] - a[1], b[2] - a[2]];
+      const l2 = ab[0] * ab[0] + ab[1] * ab[1] + ab[2] * ab[2];
+      let u = ((x - a[0]) * ab[0] + (y - a[1]) * ab[1] + (z - a[2]) * ab[2]) / l2;
+      const uc = Math.min(1, Math.max(0, u));
+      const px = a[0] + ab[0] * uc - x, py = a[1] + ab[1] * uc - y, pz = a[2] + ab[2] * uc - z;
+      const d = px * px + py * py + pz * pz;
+      if (d < best) {
+        best = d;
+        bi = i;
+        bu = u;
+      }
+    }
+    const [, , b0, b1] = segs[bi];
+    let u = Math.min(1, Math.max(0, bu));
+    u = u * u * (3 - 2 * u);
+    out[b0] += (1 - u) * s;
+    out[b1] += u * s;
+  };
+}
+
+// Bilateral ellipsoid / cone: define the right side, get both. The form as
+// written is the right-hand one (side 1). Its mirror image in z is the
+// left-hand one (side -1).
+function ell2(c, r, o = {}) {
+  ell(c, r, { ...o, side: 1 });
+  ell(M(c), r, mirrorOpts(o));
+}
+function cone2(a, b, ra, rb, o = {}) {
+  cone(a, b, ra, rb, { ...o, side: 1 });
+  cone(M(a), M(b), ra, rb, mirrorOpts(o));
+}
+
+// The options of the left-hand copy. Directions are mirrored in z, and a
+// bone's name ending in _R becomes the one ending in _L. Of the Euler angles,
+// those about x and y change sign and the one about z stays: a turn about z
+// looks the same in the mirror.
+function mirrorOpts(o) {
+  const r = { ...o, side: -1 };
+  if (o.bone) r.bone = mirrorBone(o.bone);
+  if (o.axis) r.axis = M(o.axis);
+  if (o.up) r.up = M(o.up);
+  if (o.hair) r.hair = M(o.hair);
+  if (o.flatAxis) r.flatAxis = M(o.flatAxis);
+  if (o.rot) r.rot = [-o.rot[0], -o.rot[1], o.rot[2]];
+  return r;
+}
+
+// A `bone` option for the left side, in each form that resolveWeights takes.
+// A weights function passes unchanged: the three chains lie on the midline.
+function mirrorBone(b) {
+  if (typeof b === 'string') return b.replace(/_R$/, '_L');
+  if (typeof b === 'function') return b;
+  if (Array.isArray(b)) return b.map(([t, n]) => [t, n.replace(/_R$/, '_L')]);
+  const o = {};
+  for (const [k, v] of Object.entries(b)) o[k.replace(/_R$/, '_L')] = v;
+  return o;
+}

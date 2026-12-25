@@ -1,15 +1,76 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 Mika Selin
-// Screenshot baselines for the smoke test (tests/smoke.mjs), without a
-// dependency: a small PNG reader and writer (8-bit RGB or RGBA, not
-// interlaced, as Chromium writes its screenshots), a block-average shrink and
-// a compare. The frames are compared shrunk, so film grain and a flicking ear
+// Screenshot baselines for the smoke test: a frame shrunk, two frames
+// compared, and the PNG files they are kept in read and written.
+//
+// What it is for. tests/smoke.mjs compares the frames the page renders with
+// the ones in tests/baselines/. The arithmetic of that is here.
+// tools/baselines-from-log.mjs uses the PNG reader too, to check a file before
+// it writes it.
+//
+// How it is run. It is imported by name and does nothing by itself.
+//
+// The idea. The frames are compared shrunk, so film grain and a flicking ear
 // average out while a change of colour, light or shape does not.
+//
+// What it leaves out. A dependency: PNG is read and written with Node's zlib
+// alone, and only the kind Chromium writes its screenshots in (8-bit RGB or
+// RGBA, not interlaced). The limits a frame has to keep are in the smoke test.
+//
+// How it is laid out. The shrink and the compare first, then the PNG reader
+// and writer.
 import { crc32, deflateSync, inflateSync } from 'node:zlib';
 
+// An image here is { width, height, data }, with data RGB, 3 bytes a pixel.
+
+// The mean of each n × n block. A partial block at the edge is dropped.
+export function shrink({ width, height, data }, n) {
+  const w = Math.floor(width / n),
+    h = Math.floor(height / n);
+  const out = new Uint8Array(w * h * 3);
+  for (let Y = 0; Y < h; Y++)
+    for (let X = 0; X < w; X++)
+      for (let k = 0; k < 3; k++) {
+        let s = 0;
+        for (let y = Y * n; y < (Y + 1) * n; y++) for (let x = X * n; x < (X + 1) * n; x++) s += data[(y * width + x) * 3 + k];
+        out[(Y * w + X) * 3 + k] = Math.round(s / (n * n));
+      }
+  return { width: w, height: h, data: out };
+}
+
+// Returns mean: the mean difference over every channel (0–255); over[j]: the
+// share of cells where a channel differs by more than levels[j]; max: the
+// largest difference; diff: an image of the difference, × 4. Two frames of
+// different sizes are not compared: the result is then { size } alone, a
+// sentence that names both sizes.
+export function compare(expected, actual, levels) {
+  if (expected.width !== actual.width || expected.height !== actual.height)
+    return { size: `${actual.width}×${actual.height}, the baseline is ${expected.width}×${expected.height}` };
+  const n = expected.width * expected.height;
+  const diff = new Uint8Array(n * 3);
+  const over = levels.map(() => 0);
+  let sum = 0,
+    max = 0;
+  for (let i = 0; i < n; i++) {
+    let m = 0;
+    for (let k = 0; k < 3; k++) {
+      const d = Math.abs(expected.data[i * 3 + k] - actual.data[i * 3 + k]);
+      sum += d;
+      m = Math.max(m, d);
+      diff[i * 3 + k] = Math.min(255, d * 4);
+    }
+    levels.forEach((l, j) => {
+      if (m > l) over[j]++;
+    });
+    max = Math.max(max, m);
+  }
+  return { mean: sum / (n * 3), over: over.map((o) => o / n), max, diff: { width: expected.width, height: expected.height, data: diff } };
+}
+
+// The PNG reader and writer, enough for a screenshot and no more.
 const SIGNATURE = Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]);
 
-// returns { width, height, data } with data RGB, 3 bytes a pixel (alpha dropped)
+// Returns { width, height, data } with data RGB, 3 bytes a pixel (alpha dropped).
 export function decodePng(buf) {
   if (!SIGNATURE.equals(buf.subarray(0, 8))) throw new Error('not a PNG file');
   let width = 0,
@@ -61,7 +122,7 @@ export function decodePng(buf) {
   return { width, height, data };
 }
 
-// 8-bit RGB, every row with the Sub filter
+// Writes 8-bit RGB, every row with the Sub filter.
 export function encodePng({ width, height, data }) {
   const stride = width * 3;
   const raw = Buffer.alloc((stride + 1) * height);
@@ -83,46 +144,4 @@ export function encodePng({ width, height, data }) {
   header[8] = 8; // bits per channel
   header[9] = 2; // RGB
   return Buffer.concat([SIGNATURE, chunk('IHDR', header), chunk('IDAT', deflateSync(raw, { level: 9 })), chunk('IEND', Buffer.alloc(0))]);
-}
-
-// the mean of each n × n block (a partial block at the edge is dropped)
-export function shrink({ width, height, data }, n) {
-  const w = Math.floor(width / n),
-    h = Math.floor(height / n);
-  const out = new Uint8Array(w * h * 3);
-  for (let Y = 0; Y < h; Y++)
-    for (let X = 0; X < w; X++)
-      for (let k = 0; k < 3; k++) {
-        let s = 0;
-        for (let y = Y * n; y < (Y + 1) * n; y++) for (let x = X * n; x < (X + 1) * n; x++) s += data[(y * width + x) * 3 + k];
-        out[(Y * w + X) * 3 + k] = Math.round(s / (n * n));
-      }
-  return { width: w, height: h, data: out };
-}
-
-// mean: mean difference over every channel (0–255); over[j]: the share of
-// cells where a channel differs by more than levels[j]; max: the largest
-// difference; diff: an image of the difference, × 4
-export function compare(expected, actual, levels) {
-  if (expected.width !== actual.width || expected.height !== actual.height)
-    return { size: `${actual.width}×${actual.height}, the baseline is ${expected.width}×${expected.height}` };
-  const n = expected.width * expected.height;
-  const diff = new Uint8Array(n * 3);
-  const over = levels.map(() => 0);
-  let sum = 0,
-    max = 0;
-  for (let i = 0; i < n; i++) {
-    let m = 0;
-    for (let k = 0; k < 3; k++) {
-      const d = Math.abs(expected.data[i * 3 + k] - actual.data[i * 3 + k]);
-      sum += d;
-      m = Math.max(m, d);
-      diff[i * 3 + k] = Math.min(255, d * 4);
-    }
-    levels.forEach((l, j) => {
-      if (m > l) over[j]++;
-    });
-    max = Math.max(max, m);
-  }
-  return { mean: sum / (n * 3), over: over.map((o) => o / n), max, diff: { width: expected.width, height: expected.height, data: diff } };
 }

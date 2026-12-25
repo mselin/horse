@@ -1,17 +1,24 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 Mika Selin
-// The precomputed horse mesh (docs/research/render-perf.md, P1). The build
-// bakes each quality in Node (tools/bake.mjs) and writes the arrays to
-// public/bake/ in this format; a first visit downloads and decodes one file
-// (about 1.5 to 3.5 MB) instead of baking for seconds in a worker.
+// The precomputed horse mesh (docs/research/render-perf.md, P1).
 //
-// Every vertex value is quantised to a few bits and predicted from the vertex's
-// earlier neighbours (lower index, sharing an edge): the rounded mean of their
-// quantised values. The residuals, split into a low and a high byte plane per
-// channel, and the triangles (edge shared with the previous triangle, or a
-// vertex from a 32-entry FIFO, or a new one) gzip far better than the raw
-// arrays. The browser inflates them with DecompressionStream, so this needs no
-// WebAssembly and no change to the Content-Security-Policy.
+// What it is for. The build bakes each quality in Node (tools/bake.mjs) and
+// writes the arrays to public/bake/ in this format; a first visit downloads
+// and decodes one file (about 1.5 to 3.5 MB) instead of baking for seconds in
+// a worker.
+//
+// How it is loaded. tools/bake.mjs calls encodeBake, gzips the result and
+// reads it back with decodeBake to check it. In the page the bake worker
+// (horse.worker.js) calls fetchBake with the URL that Horse.js or preview.js
+// makes from bakeFile. main.js takes CELL for the cell size of each quality.
+//
+// The idea. Every vertex value is quantised to a few bits and predicted from
+// the vertex's earlier neighbours (lower index, sharing an edge): the rounded
+// mean of their quantised values. The residuals, split into a low and a high
+// byte plane per channel, and the triangles (edge shared with the previous
+// triangle, or a vertex from a 32-entry FIFO, or a new one) gzip far better
+// than the raw arrays. The browser inflates them with DecompressionStream, so
+// this needs no WebAssembly and no change to the Content-Security-Policy.
 //
 // Precision: positions 16 bits over the bounding box (under 0.04 mm), normals
 // octahedral 2 × 12 bits (under 0.06°), the hair flow one 12-bit angle about
@@ -24,16 +31,27 @@
 // angle. The sharp-normal tilt (bake.js sharpNormals) is 8 bits over -1..1
 // (under 0.25°) and the groove 8 bits over its range (under 0.1 mm): both only
 // shade, and 10 bits cost 0.13 MiB more on high.
+//
+// What it leaves out. The file is not the bake to the last bit: the values are
+// rounded as above, and tools/bake.mjs holds the error of each array to a
+// limit. The file does not describe itself: its channels are the list CH
+// below, and decodeBake refuses a file of another FORMAT. Nothing here bakes:
+// when fetchBake throws, the worker bakes the mesh (horse.worker.js).
 
 // The mesh cell size of each quality (m): one baked file each. src/main.js
 // picks the quality.
 export const CELL = { low: 0.012, medium: 0.009, high: 0.0075 };
 
+// The layout's version, and the file's path under the page. The name holds the
+// sculpt key (cache.js) and the version, so a changed sculpt or a changed
+// layout asks for another file.
 const FORMAT = 3; // bump whenever the layout below changes
 export const bakeFile = (key) => `bake/${key}-${FORMAT}.bin`;
 
 const PI = Math.PI;
-// per channel: bits, and the range when it is fixed (otherwise the data's)
+// The vertex channels in the file's order: encodeBake adds them in this order
+// and decodeBake reads them by their place. Per channel: bits, and the range
+// when it is fixed (otherwise the data's).
 const CH = [
   [16],
   [16],
@@ -71,81 +89,20 @@ const CH = [
   [8, -1, 1],
   [8], // sharp normal: tilt along T and B, groove
 ];
+// bytes of header: "HBK" and the format, five counts as uint32, then each
+// channel's lowest value and step as two float64
 const HEAD = 24 + CH.length * 16;
+// recent vertices that a triangle can name by their place, in one byte
 const FIFO = 32;
-
-// Octahedral normal: (u, v) in [-1, 1]² to a unit vector.
-function octNormal(u, v) {
-  const z = 1 - Math.abs(u) - Math.abs(v);
-  const t = Math.max(-z, 0);
-  const x = u + (u >= 0 ? -t : t), y = v + (v >= 0 ? -t : t);
-  const l = Math.hypot(x, y, z);
-  return [x / l, y / l, z / l];
-}
-
-// A tangent basis that depends only on the normal (Duff et al. 2017).
-function basis(nx, ny, nz) {
-  const s = nz >= 0 ? 1 : -1, a = -1 / (s + nz), b = nx * ny * a;
-  return [1 + s * nx * nx * a, s * b, -s * nx, b, s + ny * ny * a, -ny];
-}
-
-// Each vertex's neighbours with a lower index, from the triangles' edges: a
-// vertex v's are nb[start[v]] to nb[start[v + 1] - 1]. Each edge is taken in
-// the one direction a triangle walks it from the higher index, so an inner edge
-// counts once (both directions compress the same and decode twice as slowly).
-function earlier(I, V) {
-  const start = new Uint32Array(V + 1);
-  for (let t = 0; t < I.length; t += 3)
-    for (let e = 0; e < 3; e++) {
-      const a = I[t + e], b = I[t + ((e + 1) % 3)];
-      if (a > b) start[a + 1]++;
-    }
-  for (let v = 0; v < V; v++) start[v + 1] += start[v];
-  const fill = start.slice(0, V), nb = new Uint32Array(start[V]);
-  for (let t = 0; t < I.length; t += 3)
-    for (let e = 0; e < 3; e++) {
-      const a = I[t + e], b = I[t + ((e + 1) % 3)];
-      if (a > b) nb[fill[a]++] = b;
-    }
-  return { start, nb };
-}
-
-// The triangles' 32-entry FIFO of recent vertices: where each vertex sits in
-// it (or -1), so a look-up is one read.
-function fifo(V) {
-  const at = new Int32Array(FIFO).fill(-1), slot = new Int32Array(V).fill(-1);
-  let head = 0;
-  return {
-    // how many entries ago x went in (0 = newest), or -1
-    find: (x) => (slot[x] < 0 ? -1 : (head - 1 - slot[x] + 2 * FIFO) % FIFO),
-    get: (i) => at[(head - 1 - i + 2 * FIFO) % FIFO],
-    push(x) {
-      if (slot[x] >= 0) return;
-      if (at[head] >= 0) slot[at[head]] = -1;
-      at[head] = x;
-      slot[x] = head;
-      head = (head + 1) % FIFO;
-    },
-  };
-}
 
 // the rounded mean of n non-negative integers summing to s, in integers so the
 // encoder and decoder agree exactly
 const mean = (s, n) => ((2 * s + n) / (2 * n)) | 0;
 
+// A signed difference as an unsigned integer that is small for a small
+// difference either way, and back, so that its varint is short.
 const zigzag = (d) => ((d << 1) ^ (d >> 31)) >>> 0;
 const unzigzag = (z) => (z >>> 1) ^ -(z & 1);
-function varints(vals) {
-  const o = [];
-  for (let z of vals) {
-    while (z >= 128) {
-      o.push((z & 127) | 128);
-      z >>>= 7;
-    }
-    o.push(z);
-  }
-  return Uint8Array.from(o);
-}
 
 // The baked arrays (bake.js) to the uncompressed file; tools/bake.mjs gzips it.
 export function encodeBake(r) {
@@ -169,8 +126,13 @@ export function encodeBake(r) {
     (Q.push(q), lo.push(mn), step.push(s));
     return dec;
   };
+  // The channels, in the order of CH. A value that hangs on another is taken
+  // against the decoded one, which is what the decoder has: the hair's angle
+  // about the decoded normal, the vein's point and the centre of rotation as
+  // offsets from the decoded position.
   const col = (arr, n, k, f = (x) => x) => Float64Array.from({ length: V }, (_, v) => f(arr[v * n + k], v));
   const P = [0, 1, 2].map((k) => add(col(P0, 3, k)));
+  // the normal folded onto the octahedron: (u, v) in [-1, 1]²
   const ou = new Float64Array(V), ov = new Float64Array(V);
   for (let v = 0; v < V; v++) {
     const x = r.normals[v * 3], y = r.normals[v * 3 + 1], z = r.normals[v * 3 + 2];
@@ -197,6 +159,8 @@ export function encodeBake(r) {
   const vn = r.vein;
   for (let k = 0; k < 3; k++) add(col(vn, 4, k, (x, v) => (vn[v * 4 + 3] > 0 ? x - P[k][v] : 0)));
   add(col(vn, 4, 3));
+  // muscle.x is the group plus 0.999 times the mask (bake.js muscleAttr): the
+  // two are stored apart
   const mu = r.muscle;
   add(col(mu, 4, 0, Math.floor));
   add(col(mu, 4, 0, (x) => (x - Math.floor(x)) / 0.999));
@@ -205,7 +169,11 @@ export function encodeBake(r) {
   for (let k = 0; k < 3; k++) add(col(r.sharp, 3, k));
   if (Q.length !== CH.length) throw new Error('bakefile: channel count');
 
-  // triangles
+  // Triangles. A code 0 to 8 says which edge of the previous triangle this
+  // one shares and where it lies in this one (e * 3 + k), so only the third
+  // vertex is named; 9 names all three. A vertex is named by its place in the
+  // FIFO, or as new (FIFO: how many indices it skips beyond the highest seen),
+  // or as far (FIFO + 1: its difference from the last one named).
   const codes = new Uint8Array(T), sym = [], fresh = [], far = [];
   const ff = fifo(V);
   let maxSeen = -1, last = 0, prev = null;
@@ -233,6 +201,9 @@ export function encodeBake(r) {
   }
   const fr = varints(fresh), fa = varints(far);
 
+  // The file: the header, the triangle codes, the vertex symbols, the two
+  // varint streams, then each channel's residuals as a low byte plane and,
+  // over 8 bits, a high one.
   const planes = CH.reduce((n, [bits]) => n + (bits > 8 ? 2 : 1), 0);
   const out = new Uint8Array(HEAD + T + sym.length + fr.length + fa.length + planes * V);
   const dw = new DataView(out.buffer);
@@ -244,6 +215,9 @@ export function encodeBake(r) {
   }
   let o = HEAD;
   for (const part of [codes, sym, fr, fa]) (out.set(part, o), (o += part.length));
+  // Each value as its difference from the prediction, modulo the channel's
+  // range: the rounded mean of the earlier neighbours, or the vertex before
+  // when there are none.
   const { start, nb } = earlier(I, V);
   for (let c = 0; c < CH.length; c++) {
     const M = 2 ** CH[c][0] - 1, q = Q[c], two = M > 255;
@@ -331,6 +305,8 @@ export function decodeBake(buf) {
     }
   }
 
+  // back to the arrays: one vertex at a time, dequantised, with what the
+  // encoder took against the position or the normal put back
   const lo = new Float64Array(C), st = new Float64Array(C);
   for (let c = 0; c < C; c++) ((lo[c] = dw.getFloat64(24 + c * 16, true)), (st[c] = dw.getFloat64(32 + c * 16, true)));
   const positions = new Float32Array(V * 3), normals = new Float32Array(V * 3);
@@ -418,7 +394,83 @@ export async function fetchBake(url, onProgress) {
   onProgress && onProgress(0.95, 'Unpacking the horse');
   let blob = new Blob(parts);
   const magic = new Uint8Array(await blob.slice(0, 2).arrayBuffer());
-  // gzip, unless the server sent it with Content-Encoding and the browser inflated it
+  // gzip, unless the server sent it with Content-Encoding and the browser
+  // inflated it
   if (magic[0] === 0x1f && magic[1] === 0x8b) blob = await new Response(blob.stream().pipeThrough(new DecompressionStream('gzip'))).blob();
   return decodeBake(await blob.arrayBuffer());
+}
+
+// ---------------------------------------------------------------------------
+// What the encoder and the decoder need, in the order encodeBake uses it.
+// ---------------------------------------------------------------------------
+
+// Octahedral normal: (u, v) in [-1, 1]² to a unit vector.
+function octNormal(u, v) {
+  const z = 1 - Math.abs(u) - Math.abs(v);
+  const t = Math.max(-z, 0);
+  const x = u + (u >= 0 ? -t : t), y = v + (v >= 0 ? -t : t);
+  const l = Math.hypot(x, y, z);
+  return [x / l, y / l, z / l];
+}
+
+// A tangent basis that depends only on the normal (Duff et al. 2017).
+// encodeBake stores the hair's direction as an angle in it; decodeBake has
+// both functions inline.
+function basis(nx, ny, nz) {
+  const s = nz >= 0 ? 1 : -1, a = -1 / (s + nz), b = nx * ny * a;
+  return [1 + s * nx * nx * a, s * b, -s * nx, b, s + ny * ny * a, -ny];
+}
+
+// The triangles' 32-entry FIFO of recent vertices: where each vertex sits in
+// it (or -1), so a look-up is one read.
+function fifo(V) {
+  const at = new Int32Array(FIFO).fill(-1), slot = new Int32Array(V).fill(-1);
+  let head = 0;
+  return {
+    // how many entries ago x went in (0 = newest), or -1
+    find: (x) => (slot[x] < 0 ? -1 : (head - 1 - slot[x] + 2 * FIFO) % FIFO),
+    get: (i) => at[(head - 1 - i + 2 * FIFO) % FIFO],
+    push(x) {
+      if (slot[x] >= 0) return;
+      if (at[head] >= 0) slot[at[head]] = -1;
+      at[head] = x;
+      slot[x] = head;
+      head = (head + 1) % FIFO;
+    },
+  };
+}
+
+// Unsigned integers as bytes: seven bits to a byte, the low bits first, and
+// the top bit set when another byte follows.
+function varints(vals) {
+  const o = [];
+  for (let z of vals) {
+    while (z >= 128) {
+      o.push((z & 127) | 128);
+      z >>>= 7;
+    }
+    o.push(z);
+  }
+  return Uint8Array.from(o);
+}
+
+// Each vertex's neighbours with a lower index, from the triangles' edges: a
+// vertex v's are nb[start[v]] to nb[start[v + 1] - 1]. Each edge is taken in
+// the one direction a triangle walks it from the higher index, so an inner edge
+// counts once (both directions compress the same and decode twice as slowly).
+function earlier(I, V) {
+  const start = new Uint32Array(V + 1);
+  for (let t = 0; t < I.length; t += 3)
+    for (let e = 0; e < 3; e++) {
+      const a = I[t + e], b = I[t + ((e + 1) % 3)];
+      if (a > b) start[a + 1]++;
+    }
+  for (let v = 0; v < V; v++) start[v + 1] += start[v];
+  const fill = start.slice(0, V), nb = new Uint32Array(start[V]);
+  for (let t = 0; t < I.length; t += 3)
+    for (let e = 0; e < 3; e++) {
+      const a = I[t + e], b = I[t + ((e + 1) % 3)];
+      if (a > b) nb[fill[a]++] = b;
+    }
+  return { start, nb };
 }

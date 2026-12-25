@@ -5,9 +5,31 @@
 // third eyelid at the inner corner, an upper lid that blinks, and a gaze that
 // leads head turns and makes small saccades.
 //
-// Blinks follow what is known of horses at rest: full blinks every few
-// seconds, about as many half blinks, an extra blink with a large gaze shift,
-// and lids that droop a little when the horse has stood still for a while.
+// What it is for. The sculpt leaves an almond opening in the skin round each
+// eye (anatomy.js). This module puts the eye behind it and keeps it alive:
+// full and half blinks a few seconds apart, at the rate of relaxed horses, an
+// extra blink with a large gaze shift, and lids that droop a little when the
+// horse has stood still for a while and half close when it dozes.
+//
+// How it is loaded. Horse.js makes one Eyes for the horse (horse.eyes) at the
+// end of its constructor, and gives the lids the coat's colours (setColors).
+// main.js calls update once a frame, after the locomotion. FacialHairs.js
+// hangs the upper lashes on each side's lashPivot and places them with
+// toFrame. preview.js holds the lids with ?blink=. The iris is painted on a
+// 2D canvas, so the module needs a document.
+//
+// The idea. Each eye is a small tree under the head bone. Its root is a frame
+// at the eyeball's centre (rig.js eyeFrame: x along the eye's long axis, u up,
+// z the gaze). The eyeball and the cornea hang in a group that turns for the
+// gaze. The lid shell and the lash pivot turn about the frame's x axis, and
+// one number, 0 open to 1 closed, sets both. The two eyes share that number
+// and the gaze.
+//
+// What it leaves out. The cornea gives reflections only: no refraction, no
+// iris parallax and no tear line at the lid margin (docs/research/look.md,
+// "Eyes"). The pupil keeps its size. Only the upper lid moves: the lower one
+// is the sculpt's. The sources for the anatomy and the blink rate are in
+// docs/RESOURCES.md, the timings in docs/MOTION-NOTES.md.
 
 import * as THREE from 'three';
 import { EYE, EYE_LID, eyeFrame } from './rig.js';
@@ -18,6 +40,9 @@ const DEG = Math.PI / 180;
 const LID_OPEN = EYE_LID.upper + 7 * DEG;
 const LID_CLOSED = EYE_LID.lower - 7 * DEG;
 
+// A seeded random number generator (mulberry32). The same seed gives the same
+// numbers on every load, so the iris is painted the same each time and the
+// blinks fall at the same moments.
 function rng(seed) {
   let s = seed >>> 0;
   return () => {
@@ -28,8 +53,14 @@ function rng(seed) {
     return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
   };
 }
+
+// smoothstep on 0..1: eases the lid's closing and opening, the droop and the
+// profile of the lid shell
 const smooth = (t) => t * t * (3 - 2 * t);
 
+// Both eyes. The constructor builds them under the head bone; update runs the
+// blinks and the gaze. sides holds, for the right eye and then the left, the
+// frame and the parts that move.
 export class Eyes {
   constructor(horse) {
     const head = horse.bones.head;
@@ -38,6 +69,7 @@ export class Eyes {
     this.sides = [];
     this.rand = rng(77);
 
+    // the geometries and materials, shared by the two eyes
     const eyeGeo = new THREE.SphereGeometry(R, 64, 40);
     this.eyeMat = new THREE.MeshPhysicalMaterial({ map: makeEyeTexture(), roughness: 0.42, ior: 1.376 });
     // cornea: a clear cap bulging ~1.5 mm in front of the iris; only its
@@ -57,10 +89,12 @@ export class Eyes {
     const lidGeo = makeLidGeometry(R);
     this.lidMat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.6 });
     this.lidGeo = lidGeo;
+    // a unit sphere, scaled to the fold's size in metres where it is placed
     const caruncleGeo = new THREE.SphereGeometry(1, 16, 12);
     this.caruncleMat = new THREE.MeshStandardMaterial({ color: '#5a2c2a', roughness: 0.3 });
 
     for (const side of [1, -1]) {
+      // the eye's frame, at the eyeball's centre in the head bone's space
       const F = eyeFrame(side);
       const frame = new THREE.Object3D();
       frame.name = side > 0 ? 'eye_R' : 'eye_L';
@@ -104,12 +138,18 @@ export class Eyes {
       this.sides.push({ side, F, frame, gaze, lid, lashPivot });
     }
 
+    // blink: t is the time into the running blink (s, -1: none), amp its
+    // depth, next the wait to the next one (s), value the lids' closure 0..1.
+    // gazeState: the eyes' turn (rad), its saccade target, the time to the
+    // next saccade (s) and the head's target yaw of the frame before.
+    // stillTime: how long the horse has stood (s).
     this.blink = { t: -1, amp: 1, next: 1 + 3 * this.rand(), value: 0 };
     this.gazeState = { yaw: 0, pitch: 0, tx: 0, ty: 0, timer: 0.5, lastTYaw: 0 };
     this.stillTime = 0;
   }
 
-  // world-rest point -> eye-frame local coordinates (for things that ride the lid)
+  // world-rest point -> eye-frame local coordinates (for things that ride the
+  // lid)
   toFrame(sideIndex, p) {
     const { F } = this.sides[sideIndex];
     const d = [p[0] - F.c[0], p[1] - F.c[1], p[2] - F.c[2]];
@@ -117,6 +157,8 @@ export class Eyes {
     return [dot(F.x), dot(F.u), dot(F.z)];
   }
 
+  // The lid shell takes the coat's body colour, turning to the skin's toward
+  // its rim (skinW, makeLidGeometry). Horse.js calls it with the coat.
   setColors(body, skin) {
     const c = this.lidGeo.attributes.color;
     const w = this.lidGeo.userData.skinW;
@@ -128,22 +170,34 @@ export class Eyes {
     c.needsUpdate = true;
   }
 
+  // starts a blink of depth amp (1 closes the lids) unless one is under way
   triggerBlink(amp = 1) {
     if (this.blink.t >= 0) return;
     this.blink.t = 0;
     this.blink.amp = amp;
   }
 
+  // Once a frame: dt in seconds; loco is the Locomotion, read for where the
+  // head turns (headLook), whether the horse stands and how far it dozes.
   update(dt, loco) {
     const r = this.rand;
     const b = this.blink;
-    // spontaneous blinks: full and half blinks, a few seconds apart
+    // spontaneous blinks: full and half blinks, a few seconds apart. 45 % are
+    // half blinks, 0.35 to 0.65 deep. The wait is 1.2 s plus an exponential
+    // one of scale 3.2 s, about 4.1 s on average, which gives about 8 full
+    // blinks a minute: the rate of relaxed horses in Merkies et al. 2019
+    // (docs/RESOURCES.md).
     b.next -= dt;
     if (b.next <= 0) {
       this.triggerBlink(r() < 0.45 ? 0.35 + 0.3 * r() : 1);
       b.next = 1.2 + -Math.log(1 - r() * 0.98) * 3.2;
     }
-    // gaze: saccades, and the eyes lead the head toward where it turns
+    // gaze: saccades, and the eyes lead the head toward where it turns. A
+    // jump of the head's target over 0.25 rad brings a blink 6 times in 10.
+    // A saccade target lies within 0.035 rad of straight ahead in yaw and
+    // 0.02 rad in pitch, and a new one is drawn every 0.4 to 2.6 s. The lead
+    // is 0.6 of the turn the head has left, at most 0.2 rad. The eyes ease
+    // to their target at a rate of 28 a second.
     const g = this.gazeState;
     const h = loco.headLook;
     if (Math.abs(h.tYaw - g.lastTYaw) > 0.25 && r() < 0.6) this.triggerBlink(1);
@@ -159,7 +213,8 @@ export class Eyes {
     g.yaw += (g.tx + lead - g.yaw) * k;
     g.pitch += (g.ty - g.pitch) * k;
 
-    // blink profile: fast close, short hold, slower opening
+    // blink profile: fast close, short hold, slower opening (tc, th, to in
+    // seconds; docs/MOTION-NOTES.md, "Eyes")
     let v = 0;
     if (b.t >= 0) {
       b.t += dt;
@@ -170,11 +225,14 @@ export class Eyes {
       else b.t = -1;
       v *= b.amp;
     }
-    // a relaxed, resting horse lets its upper lids droop a little
+    // a relaxed, resting horse lets its upper lids droop a little: 0.16 of
+    // the way shut, coming on from 6 s to 14 s of standing
     this.stillTime = loco.standing ? this.stillTime + dt : 0;
     // (and half closes them dozing)
     const droop = 0.16 * smooth(THREE.MathUtils.clamp((this.stillTime - 6) / 8, 0, 1)) + 0.3 * (loco.doze ?? 0);
     b.value = Math.max(v, droop);
+    // the lid's edge moves between its two elevations; the lashes follow
+    // 0.9 of its turn
     const ang = LID_OPEN + (LID_CLOSED - LID_OPEN) * b.value;
     for (const s of this.sides) {
       s.lid.rotation.x = -ang;
@@ -184,41 +242,9 @@ export class Eyes {
   }
 }
 
-// Upper lid: a hemispherical shell just outside the cornea whose rim rolls
-// inward onto the eye, so the closing lid shows a rounded margin. Built like
-// three.js's SphereGeometry (cap around +y) so the faces point outward.
-function makeLidGeometry(R) {
-  const Rl = R + 0.0028, Rin = R + 0.0019;
-  const segs = 48, rings = 22;
-  const tEnd = Math.PI / 2 + 0.32;
-  const pos = [], skinW = [], idx = [];
-  for (let iy = 0; iy <= rings; iy++) {
-    const th = (iy / rings) * tEnd;
-    const tuck = smooth(THREE.MathUtils.clamp((th - (Math.PI / 2 - 0.06)) / 0.38, 0, 1));
-    const r = Rl + (Rin - Rl) * tuck;
-    const w = smooth(THREE.MathUtils.clamp((th - (Math.PI / 2 - 0.3)) / 0.26, 0, 1));
-    for (let ix = 0; ix <= segs; ix++) {
-      const ph = (ix / segs) * Math.PI * 2;
-      pos.push(-r * Math.cos(ph) * Math.sin(th), r * Math.cos(th), r * Math.sin(ph) * Math.sin(th));
-      skinW.push(w);
-    }
-  }
-  for (let iy = 0; iy < rings; iy++)
-    for (let ix = 0; ix < segs; ix++) {
-      const a = iy * (segs + 1) + ix + 1, b = iy * (segs + 1) + ix;
-      const c = (iy + 1) * (segs + 1) + ix, d = (iy + 1) * (segs + 1) + ix + 1;
-      if (iy !== 0) idx.push(a, b, d);
-      idx.push(b, c, d);
-    }
-  const g = new THREE.BufferGeometry();
-  g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
-  g.setAttribute('color', new THREE.Float32BufferAttribute(new Array(pos.length).fill(0.5), 3));
-  g.setIndex(idx);
-  g.computeVertexNormals();
-  g.userData.skinW = skinW;
-  return g;
-}
-
+// The eyeball's colour map, painted once on a 2D canvas: a dark ground, the
+// iris with its fibres and limbal ring, the horizontal pupil and the corpora
+// nigra on its upper margin. All sizes are in pixels of the canvas.
 function makeEyeTexture() {
   const W = 1024, Hh = 512;
   const c = document.createElement('canvas');
@@ -289,4 +315,42 @@ function makeEyeTexture() {
   t.colorSpace = THREE.SRGBColorSpace;
   t.anisotropy = 8;
   return t;
+}
+
+// Upper lid: a hemispherical shell just outside the cornea whose rim rolls
+// inward onto the eye, so the closing lid shows a rounded margin. Built like
+// three.js's SphereGeometry (cap around +y) so the faces point outward. R is
+// the eyeball's radius in metres: the shell stands 2.8 mm off the eyeball and
+// its rim 1.9 mm (Rl, Rin). skinW is each vertex's share of skin colour, 0 on
+// the shell and 1 at the rim, which setColors reads.
+function makeLidGeometry(R) {
+  const Rl = R + 0.0028, Rin = R + 0.0019;
+  const segs = 48, rings = 22;
+  const tEnd = Math.PI / 2 + 0.32;
+  const pos = [], skinW = [], idx = [];
+  for (let iy = 0; iy <= rings; iy++) {
+    const th = (iy / rings) * tEnd;
+    const tuck = smooth(THREE.MathUtils.clamp((th - (Math.PI / 2 - 0.06)) / 0.38, 0, 1));
+    const r = Rl + (Rin - Rl) * tuck;
+    const w = smooth(THREE.MathUtils.clamp((th - (Math.PI / 2 - 0.3)) / 0.26, 0, 1));
+    for (let ix = 0; ix <= segs; ix++) {
+      const ph = (ix / segs) * Math.PI * 2;
+      pos.push(-r * Math.cos(ph) * Math.sin(th), r * Math.cos(th), r * Math.sin(ph) * Math.sin(th));
+      skinW.push(w);
+    }
+  }
+  for (let iy = 0; iy < rings; iy++)
+    for (let ix = 0; ix < segs; ix++) {
+      const a = iy * (segs + 1) + ix + 1, b = iy * (segs + 1) + ix;
+      const c = (iy + 1) * (segs + 1) + ix, d = (iy + 1) * (segs + 1) + ix + 1;
+      if (iy !== 0) idx.push(a, b, d);
+      idx.push(b, c, d);
+    }
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+  g.setAttribute('color', new THREE.Float32BufferAttribute(new Array(pos.length).fill(0.5), 3));
+  g.setIndex(idx);
+  g.computeVertexNormals();
+  g.userData.skinW = skinW;
+  return g;
 }

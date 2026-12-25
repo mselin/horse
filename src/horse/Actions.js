@@ -1,13 +1,26 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 Mika Selin
-// One-off behaviours laid over the gaits: grazing, an alert stance, a head
-// toss and a head shake, a buck and a leap in the canter, a kick with both
-// hinds and a half-rear from a stand. Timings and shapes are from the
-// "Play" footage in docs/VIDEO-REFERENCE.md.
+// One-off behaviours laid over the gaits.
 //
-// Each frame `update` fills `o`, a set of offsets Locomotion adds to the
-// neck, head, trunk, tail and ears (and the jaw, which main.js hands to the
-// coat shader), and sets three things on each leg:
+// What it is for. Grazing, an alert stance, a head toss and a head shake, a
+// buck and a leap in the canter, a kick with both hinds and a half-rear from
+// a stand. Timings and shapes are from the "Play" footage in
+// docs/VIDEO-REFERENCE.md. The kick from a stand is not in the footage: its
+// hinds take the buck's kicking pose and its timing is by eye
+// (docs/MOTION-NOTES.md, "Play and behaviour").
+//
+// How it is loaded. Locomotion.js is the only importer. Its constructor
+// makes the horse's one `Actions`, its `perform` passes a request on, and
+// its `update` calls `liftOff` as a leg leaves the ground and `update` once
+// a frame, before it poses the trunk, the neck and the legs. Locomotion.js
+// also imports NECK_REACH. main.js and preview.js read the jaw from `o`.
+//
+// The idea. An action is an overlay, and one runs at a time. With no action
+// the offsets are zero and the gait is as it was, but for a jaw that chews
+// on after a graze. Each frame `update` fills `o`, a set of offsets
+// Locomotion adds to the neck, head, trunk, tail and ears (and the jaw,
+// which main.js hands to the coat shader), and sets three things on each
+// leg:
 //   leg.air   0-1, how far the leg's IK target moves from the gait's target
 //             to leg.airT (in the leg's parent bone frame: thorax or pelvis)
 //   leg.airJ  the carpus / hock, fetlock and coffin angles it blends toward
@@ -15,11 +28,33 @@
 //             at touchdown
 // Trunk pitch is a rotation about a pivot (o.px, o.py, relative to the body
 // bone): about the fore shoulders for a buck or kick, so the planted fores
-// keep their pose, about the hips for a rear or leap.
+// keep their pose, about the hips for a rear or leap. `o` also carries what
+// an action asks of the gait: a cap on the speed, no resting hind leg, the
+// graze's creep and stagger, and the effort that swells the muscles.
+//
+// Each action is a method of the class with the action's name. It gets the
+// time since the action began and writes a pose that an envelope fades in
+// and out. Postures (graze, alert) last a while and give way to the next
+// request. The rest run to the end. A kick and a rear wait for a square
+// stand first, a buck and a leap for a lift-off in the canter or gallop.
+//
+// What it leaves out. It turns no bone: Locomotion applies the offsets and
+// solves the legs. Two actions never blend. There is no licking, no chewing
+// away from grazing, and no lying down, rolling or sparring
+// (docs/MOTION-NOTES.md, "Play and behaviour").
+//
+// The parts in order: the easing helpers and the grazing constants, the two
+// pivots, the names of the actions and what each kind waits for, the zero
+// offsets, then the class: asking for an action and starting it, the frame,
+// the postures, the head, the two in the canter, the two from a stand, and
+// the jaw.
 
 import * as THREE from 'three';
 import { FORE, HIND, SPINE } from './rig.js';
 
+// Easing. smootherstep goes from 0 to 1 with no speed and no acceleration
+// at either end, so a pose it blends in starts and stops without a jerk.
+// sbump is a bump over w from 0 to 1 that is highest at `peak`.
 const clamp = (x, a, b) => (x < a ? a : x > b ? b : x);
 const smootherstep = (t) => {
   t = clamp(t, 0, 1);
@@ -29,22 +64,26 @@ const sbump = (w, peak) => (w <= 0 || w >= 1 ? 0 : w < peak ? smootherstep(w / p
 // rises over `rise` s from 0, ends at `end` s after falling for `fall` s
 const envelope = (t, rise, end, fall) => smootherstep(t / rise) * smootherstep((end - t) / fall);
 const TAU = Math.PI * 2;
-// grazing: how far a fore stands ahead of its rest spot (the fores stand
+// grazing: how far a fore stands ahead of its rest spot (m: the fores stand
 // about 30 cm apart fore and aft), and the jaw's swing (rad: the chin drops
 // about 1 cm chewing and 2.5 cm biting, and swings about 1.2 cm sideways;
-// the lips part about 1 cm at a bite and stay together chewing)
+// the lips part about 1 cm at a bite and stay together chewing). The 1.2 cm
+// is a published mean, seen as a search summary: docs/research/motion.md,
+// "P7. Grazing posture and chewing".
 const STAGGER = 0.15;
 const CHEW_OPEN = 0.02;
 const CHEW_SIDE = 0.025;
 const BITE_OPEN = 0.05;
 const BITE_PART = 0.025;
-
+// The pivots of an action's trunk pitch, forward and up from the body bone (m).
 const SHOULDER = [FORE.shoulder[0] - SPINE.body[0], FORE.shoulder[1] - SPINE.body[1]];
 const HIP = [HIND.hip[0] - SPINE.body[0], HIND.hip[1] - SPINE.body[1]];
 // how the neck bends when it reaches for the ground: mostly at its base, so
 // it lowers as a fairly straight line (the gaits bend it further up)
 export const NECK_REACH = [0.5, 0.22, 0.12, 0.08, 0.08];
 
+// Every action by name. `perform` takes no other name, and each name is a
+// method of the class below.
 export const ACTION_NAMES = ['graze', 'alert', 'toss', 'shake', 'buck', 'kick', 'rear', 'leap'];
 // postures last a while and give way to any other action (they fade out
 // over FALL seconds first); the rest run to the end
@@ -55,6 +94,8 @@ const FROM_STAND = new Set(['kick', 'rear']);
 // actions that need the canter or gallop (they wait for a hind or fore to lift off)
 const IN_STRIDE = new Set(['buck', 'leap']);
 
+// Every offset an action can write, at rest. Each frame starts from a copy,
+// so an action writes only what it changes.
 const ZERO = {
   neck: 0, // added to the neck target (rad, + raises the head)
   neckReach: 0, // 0-1 blend of the neck's bend weights to NECK_REACH
@@ -86,6 +127,8 @@ const ZERO = {
   mNeck: 0,
 };
 
+// The action that runs, the one asked for while a posture fades out, and the
+// offsets of this frame.
 export class Actions {
   constructor(loco) {
     this.loco = loco;
@@ -95,7 +138,7 @@ export class Actions {
     this.count = Object.fromEntries(ACTION_NAMES.map((n) => [n, 0]));
     // the jaw's chewing cycle runs on after a graze ends, until the mouthful is down
     this.jaw = { u: 0, on: false, bite: false, run: 0, chewLeft: 0, side: 1, sideLeft: 12, twist: 1 };
-    this.bites = 0; // counts, for the headless checks
+    this.bites = 0; // counts, for a probe from outside: no check reads them
     this.chews = 0;
     this.steps = 0;
     for (const leg of loco.legs) {
@@ -106,6 +149,7 @@ export class Actions {
     }
   }
 
+  // the running action's name, or null: Locomotion's `action`
   get name() {
     return this.cur ? this.cur.name : null;
   }
@@ -133,6 +177,10 @@ export class Actions {
     return name;
   }
 
+  // Sets an action going: how long it lasts (s) and the small variations
+  // drawn once for the run, such as which way a toss twists and where an
+  // alert horse looks. A kick and a rear start not `ready`, a buck and a leap
+  // start `armed`: `act` holds them back until the horse stands or lifts off.
   start(name, opts) {
     const dur = {
       graze: opts.dur ?? 6 + Math.random() * 6,
@@ -186,6 +234,8 @@ export class Actions {
     }
   }
 
+  // One frame, for Locomotion: the action's pose, then the jaw, which has a
+  // clock of its own. v is the horse's speed (m/s).
   update(dt, v) {
     this.act(dt, v);
     this.chew(dt);
@@ -196,6 +246,10 @@ export class Actions {
     return !!(this.cur && this.cur.stepping);
   }
 
+  // Clears the offsets, then takes the action one stage on: waiting for a
+  // stand, waiting for a lift-off, or its pose at time t. A wait that is not
+  // met in time drops the action, so a request cannot hang. When the time is
+  // up the action ends and one that was asked for behind a posture starts.
   act(dt, v) {
     const L = this.loco;
     const o = Object.assign(this.o, ZERO);
@@ -426,9 +480,10 @@ export class Actions {
     o.mBack = 0.6 * k;
   }
 
-  // Half-rear (seg08 9.0-9.8): up in about 0.35 s, held, down in 0.35 s;
-  // the trunk turns about the hips, which sink a little, and the fores fold
-  // and paw the air
+  // Half-rear (seg08 9.0-9.8): up over 0.35 s, held, down over 0.35 s, eased
+  // at both ends (the footage has a rise of about 0.2 s, a hold of 0.3 s and
+  // a descent of 0.25 s); the trunk turns about the hips, which sink a
+  // little, and the fores fold and paw the air
   rear(o, c, t) {
     const L = this.loco;
     const e = envelope(t, 0.35, c.dur, 0.35);
@@ -507,6 +562,8 @@ export class Actions {
     }
   }
 
+  // Says what the next jaw cycle is, a bite or a chew, and counts it. The
+  // chewing side changes here too.
   newCycle(e, c, first = false) {
     const j = this.jaw;
     // bite, chew once or twice, bite again (never more than two chews

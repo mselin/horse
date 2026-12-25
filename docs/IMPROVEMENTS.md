@@ -219,6 +219,68 @@ The grass-popping fix ([grass-popping](research/grass-popping.md)) is done
     against it (done in `far-field`; the near plane (6) was measured and
     left at 0.05 m; frame times on a real GPU and a phone are still open).
 
+## Found while the source was restyled
+
+On 2026-12-25 every module got its opening prose and the order of its
+explanation (`.claude/rules/source-style.md`). That change altered no
+statement (`tools/same-code.mjs` shows it), so what the reading turned up is
+listed here and not fixed. Each item is small (S) unless it says otherwise.
+Places are given by name, not by line.
+
+### Likely defects
+
+| Item | Where | What is wrong |
+| --- | --- | --- |
+| **The trunk is outside the mesh's cache key** | `anatomy.js` (the trunk's `Loft` node has no `def`), `sculptKey` in `cache.js` | `sculptKey` hashes each node's `def`. A change to the trunk's stations therefore changes neither the baked file's name nor the IndexedDB key. The build bakes again all the same (`codeHash` in `tools/bake.mjs`), but a browser that holds a mesh under the same key keeps the old trunk |
+| **The scapula's spring steps by a fixed 1/60 s** | `solveLeg` in `Locomotion.js` | Every other spring takes the frame's `dt`. At another frame rate the shoulder blade settles at another speed |
+| **`--json` prints a line of text after the report** | `tools/motion-check.mjs` | `motion check passed` follows the JSON, so the output does not parse |
+| **The copy's tile-wrap fade sits half a band out** | `comb()` in `tools/grass-pop-check.mjs` | `ramp()` centres the fade on the edge; the shader in `buildFarGrass()` starts it there. The slope is the same |
+| **A factor with no effect in the sweat's chest region** | `COLOR_MAIN` in `coat.js` (`float chest`) | `smoothstep(0.3, 0.45, rp.x)` is multiplied by `smoothstep(0.8, 0.85, rp.x)`, which is 0 wherever the first is under 1. Whether the second was meant as `1.0 - smoothstep(...)` cannot be told from the code or the docs. It is inside a shader string, so a fix changes the page |
+| **"From EMG" above the hamstrings' window** | `muscles.js` | `docs/research/muscles.md` gives the gallop footage as that window's source |
+| **Stale statements about the baked file** | `docs/research/render-perf.md`, "P1" | It gives 16 bits a channel and format 2; `bakefile.js` has 8 to 16 bits and `FORMAT = 3`. It says the code of the bake loads only in the worker; `coat.js` imports `NOSTRIL` from `anatomy.js`, and `Horse.js` imports `cache.js` |
+| **"Current state" is behind the code** | `docs/research/look.md` | It says that the body has no depth material of its own and that the coat has one specular lobe. The items' status lines further down are right |
+| **File and line references that no longer fit** | this document's "Where" columns, `docs/research/look.md`, `docs/research/render-perf.md` | They were written against older commits (each report says which), and the restyle moved functions and added comments |
+
+### Left over
+
+Set or exported and read by nothing (`grep` over `src`, `tools` and `tests`).
+Each is a deletion, and the unused-code gate will hold the next change to
+these lines to it:
+
+- `Locomotion.js`: `this.horse` and `leg.liftCoffin`; `out.phase` of `blendGait` (`gaits.js`); the `export` on `ACTION_NAMES`, which only `Actions.js` itself uses.
+- `Hair.js`: `segLen` and `mass` are passed to `GuideGroup` and not read; `let sx = 0, sy = 0, sz = 1` is overwritten three lines on; `kIt` is a new array in every step.
+- `FacialHairs.js`: `cross`, and `setColor`, which `addFacialHairs` returns and nothing calls.
+- `cor.js`: the exports `corPars`, `CORBASE`, `CORNORMAL`, `CORSKIN`; `jaw.js`: the JavaScript `jawMove` (only the GLSL one is used).
+- `World.js`: `this.center`, `this.tod`, `this.hillFinCount`, the dust's `uFog` uniform; the sun's first colour and intensity, which `setTimeOfDay(0.045)` sets again in the constructor.
+- Exports with no importer: `MAT`; `Torus`, `OP_INT`, `smin`, `smax`, `mul3`, `len` (`sdf.js`); `WITHERS_HEIGHT` (`rig.js`); `BOUNDS_MIN`, `BOUNDS_MAX`, `HEAD_CUT_X`, `HEAD_BOX_MAX`, `HEAD_BOX_MIN`, `HEAD_CELL_SCALE`, `centresOfRotation` (`bake.js`).
+- `index.html`: the caption `#tcTrick` is never written by `src/touch.js` and always reads "go". That may be meant.
+
+### Structure
+
+| Item | Where | What |
+| --- | --- | --- |
+| **One home for the copied helpers** (S to M) | `rng` in `Eyes.js`, `Hair.js`, `FacialHairs.js`; `mulberry` in `World.js` and `tools/grass-pop-check.mjs`; the pivots `SHOULDER` and `HIP` in `Actions.js` and `Locomotion.js`; the mouth line of `jaw.js` repeated in `FacialHairs.js`; `octNormal` and `basis` repeated inline in `decodeBake` (`bakefile.js`) | Move them to `src/util/` (`.gates/helper-dirs`) and import them. It is a code change, so it wants the smoke test and the size budget. It also frees the places below |
+| **Places the restyle could not reorder** | `turnAbout` in `Locomotion.js`; `transferWeights` and the one-line comment in the occlusion loop of `bake.js`; `rng` in the three modules above; `mulberry` in `World.js`; the noise functions in `tools/grass-pop-check.mjs`; one comment line in `Actions.js` | The duplication gate counted them as new clones though no statement changed (below). They stand where the base had them, or where the gate accepts them, and each module's opening gives the order as it is |
+| **The duplication gate reads a move as a new clone** (owner's call: it is a guardrail) | `tools/gates/run`, `.gates/jscpd.json` | jscpd's baseline knows a clone by the tokens of its two fragments. A comment or a blank line added inside a match shorter than five lines, a duplicated function that moves, or other functions reordered between two matching places changes which tokens are reported, and the gate fails a change that altered no code. Read from jscpd's source and tried on copies of `bake.js`. A gate that compared the duplicated lines' count, or took `tools/same-code.mjs` as proof for a change of comments and order only, would not |
+| **`Horse.js` holds two ideas** (M) | `Horse.js` | It gets the mesh (`loadHorseMesh`, `bakeInWorker`) and it assembles the horse (`Horse`, `buildSkeleton`). The rule gives one idea to a module, and the split is a code change |
+| **218 comment lines ship inside shader strings** | `World.js` 120, `coat.js` 72, `Hair.js` 20, `FacialHairs.js` 5, `cor.js` 1 | They count against the size budget (0.7 kB is left). Moving the long ones beside the strings, or stripping GLSL comments in the build, wins some of it back. It changes the strings, so it was left out of the restyle |
+| **No test for `tools/same-code.mjs`** | `tools/` | It was run by hand on every module. A case with a moved function, a moved `const` and a changed literal would hold it |
+| **`tools/size-check.mjs` is not restyled** | `tools/size-check.mjs` | It is a guardrail path (`.blast-radius-critical`), so its restyle is a pull request of its own for the owner |
+| **`preview.js` reaches into the eyes** | `preview.js`, `Eyes.js` | `?blink=` writes `horse.eyes.blink.next`, `.t` and `.amp` directly. A method on `Eyes` would say what it does |
+
+### Numbers with no recorded origin
+
+Where a document or a commit says that a number was measured, taken from a
+source or tuned by eye, the comment beside it now says so and names the
+document. Many numbers have no such record: the presets' colours and the
+material's defaults in `coat.js`, the stiffness, damping and collider sizes in
+`Hair.js`, the landmarks and band widths in `jaw.js`, the blink's hold and the
+saccades in `Eyes.js`, the sky's settings and the hills' heights in
+`World.js`, the limiter and the envelopes in `audio.js`, the devices' numbers
+in `tools/adaptive-check.mjs`. Their comments give the unit and what the
+number does, and nothing about where it came from. The owner knows which were
+tuned by eye; one pass with that knowledge closes the gap.
+
 ## Keep as it is
 
 The reports checked these against current practice and recommend no change:
