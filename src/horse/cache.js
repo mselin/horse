@@ -1,9 +1,28 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 Mika Selin
-// IndexedDB cache for baked meshes, keyed by a hash of the sculpt definition,
-// so the multi-second bake only runs when the anatomy actually changes. It keeps
-// the KEEP most recently used meshes (one per quality), so switching quality and
-// back does not bake again. The bake worker writes it; the page reads it.
+// IndexedDB cache for baked meshes.
+//
+// What it is for. A mesh baked in this browser is stored here, keyed by a
+// hash of the sculpt definition, so the multi-second bake only runs when the
+// anatomy actually changes. It keeps the KEEP most recently used meshes (one
+// per quality), so switching quality and back does not bake again.
+//
+// How it is loaded. The bake worker writes it (horse.worker.js: cacheWarm,
+// cacheReady, cachePut); the page reads it (Horse.js: cacheWarm, cacheGet,
+// cacheLikely, cacheHint). sculptKey also names the file the build bakes
+// (bakefile.js), so Horse.js, preview.js and tools/bake.mjs call it, and
+// tools/bake.mjs takes FIELDS as the list of a mesh's arrays.
+//
+// The idea. Two object stores share the key: one holds the meshes, the other
+// when each was last loaded or stored, which decides what is dropped. Opening
+// IndexedDB can take seconds, so each thread opens it once, early, and a list
+// of the stored keys in localStorage says at once whether a lookup is worth
+// waiting for (docs/research/render-perf.md, P3).
+//
+// What it leaves out. Nothing here reports a failure: with no IndexedDB, a
+// database blocked by another tab or a failed write, a lookup finds nothing
+// and the caller bakes. A mesh that came from the build's file is not stored:
+// the browser's HTTP cache has the file.
 
 import { HORSE_NODES, VEINS, WHORL } from './anatomy.js';
 import { BONE_DEFS } from './rig.js';
@@ -11,13 +30,18 @@ import { BONE_DEFS } from './rig.js';
 const DB = 'horse-bake-cache';
 const STORE = 'meshes';
 const USED = 'used'; // key → when it was last loaded or stored
-const KEEP = 3;
+const KEEP = 3; // meshes kept: one per quality (bakefile.js CELL)
 const HINT = 'horse-bake-keys'; // localStorage: the keys the page has seen stored
+// the arrays of a baked mesh, as bakeHorse (bake.js) names them
 export const FIELDS = ['positions', 'normals', 'indices', 'skinIndex', 'skinWeight', 'tangent', 'mats', 'aoCurv', 'vein', 'muscle', 'cor', 'sharp'];
 
+// The key of a mesh: a hash of everything the bake reads, which is the cell
+// size, the bones, the anatomy nodes, the veins and the whorl, with a version
+// number that stands for the bake's own code.
 // Numbers are rounded to 9 digits: Math.pow and its kin can differ in the last
 // bit between JavaScript engines (Node's and Chromium's do, in the eyelid
-// radii), and the build bakes the file in Node for the page to find by this key.
+// radii), and the build bakes the file in Node for the page to find by this
+// key.
 export function sculptKey(cell) {
   const json = JSON.stringify(
     {
@@ -30,7 +54,7 @@ export function sculptKey(cell) {
     },
     (k, x) => (typeof x === 'number' ? +x.toPrecision(9) : x),
   );
-  // FNV-1a 32 bit, twice with different seeds
+  // FNV-1a 32 bit, twice: the second with another seed and multiplier
   let h1 = 0x811c9dc5, h2 = 0x01000193 ^ 0x5bd1e995;
   for (let i = 0; i < json.length; i++) {
     const c = json.charCodeAt(i);
@@ -40,33 +64,17 @@ export function sculptKey(cell) {
   return (h1 >>> 0).toString(16) + (h2 >>> 0).toString(16);
 }
 
-// One connection per thread, opened on first use. Version 2 added USED.
+// One connection per thread, opened on first use (open, at the end).
 let dbP = null;
-function open() {
-  dbP ??= new Promise((resolve, reject) => {
-    if (typeof indexedDB === 'undefined') return reject(new Error('no indexedDB'));
-    const req = indexedDB.open(DB, 2);
-    req.onupgradeneeded = () => {
-      const db = req.result;
-      if (!db.objectStoreNames.contains(STORE)) db.createObjectStore(STORE);
-      if (!db.objectStoreNames.contains(USED)) db.createObjectStore(USED);
-    };
-    req.onsuccess = () => {
-      const db = req.result;
-      db.onversionchange = () => db.close(); // let a newer page upgrade it
-      resolve(db);
-    };
-    req.onerror = () => reject(req.error);
-    req.onblocked = () => reject(new Error('cache blocked by another tab')); // bake instead of waiting
-  });
-  return dbP;
-}
 
 // Starts opening the database, so the lookup does not wait for it later.
 export function cacheWarm() {
   open().catch(() => {});
 }
 
+// The stored mesh, or null when there is none, it lacks a field or the
+// database cannot be read. A hit also notes the time, so the mesh counts as
+// recently used.
 export async function cacheGet(key) {
   try {
     const db = await open();
@@ -133,8 +141,8 @@ export async function cachePut(key, data) {
   return { written };
 }
 
-// Whether this browser has probably stored the mesh already: localStorage answers
-// at once, while opening IndexedDB can take seconds. Only a hint.
+// Whether this browser has probably stored the mesh already: localStorage
+// answers at once, while opening IndexedDB can take seconds. Only a hint.
 export function cacheLikely(key) {
   try {
     return JSON.parse(localStorage.getItem(HINT) || '[]').includes(key);
@@ -143,6 +151,8 @@ export function cacheLikely(key) {
   }
 }
 
+// Records the hint: whether the mesh under `key` is stored, newest first and
+// at most KEEP keys, as the database itself keeps.
 export function cacheHint(key, stored) {
   try {
     const keys = JSON.parse(localStorage.getItem(HINT) || '[]').filter((k) => k !== key);
@@ -151,4 +161,28 @@ export function cacheHint(key, stored) {
   } catch {
     /* only a hint */
   }
+}
+
+// Opens the database once and gives every caller the same promise. Version 2
+// is the layout with the USED store beside the meshes; an upgrade adds
+// whichever store is missing and keeps what is stored. The promise rejects
+// where there is no IndexedDB or another tab blocks the upgrade.
+function open() {
+  dbP ??= new Promise((resolve, reject) => {
+    if (typeof indexedDB === 'undefined') return reject(new Error('no indexedDB'));
+    const req = indexedDB.open(DB, 2);
+    req.onupgradeneeded = () => {
+      const db = req.result;
+      if (!db.objectStoreNames.contains(STORE)) db.createObjectStore(STORE);
+      if (!db.objectStoreNames.contains(USED)) db.createObjectStore(USED);
+    };
+    req.onsuccess = () => {
+      const db = req.result;
+      db.onversionchange = () => db.close(); // let a newer page upgrade it
+      resolve(db);
+    };
+    req.onerror = () => reject(req.error);
+    req.onblocked = () => reject(new Error('cache blocked by another tab')); // bake instead of waiting
+  });
+  return dbP;
 }

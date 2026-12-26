@@ -2,9 +2,31 @@
 // Copyright (C) 2026 Mika Selin
 // Naive Surface Nets polygonizer with sparse block evaluation.
 //
-// Only blocks that can contain the surface are sampled densely, which keeps a
-// ~7 mm grid over the whole horse fast enough to run in a Web Worker at load.
+// What it is for. It turns the sculpt's signed-distance field (sdf.js, Field)
+// into a triangle mesh of the surface where the field is zero.
+//
+// How it is run. bake.js calls polygonize twice in a bake, in the page's
+// worker or under Node: once over the whole horse and once over the head's
+// box with a finer cell. The mesh comes back as typed arrays,
+// { positions, normals, indices }, with a few counts in `stats`.
+//
+// The idea. The field is sampled at the nodes of a regular grid of spacing h.
+// Every cell that the surface passes through gets one vertex, at the mean of
+// the points where the surface crosses the cell's edges, and every grid edge
+// that the surface crosses gets one quad between the four cells round it.
+// That is Surface Nets in its naive form. Two things are added to it. Only
+// blocks that can contain the surface are sampled densely, which keeps a grid
+// of 7.5 to 12 mm cells over the whole horse (bakefile.js, CELL) fast enough
+// to run in a Web Worker at load. And each vertex is then moved onto the true
+// surface along the field's gradient, which also gives its normal.
+//
+// What it leaves out. The surface is left open where it meets the side of the
+// box: only the grid edges inside the box get a quad. It makes positions,
+// normals and triangles and nothing else: the bones, the hair flow and every
+// other vertex attribute are added by bake.js.
 
+// The coordinates of the grid's nodes along one axis: from lo in steps of h
+// to the first node at or beyond hi.
 const axisNodes = (lo, hi, h) => {
   const n = Math.ceil((hi - lo) / h) + 1;
   const xs = new Float64Array(n);
@@ -12,6 +34,11 @@ const axisNodes = (lo, hi, h) => {
   return xs;
 };
 
+// The parts in order: lay out the grid, sample it block by block, place one
+// vertex in each cell the surface passes through, join the vertices with
+// quads, and move each vertex onto the surface. min, max and h are in metres;
+// `block` is the side of a block in grid nodes and `project` the number of
+// steps that move a vertex.
 export function polygonize(field, min, max, h, { block = 8, project = 2, onProgress } = {}) {
   const xs = axisNodes(min[0], max[0], h);
   const ys = axisNodes(min[1], max[1], h);
@@ -20,6 +47,11 @@ export function polygonize(field, min, max, h, { block = 8, project = 2, onProgr
   const values = new Float32Array(nx * ny * nz);
   const blockSize = block * h;
 
+  // The field's acceleration grid (sdf.js, buildAccel) gets cells the size of
+  // a block: each holds the field at its centre and the primitives that can
+  // matter inside it. It reaches one block beyond the last node, so every
+  // node lies in a cell. A cell is certainly inside or certainly outside when
+  // the field at its centre is beyond 1.7 times its half diagonal (acc.rad).
   field.buildAccel(min, [xs[nx - 1] + blockSize, ys[ny - 1] + blockSize, zs[nz - 1] + blockSize], blockSize);
   const acc = field.accel;
   const skipThresh = 1.7 * acc.rad;
@@ -34,7 +66,9 @@ export function polygonize(field, min, max, h, { block = 8, project = 2, onProgr
   // ---- sample the grid block by block --------------------------------------
   // A block is skipped when every accel cell it touches is certainly inside
   // or certainly outside. Blocks are never larger than an accel cell, so the
-  // cells holding the block's corners are all the cells it touches.
+  // cells holding the block's corners are all the cells it touches. A skipped
+  // block's nodes get the sign alone (1 or -1), which is all the later stages
+  // read of a node that far from the surface.
   const bnx = Math.ceil(nx / block), bny = Math.ceil(ny / block), bnz = Math.ceil(nz / block);
   let dense = 0;
   for (let bk = 0; bk < bnz; bk++) {
@@ -75,6 +109,9 @@ export function polygonize(field, min, max, h, { block = 8, project = 2, onProgr
   }
 
   // ---- one vertex per surface cell ----------------------------------------
+  // A cell holds the surface when its eight corners do not all have the same
+  // sign. Its vertex is the mean of the crossings on its edges, each placed
+  // by linear interpolation between the two corner values.
   const cnx = nx - 1, cny = ny - 1, cnz = nz - 1;
   const cellVert = new Int32Array(cnx * cny * cnz).fill(-1);
   const pos = [];
@@ -119,7 +156,10 @@ export function polygonize(field, min, max, h, { block = 8, project = 2, onProgr
         cellH.push(Math.min(dx, dy, dz));
       }
 
-  // ---- quads across every sign-changing grid edge ----------------------------
+  // ---- quads across every sign-changing grid edge --------------------------
+  // The surface crosses such an edge once, and each of the four cells round
+  // the edge has a vertex: those four make the quad. An edge on a face of the
+  // grid lacks some of those cells, so the loops start one node in.
   const idx = [];
   const cv = (i, j, k) => cellVert[i + cnx * (j + cny * k)];
   for (let k = 1; k < cnz; k++)
@@ -146,6 +186,10 @@ export function polygonize(field, min, max, h, { block = 8, project = 2, onProgr
       }
 
   // ---- project vertices onto the true surface, compute normals -------------
+  // Each step moves the vertex along the gradient by the field's value over
+  // its slope. The gradient is a central difference over 0.35 of the cell's
+  // spacing either side. The slope counts as at least 0.2, so a flat spot in
+  // the field cannot throw a vertex far.
   const P = new Float32Array(pos);
   const N = new Float32Array(P.length);
   const g = [0, 0, 0];
@@ -175,6 +219,9 @@ export function polygonize(field, min, max, h, { block = 8, project = 2, onProgr
   return { positions: P, normals: N, indices: new Uint32Array(idx), stats: { nx, ny, nz, dense, verts: P.length / 3, tris: idx.length / 3 } };
 }
 
+// The two triangles of one quad. `flip` is true when the edge runs from
+// inside to outside, and picks the winding that faces the triangles out of
+// the solid. A quad with a missing corner is dropped.
 function quad(out, a, b, c, d, flip) {
   if (a < 0 || b < 0 || c < 0 || d < 0) return;
   if (flip) out.push(a, b, c, a, c, d);

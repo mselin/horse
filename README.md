@@ -113,7 +113,7 @@ and it shows hoof contact and limb folding clearly.
 **Hoofbeats** (the panel's checkbox under Movement; off at first, since
 browsers play sound only after a click or a key) are synthesised as each
 hoof lands: a band-passed clop, a knock around 200 Hz that laptop and phone
-speakers can play, and a low thump, louder and brighter the faster the gait,
+speakers can play, and a low thump, louder the faster the gait,
 lower and longer in slow motion, and panned to the side of the screen the hoof
 is on. **Volume %** sets their level (70 % by default, about 6–9 dB above the
 earlier fixed level, 40 % about that level) and is remembered on the device; a
@@ -170,6 +170,11 @@ log. The bloom and grade passes drop NaN and infinite pixels, and the coat
 caps its specular light, so one bad pixel cannot spread into a block.
 
 ## How it works
+
+The source is written to be read. Each module opens with what it is for, how
+it is run, the idea behind it and what it leaves out, and
+[`src/main.js`](src/main.js), the page's entry module, gives the order in
+which to read the others.
 
 1. **Rig** (`src/horse/rig.js`): about 40 bones placed on anatomical landmarks
    for a 1.63 m Thoroughbred, using conformation proportions and measured
@@ -370,9 +375,9 @@ caps its specular light, so one bad pixel cannot spread into a block.
        pose
      - wind gusts, air drag from the horse's own speed, flutter at speed
        and collision spheres act on them
-   - About 21,000 to 26,000 rendered strands are expanded into
-     camera-facing ribbons on the GPU. They taper to the tip, and roots
-     and lock interiors are darker.
+   - About 10,000 to 20,000 rendered strands, by quality level, are
+     expanded into camera-facing ribbons on the GPU. They taper to the tip,
+     and roots and lock interiors are darker.
    - Shading uses a hair model (after Kajiya-Kay and Marschner):
      - a white primary highlight shifted toward the root
      - a secondary highlight tinted by the hair colour
@@ -506,6 +511,12 @@ without them, so everything that has to hold is checked again by **Guard
 checks**. `tools/blast-radius origin/main...HEAD` prints `high` for a change
 to a guardrail or to the acceptance tests and specs (the paths are in
 `.blast-radius-critical`).
+
+A change that is meant to touch only comments and the order of functions can
+show that it altered no code: `node tools/same-code.mjs` compares the
+statements of every module under `src/`, `tools/` and `tests/` that differs
+from `origin/main` (or from `--base <commit>`), or of the modules named on
+its command line, and fails if any of them changed.
 
 The built page carries a Content-Security-Policy and a referrer policy in
 `<meta>` tags, because GitHub Pages cannot send headers. `vite.config.js`

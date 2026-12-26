@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 Mika Selin
-// Gait definitions. Footfall timing (touchdown phase of each limb as a
+// The four gaits as tables of numbers: walk, trot, canter and gallop.
+//
+// What it is for. Footfall timing (touchdown phase of each limb as a
 // fraction of the stride), duty factors and stride frequencies follow the
 // equine locomotion literature summarised in docs/RESOURCES.md:
 //   walk   – 4-beat lateral sequence LH, LF, RH, RF; duty ~0.6; 0.8–1.1 strides/s
@@ -12,14 +14,73 @@
 //            of brumbies, see docs/VIDEO-REFERENCE.md)
 //   gallop – 4-beat transverse (right lead: LH, RH, LF, RF) + one aerial phase;
 //            hind duty ~0.2–0.3; ~2.1–2.4 strides/s; stride 6–7 m at race pace
+// The other values of a gait say how far each joint folds and how the trunk,
+// the neck and the tail move with the stride.
 //
-// Angles in radians. "Flex" amplitudes are for the swing phase; "ext" for the
-// stance phase (fetlock hyper-extension under load). Duty factors fall with
-// speed: `duty` holds at the slow end of a gait's speed range, `dutyFast` at
-// the fast end.
+// How it is loaded. Locomotion.js imports the tables, the gait order, the
+// thresholds and blendGait: it is the only reader of a gait's values on the
+// page. main.js and tools/freeform-check.mjs import GAIT_SPEEDS. preview.js
+// imports GAITS and writes into it: `preview.html?gait=canter&gp=nod:0.3`
+// overrides a number of that gait for tuning.
+//
+// The idea. A gait is data. Locomotion.js runs the same code for all four
+// gaits and reads what differs between them from these tables, so a change
+// of gait is a blend of two tables (blendGait) while each leg retimes
+// itself. A value that changes across a gait's speed range has a second key
+// ending in `Fast`: the plain key holds at the slow end of `speed` and the
+// `Fast` key at the fast end. Duty factors fall with speed in this way, from
+// `duty` to `dutyFast`. The canter and the gallop are written for the right
+// lead, and only they have `rockPeak` and `nodPeak`: Locomotion.js takes a
+// gait with a `rockPeak` as one that has a lead, and swaps the sides for the
+// left lead.
+//
+// What it leaves out. Nothing here moves a bone: what a value does is in
+// Locomotion.js. The left lead has no table of its own. The gallop's
+// footfall times are not from footage: at 11 frames a stride the contacts
+// cannot be read (docs/VIDEO-REFERENCE.md, "Not yet measured").
+//
+// Units. Angles in radians, lengths in metres, speeds in m/s, phases and
+// duty factors in fractions of a stride. "Flex" amplitudes are for the
+// swing phase; "ext" for the stance phase (fetlock hyper-extension under
+// load).
+//
+// The parts in order: the leg names, the four tables, the gait order with
+// the speeds and thresholds that go with it, then blendGait and the lists
+// of keys it blends.
 
+// The legs by name, in the order Locomotion.js builds and indexes them: left
+// fore, right fore, left hind, right hind.
 export const LEGS = ['LF', 'RF', 'LH', 'RH'];
 
+// One table a gait. What Locomotion.js does with each key:
+//   speed         the gait's speed range, [slow end, fast end]
+//   freq          strides a second at a speed
+//   duty          share of the stride a hoof is down: fore (F), hind (H)
+//   phase         touchdown of each leg, counted from the left hind's: at
+//                 the canter and the gallop that is the trailing hind
+//   swingH        how high the hoof lifts in swing
+//   carpusFlex, fetlockFlex, hockFlex, coffinFlex
+//                 how far the joint folds in swing
+//   fetlockExt    how far the fetlock sinks at mid-stance
+//   breakover     how far the heel has risen about the toe at lift-off
+//   scap          how far the shoulder blade swings with the hoof's reach
+//   bob, roll     trunk bounce and roll for the load on the legs
+//   pitch         trunk pitch: for the load at walk and trot, the size of
+//                 the stride's rocking at canter and gallop
+//   nod, neckCarriage
+//                 the neck's swing in the stride, and how much lower (-) or
+//                 higher it is carried at speed
+//   lumbar        flexion and extension of the loins
+//   bodyDrop      how far the trunk settles once the horse moves
+//   tailLift      how much higher the tail is carried at speed
+//   surge, surgeHarm
+//                 the share by which the forward speed swells and ebbs, and
+//                 how many times a stride: twice at walk and trot, once at
+//                 canter and gallop
+//   stanceShift   how far forward (+) of the standing hoof a stance is
+//                 centred
+// The rest have their comment in the first table that gives them a value
+// other than zero.
 export const GAITS = {
   walk: {
     speed: [0.6, 2.1],
@@ -38,12 +99,17 @@ export const GAITS = {
     bob: 0.022,
     pitch: 0.012,
     roll: 0.02,
+    // tuned by eye, here and at the trot: the references give no amplitude
+    // (docs/MOTION-NOTES.md, "Head and neck")
     nod: 0.05,
     neckCarriage: 0.0,
     lumbar: 0.035,
     // stride-locked girdle yaw and roll (rad, per unit of hindW/foreW in
     // Locomotion): Faber et al. 2000 walk, lateral bending up to 5.6 deg,
-    // axial rotation 4 deg at T6 rising to 13 deg at the pelvis (ranges)
+    // axial rotation 4 deg at T6 rising to 13 deg at the pelvis (ranges).
+    // The sign of each says which way the girdle turns and which side
+    // drops: the signs are reasoned, not sourced (docs/MOTION-NOTES.md,
+    // "Trunk and back").
     spineYawF: 0.05,
     spineYawH: 0.05,
     spineRollF: 0.06,
@@ -216,13 +282,22 @@ export const GAITS = {
   },
 };
 
+// Slowest to fastest. Automatic gait selection in Locomotion.js steps one
+// place along this list when the speed crosses a threshold.
 export const GAIT_ORDER = ['walk', 'trot', 'canter', 'gallop'];
 
-// The speeds the controls (and the demo tour and freeform) ask for: standing,
-// walk, trot, canter, gallop.
+// The speeds (m/s) the controls (and the demo tour and freeform) ask for:
+// standing, walk, trot, canter, gallop. 5.0 m/s is a working canter
+// (docs/VIDEO-REFERENCE.md, "What changed in the animation").
 export const GAIT_SPEEDS = [0, 1.8, 3.8, 5.0, 13.5];
 
-// Speed thresholds (m/s) for automatic gait selection, with hysteresis.
+// Speed thresholds (m/s) for automatic gait selection, with hysteresis: a
+// gait gives way to the next faster one above its GAIT_UP and to the next
+// slower one below its GAIT_DOWN. Walk and trot change either side of
+// 2.1 m/s, a Froude number of 0.35 for the rig's 1.27 m hip (Griffin et al.
+// 2004, from a search summary: docs/research/motion.md, "Current state, with
+// evidence"). The thresholds either side of the canter go with its speed
+// range (docs/VIDEO-REFERENCE.md, "What changed in the animation").
 export const GAIT_UP = { walk: 2.3, trot: 4.8, canter: 9.0 };
 export const GAIT_DOWN = { trot: 1.9, canter: 4.3, gallop: 8.0 };
 
@@ -230,6 +305,9 @@ export const GAIT_DOWN = { trot: 1.9, canter: 4.3, gallop: 8.0 };
 // the slow end to this one at the fast end. A gait without one keeps its value.
 const FAST_KEYS = { pitchFast: 'pitch', nodFast: 'nod', fetlockExtFast: 'fetlockExt' };
 
+// The plain numbers, which blendGait blends one by one. `speed`, `freq`,
+// `phaseFast`, `rockPeak` and `nodPeak` are not blended: Locomotion.js reads
+// them from the gait it is changing to.
 const NUMERIC_KEYS = [
   'carpusFlex', 'fetlockFlex', 'fetlockExt', 'hockFlex', 'coffinFlex', 'breakover', 'scap',
   'bob', 'pitch', 'roll', 'nod', 'neckCarriage', 'lumbar', 'bodyDrop', 'tailLift', 'surge', 'surgeHarm',
@@ -238,6 +316,9 @@ const NUMERIC_KEYS = [
 ];
 
 // Blend two gait parameter sets (phases blend along the shortest circular path).
+// A change of gait must not jump: Locomotion.js blends from the set it had
+// (`a`) to the new gait's table (`b`) as `t` runs from 0 to 1. The result
+// is written into `out` and returned, so the caller can keep one object.
 export function blendGait(a, b, t, out = {}) {
   for (const k of NUMERIC_KEYS) out[k] = a[k] + (b[k] - a[k]) * t;
   for (const [k, slow] of Object.entries(FAST_KEYS)) out[k] = lerp(a[k] ?? a[slow], b[k] ?? b[slow], t);
@@ -254,4 +335,5 @@ export function blendGait(a, b, t, out = {}) {
   return out;
 }
 
+// Stands below its only user: blendGait runs after the module has loaded.
 const lerp = (a, b, t) => a + (b - a) * t;

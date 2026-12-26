@@ -1,32 +1,43 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 Mika Selin
-// Checks the adaptive resolution (src/adaptive.js) against simulated devices:
-// each frame's time is the larger of the main thread's work, the graphics
-// card's work (in proportion to the pixel count, so the square of the scale)
-// and the screen's or the browser's cap, with a little jitter.
+// Checks the adaptive resolution (src/adaptive.js) against simulated devices.
 //
-// node tools/adaptive-check.mjs   (exits 1 when a device ends up wrong)
+// What it is for. AdaptiveRes decides from frame times alone when to lower the
+// render resolution, when to raise it and when to stop trying. The cases that
+// test it are a slow graphics card, a frame rate cap, a busy main thread and a
+// load that changes. This plays it the frame times such devices would give,
+// and checks where each of them ends up.
+//
+// How it is run.
+//
+//   node tools/adaptive-check.mjs   (exits 1 when a device ends up wrong)
+//
+// `npm run test:adaptive` is the same command. `make check-fast`, `make test`
+// and CI run it. It prints a line for each device: ok or FAIL, the scale it
+// ended at, whether adapting stopped, and each change of the scale with the
+// second at which it came.
+//
+// The idea. Each frame's time is the larger of the main thread's work, the
+// graphics card's work (in proportion to the pixel count, so the square of the
+// scale) and the screen's or the browser's cap, with a little jitter. A device
+// is those few numbers, or a function of time where its load changes.
+//
+// What it leaves out. No frame is drawn and no browser runs. The slow frame
+// that a real resize costs is not in the model, and no case here stands for a
+// measured device: docs/research/render-perf.md (P4) says what was seen in
+// software WebGL and what has not been seen on a real phone or laptop.
 import { AdaptiveRes } from '../src/adaptive.js';
 
+// The jitter's random numbers: a Lehmer generator from a fixed seed, so every
+// run plays the same frame times and gives the same verdicts.
 let seed = 7;
 const rand = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
 
-// gpu, cpu: ms of work at full resolution; hz: the screen; cap: a frame rate cap
-function run({ gpu, cpu = 4, hz = 60, cap = 0, secs = 60, gpuAt, gapAt = -1 }) {
-  const res = new AdaptiveRes(() => {});
-  const log = [];
-  for (let t = 0; t < secs; ) {
-    const g = (gpuAt ? gpuAt(t) : gpu) * res.scale ** 2;
-    let ms = Math.max(g, cpu, 1000 / hz, cap ? 1000 / cap : 0) * (0.95 + 0.1 * rand());
-    if (gapAt >= 0 && t >= gapAt && t - gapAt < 0.1) ms = 30_000; // the tab was hidden for 30 s
-    t += ms / 1000;
-    const before = res.scale;
-    res.update(ms / 1000);
-    if (res.scale !== before) log.push(`${t.toFixed(1)}s ${res.scale}`);
-  }
-  return { scale: res.scale, stopped: res.stopped, log };
-}
-
+// The devices. Each case is a name, a device for run() and a test of what
+// run() returns for it. The numbers in the tests are those of src/adaptive.js:
+// 0.6 is its floor, and 45 frames per second the rate below which it steps
+// down. A card that takes 33 ms at full resolution passes 45 from a scale of
+// 0.8 down: 33 ms × 0.8² is 21 ms.
 const cases = [
   ['fast device stays at full resolution', { gpu: 8 }, (r) => r.scale === 1 && !r.log.length],
   ['card-limited at 30 fps steps down to 45+ fps', { gpu: 33 }, (r) => r.scale <= 0.8 && r.scale >= 0.6 && 33 * r.scale ** 2 <= 1000 / 45],
@@ -45,6 +56,7 @@ const cases = [
   ],
 ];
 
+// The main run: every device in turn, a line for each.
 let bad = 0;
 for (const [name, dev, ok] of cases) {
   const r = run(dev);
@@ -52,7 +64,9 @@ for (const [name, dev, ok] of cases) {
   if (!pass) bad++;
   console.log(`${pass ? 'ok  ' : 'FAIL'} ${name}: scale ${r.scale}${r.stopped ? ' (stopped)' : ''} · ${r.log.join(', ') || 'no change'}`);
 }
-// switched off in the panel after stepping down: back to full resolution at once
+// The last case needs the function it hands to AdaptiveRes, which run() does
+// not give: switched off in the panel after stepping down, it is back to full
+// resolution at once. The device is card-limited at 20 frames a second.
 {
   let applied = 0;
   const res = new AdaptiveRes((x) => (applied = x));
@@ -65,3 +79,23 @@ for (const [name, dev, ok] of cases) {
   console.log(`${pass ? 'ok  ' : 'FAIL'} switched off at ${was}: back to ${applied}`);
 }
 process.exit(bad ? 1 : 0);
+
+// One device, played for `secs` seconds of its own time. gpu, cpu: ms of work
+// at full resolution; hz: the screen; cap: a frame rate cap. gpuAt(t) gives a
+// card's work that changes with the time t in seconds. gapAt is the second at
+// which the tab is hidden. The jitter is 5 % either way. It returns the scale
+// at the end, whether adapting stopped, and a log of every change.
+function run({ gpu, cpu = 4, hz = 60, cap = 0, secs = 60, gpuAt, gapAt = -1 }) {
+  const res = new AdaptiveRes(() => {});
+  const log = [];
+  for (let t = 0; t < secs; ) {
+    const g = (gpuAt ? gpuAt(t) : gpu) * res.scale ** 2;
+    let ms = Math.max(g, cpu, 1000 / hz, cap ? 1000 / cap : 0) * (0.95 + 0.1 * rand());
+    if (gapAt >= 0 && t >= gapAt && t - gapAt < 0.1) ms = 30_000; // the tab was hidden for 30 s
+    t += ms / 1000;
+    const before = res.scale;
+    res.update(ms / 1000);
+    if (res.scale !== before) log.push(`${t.toFixed(1)}s ${res.scale}`);
+  }
+  return { scale: res.scale, stopped: res.stopped, log };
+}

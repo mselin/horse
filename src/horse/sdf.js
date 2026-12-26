@@ -2,55 +2,39 @@
 // Copyright (C) 2026 Mika Selin
 // Signed-distance primitives and smooth CSG used to sculpt the horse.
 //
-// The body is a list of anatomical primitives (ellipsoids and round cones)
-// combined in order with smooth union / smooth subtraction. Each primitive also
-// carries metadata used later when baking the mesh: which bones it follows,
-// which way the hair lies on it and which material region it belongs to.
+// What it is for. The body is a list of anatomical primitives (ellipsoids,
+// round cones and a lofted trunk) combined in order with smooth union /
+// smooth subtraction. A Field holds the list and gives the distance to the
+// combined surface at any point: metres, negative inside. Each node of the
+// list also carries metadata used later when baking the mesh: which bones it
+// follows, which way the hair lies on it and which material region it belongs
+// to. The field reads a node's prim, op and k and nothing else.
+//
+// How it is loaded. anatomy.js imports the primitives, the operations and the
+// vector and orientation helpers, and builds the list. It makes a Field of its
+// own to lay the nostril on the surface sculpted so far. bake.js makes the
+// Field of the whole list and hands it to polygonize (mesher.js), which
+// builds the acceleration grid and then asks for values and gradients.
+//
+// The idea. A smooth minimum of two distances is their union with a rounded
+// join in place of a crease, so separate forms read as one skin. Each node has
+// a blend k of its own. The nodes are combined in order: a later node adds to,
+// or carves into, everything before it. The field also keeps a coarse grid
+// that lists, for each of its cubes, the nodes that can matter there, so an
+// evaluation only touches nearby primitives.
+//
+// What it leaves out. The values are not exact distances: the ellipsoid's and
+// the loft's are approximations, and a blend changes them further. The mesher
+// allows for that: it divides a value by the field's slope (mesher.js).
+//
+// The order: vectors, the first two primitives, the field and the smooth
+// minimum it combines with, then the loft and the torus, and last the two ways
+// to give a primitive its orientation.
 
 const DEG = Math.PI / 180;
 
-export function smin(a, b, k) {
-  if (k <= 0) return a < b ? a : b;
-  const h = Math.max(k - Math.abs(a - b), 0) / k;
-  return (a < b ? a : b) - h * h * k * 0.25;
-}
-
-export function smax(a, b, k) {
-  return -smin(-a, -b, k);
-}
-
-// Rotation matrix (row-major 3x3) from Euler angles in degrees.
-// Order: roll about X, then pitch about Z, then yaw about Y  (R = Ry * Rz * Rx).
-export function eulerMatrix(rx = 0, ry = 0, rz = 0) {
-  const cx = Math.cos(rx * DEG), sx = Math.sin(rx * DEG);
-  const cy = Math.cos(ry * DEG), sy = Math.sin(ry * DEG);
-  const cz = Math.cos(rz * DEG), sz = Math.sin(rz * DEG);
-  // Rx
-  const X = [1, 0, 0, 0, cx, -sx, 0, sx, cx];
-  const Y = [cy, 0, sy, 0, 1, 0, -sy, 0, cy];
-  const Z = [cz, -sz, 0, sz, cz, 0, 0, 0, 1];
-  return mul3(Y, mul3(Z, X));
-}
-
-export function mul3(a, b) {
-  const r = new Array(9);
-  for (let i = 0; i < 3; i++)
-    for (let j = 0; j < 3; j++)
-      r[i * 3 + j] = a[i * 3] * b[j] + a[i * 3 + 1] * b[3 + j] + a[i * 3 + 2] * b[6 + j];
-  return r;
-}
-
-// Matrix whose first column is the unit vector `dir` (local X axis), second
-// column is as close as possible to `up` (local Y).
-export function basisFromAxis(dir, up = [0, 1, 0]) {
-  const x = norm(dir);
-  let z = cross(x, up);
-  if (len(z) < 1e-6) z = cross(x, [1, 0, 0]);
-  z = norm(z);
-  const y = cross(z, x);
-  return [x[0], y[0], z[0], x[1], y[1], z[1], x[2], y[2], z[2]];
-}
-
+// Vectors are plain arrays [x, y, z]. The primitives and the sculpt
+// (anatomy.js) share these few operations.
 export const len = (v) => Math.hypot(v[0], v[1], v[2]);
 export const norm = (v) => {
   const l = len(v) || 1;
@@ -70,15 +54,22 @@ export const dot = (a, b) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
 // ---------------------------------------------------------------------------
 // Primitives. Each implements:
 //   eval(x,y,z)  -> signed distance (approximate for ellipsoids)
-//   param(x,y,z) -> 0..1 position along the primitive's main axis (for bone blending)
+//   param(x,y,z) -> 0..1 position along the primitive's main axis (for bone
+//                   blending)
 //   bc, br       -> bounding sphere centre / radius
+// A node's prim is any of them: the two here, and Loft and Torus below the
+// field.
 // ---------------------------------------------------------------------------
 
+// An ellipsoid: centre c, radii r along its own axes (metres), orientation m.
+// The value is |p / r| - 1 over its slope (I. Quilez, as in Loft below): zero
+// on the surface and a first-order estimate of the distance beside it.
 export class Ellipsoid {
   constructor(c, r, m) {
     this.c = c;
     this.r = r;
-    // m: row-major rotation local->world. We store its transpose for world->local.
+    // m: row-major rotation local->world. eval applies its transpose for
+    // world->local.
     this.m = m;
     this.bc = c;
     this.br = Math.max(r[0], r[1], r[2]);
@@ -169,9 +160,14 @@ export class RoundCone {
 // block acceleration grid so each evaluation only touches nearby primitives.
 // ---------------------------------------------------------------------------
 
+// How a node joins what the nodes before it made: OP_ADD unites the two,
+// OP_SUB carves the primitive out, OP_INT keeps what lies inside both. No node
+// of the sculpt uses OP_INT.
 export const OP_ADD = 0, OP_SUB = 1, OP_INT = 2;
 
 export class Field {
+  // clipY is the height of the ground plane and clipK the blend where the
+  // field meets it, both in metres.
   constructor(nodes, { clipY = 0, clipK = 0.006 } = {}) {
     this.nodes = nodes; // { prim, op, k, ... }
     this.clipY = clipY;
@@ -195,6 +191,14 @@ export class Field {
     return smax(d, this.clipY - y, this.clipK);
   }
 
+  // The acceleration grid over the box min..max: for each cube of side `cell`,
+  // the nodes that can change the field inside it and the field's value at its
+  // centre. A primitive whose bounding sphere is more than 0.6 m away is not
+  // evaluated: the distance to the sphere stands in. An adding node goes on a
+  // cube's list when its value at the centre is below the combined value plus
+  // `margin` and its blend k, a carving node when it is below the negated
+  // combined value plus the same. margin is 2.6 times the cube's half
+  // diagonal `rad`. An intersecting node is always listed.
   buildAccel(min, max, cell) {
     const nx = Math.ceil((max[0] - min[0]) / cell);
     const ny = Math.ceil((max[1] - min[1]) / cell);
@@ -243,6 +247,7 @@ export class Field {
     this.accel = { min, max, cell, nx, ny, nz, lists, centerVal, rad };
   }
 
+  // The list of the cube that holds a point, or null outside the grid.
   listAt(x, y, z) {
     const a = this.accel;
     let i = Math.floor((x - a.min[0]) / a.cell);
@@ -255,12 +260,15 @@ export class Field {
   eval(x, y, z) {
     const list = this.accel ? this.listAt(x, y, z) : null;
     if (this.accel && !list) {
-      // outside the accelerated volume: crude but monotone estimate
+      // outside the accelerated volume: every node, slow but the same field
       return this.evalList(null, x, y, z);
     }
     return this.evalList(list, x, y, z);
   }
 
+  // The unit gradient at a point, by central differences over e (metres),
+  // into `out`: the outward normal of the surface. Returns the slope of the
+  // field, which is 1 for a true distance.
   gradient(x, y, z, e, out) {
     out[0] = this.eval(x + e, y, z) - this.eval(x - e, y, z);
     out[1] = this.eval(x, y + e, z) - this.eval(x, y - e, z);
@@ -271,6 +279,22 @@ export class Field {
     out[2] /= l;
     return l / (2 * e);
   }
+}
+
+// The smooth union of two distances (polynomial smooth minimum). Where a and
+// b differ by less than k the result lies below both, by k / 4 where they are
+// equal, so two forms run into each other and do not meet in a crease. k is in
+// metres, like the distances. k <= 0 gives the plain minimum.
+export function smin(a, b, k) {
+  if (k <= 0) return a < b ? a : b;
+  const h = Math.max(k - Math.abs(a - b), 0) / k;
+  return (a < b ? a : b) - h * h * k * 0.25;
+}
+
+// The smooth intersection, by the same blend. Field carves b out of a with
+// smax(a, -b, k).
+export function smax(a, b, k) {
+  return -smin(-a, -b, k);
 }
 
 // Lofted body: a smooth tube along X whose cross-section (egg shape: upper and
@@ -329,7 +353,8 @@ export class Loft {
   }
 }
 
-// Elliptical torus (ring) – used for the rolled eyelid rim around the eyeball.
+// Elliptical torus (ring), the shape for a rolled eyelid rim around the
+// eyeball. Nothing builds one: anatomy.js imports the other three primitives.
 // Local frame: x/y span the ring plane (y squashed by `yScale`), z is the ring
 // axis (gaze direction). m: row-major local->world basis.
 export class Torus {
@@ -355,4 +380,44 @@ export class Torus {
   param(x, y, z) {
     return 0.5;
   }
+}
+
+// ---------------------------------------------------------------------------
+// Orientation. A primitive takes a row-major 3x3 matrix from its own frame to
+// the world. anatomy.js makes one from Euler angles, or from the direction the
+// primitive's long axis has to take.
+// ---------------------------------------------------------------------------
+
+// Rotation matrix (row-major 3x3) from Euler angles in degrees.
+// Order: roll about X, then pitch about Z, then yaw about Y
+// (R = Ry * Rz * Rx).
+export function eulerMatrix(rx = 0, ry = 0, rz = 0) {
+  const cx = Math.cos(rx * DEG), sx = Math.sin(rx * DEG);
+  const cy = Math.cos(ry * DEG), sy = Math.sin(ry * DEG);
+  const cz = Math.cos(rz * DEG), sz = Math.sin(rz * DEG);
+  // Rx
+  const X = [1, 0, 0, 0, cx, -sx, 0, sx, cx];
+  const Y = [cy, 0, sy, 0, 1, 0, -sy, 0, cy];
+  const Z = [cz, -sz, 0, sz, cz, 0, 0, 0, 1];
+  return mul3(Y, mul3(Z, X));
+}
+
+// The product a * b of two row-major 3x3 matrices.
+export function mul3(a, b) {
+  const r = new Array(9);
+  for (let i = 0; i < 3; i++)
+    for (let j = 0; j < 3; j++)
+      r[i * 3 + j] = a[i * 3] * b[j] + a[i * 3 + 1] * b[3 + j] + a[i * 3 + 2] * b[6 + j];
+  return r;
+}
+
+// Matrix whose first column is the unit vector `dir` (local X axis), second
+// column is as close as possible to `up` (local Y).
+export function basisFromAxis(dir, up = [0, 1, 0]) {
+  const x = norm(dir);
+  let z = cross(x, up);
+  if (len(z) < 1e-6) z = cross(x, [1, 0, 0]);
+  z = norm(z);
+  const y = cross(z, x);
+  return [x[0], y[0], z[0], x[1], y[1], z[1], x[2], y[2], z[2]];
 }

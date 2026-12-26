@@ -1,5 +1,21 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 Mika Selin
+// The build's settings, and the policy the built page carries.
+//
+// What it is for. Vite needs little telling to build this page: the settings
+// are the few lines of the export. Most of this module is the page's
+// Content-Security-Policy, which a plugin writes into the built page.
+//
+// How it is run. Vite loads it for `npm run dev`, `npm run build` and
+// `npm run preview`.
+//
+// The idea. The policy is a table, CSP below. The plugin adds to it the hashes
+// of the inline scripts in index.html, which it works out from the HTML as
+// built, and writes the result into the page.
+//
+// What it leaves out. The horse's mesh is baked before Vite runs
+// (tools/bake.mjs, in `npm run build`). preview.html is a development page:
+// the dev server serves it, and the build does not take it in.
 import { createHash } from 'node:crypto';
 import { defineConfig } from 'vite';
 
@@ -24,6 +40,22 @@ const CSP = {
   'form-action': ["'none'"],
 };
 
+export default defineConfig({
+  base: './',
+  plugins: [cspMeta()],
+  build: {
+    target: 'es2022',
+    rolldownOptions: {
+      input: {
+        main: import.meta.dirname + '/index.html',
+      },
+    },
+  },
+  worker: { format: 'es' },
+  server: { host: '127.0.0.1', port: 5173 },
+});
+
+// Writes the policy and the referrer policy into the built page's <head>.
 function cspMeta() {
   return {
     name: 'csp-meta',
@@ -49,18 +81,3 @@ function cspMeta() {
     },
   };
 }
-
-export default defineConfig({
-  base: './',
-  plugins: [cspMeta()],
-  build: {
-    target: 'es2022',
-    rolldownOptions: {
-      input: {
-        main: import.meta.dirname + '/index.html',
-      },
-    },
-  },
-  worker: { format: 'es' },
-  server: { host: '127.0.0.1', port: 5173 },
-});

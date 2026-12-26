@@ -3,8 +3,34 @@
 // What this browser and device can do: the features the page cannot run
 // without (WebGL 2, module workers), and the traits that pick defaults (touch
 // screen, phone or tablet, little memory).
+//
+// What it is for. The page asks once and then decides from one report:
+// whether it can start at all, which quality to start at, whether to show
+// the on-screen controls, how large a drawing buffer it may ask for, whether
+// it can render to half-float targets, and whether the limits the browser
+// reports are real ones.
+//
+// How it is run. src/main.js calls detectSupport() once, before the renderer
+// is made. If the report's `missing` list is not empty, the loader shows
+// describeMissing() and SUPPORTED_BROWSERS, and the page stops there.
+// Otherwise defaultQuality() picks the quality where the URL names none, and
+// main.js reads the rest from the report as it needs it.
+//
+// The idea. Ask the browser for the thing itself wherever it can be asked,
+// and read the user agent string only for what cannot. A WebGL 2 context is
+// made on a canvas of its own, questioned and given back. Module workers are
+// probed by making a worker from an empty blob and seeing whether the browser
+// reads its `type` option. Only phone, tablet and the browser's name come
+// from the user agent, the phone from userAgentData where the browser has it.
+//
+// What it leaves out. It reports and changes nothing: what follows from the
+// report is main.js's to decide, and the quality levels themselves are
+// main.js's QUALITY. It does not measure speed. A slow graphics card shows
+// only once frames are drawn, and src/adaptive.js deals with that.
 
-// Feature checks, run once before the renderer is created.
+// Feature checks, run once before the renderer is created. The report's
+// `missing` lists what the page cannot run without, by the names that
+// describeMissing() puts into words.
 export function detectSupport() {
   const nav = typeof navigator === 'undefined' ? {} : navigator;
   const gl = webgl2();
@@ -18,10 +44,10 @@ export function detectSupport() {
   const s = {
     browser: browserName(ua),
     webgl2: gl.ok,
-    webgl2Blocked: gl.blocked,
+    webgl2Blocked: gl.blocked, // the browser knows WebGL 2 but gives no context
     floatTarget: gl.floatTarget, // render targets in half float (HDR before grading)
-    maxTexture: gl.maxTexture,
-    maxDraw: gl.maxDraw, // the largest drawing buffer side (texture, renderbuffer, viewport)
+    maxTexture: gl.maxTexture, // px a side; caps the shadow map
+    maxDraw: gl.maxDraw, // px: the largest drawing buffer side (texture, renderbuffer, viewport)
     // WebGL 2 promises at least 15 varying vectors; fewer means the browser
     // reports made-up minimums (Firefox's resist fingerprinting says 8), and
     // shaders that fit the real GPU fail to build
@@ -33,6 +59,7 @@ export function detectSupport() {
     mobile: phone || tablet,
     memoryGB: nav.deviceMemory ?? null, // Chromium only, rounded and capped at 8
   };
+  // what starts at low quality (defaultQuality below)
   s.lowEnd = s.mobile || (s.memoryGB != null && s.memoryGB <= 4);
   s.missing = [];
   if (!s.webgl2) s.missing.push(s.webgl2Blocked ? 'webgl2-blocked' : 'webgl2');
@@ -58,12 +85,20 @@ export function describeMissing(s) {
   return lines;
 }
 
+// The loader's small print under a problem: where the page does run.
+// README.md, "Browsers and devices", says the same.
 export const SUPPORTED_BROWSERS = 'Current Chrome, Edge, Firefox and Safari show it, on computers, phones and tablets (iPhone and iPad: iOS 16.4 or later).';
 
+// A media query's answer, and no where the browser has no matchMedia.
 function media(q) {
   return typeof matchMedia === 'function' && matchMedia(q).matches;
 }
 
+// Makes a WebGL 2 context to see whether one can be had, and reads from it
+// what the page needs to know before it makes its own: whether it can render
+// to float targets, and the limits on textures, drawing buffers and
+// varyings. The context is given back at once: the page's renderer makes
+// its own.
 function webgl2() {
   const out = { ok: false, blocked: false, floatTarget: false, maxTexture: 0, maxDraw: 0, maxVaryings: 0 };
   if (typeof WebGL2RenderingContext === 'undefined') return out;

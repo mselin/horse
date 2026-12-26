@@ -1,19 +1,47 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 Mika Selin
-// Skeleton of a ~16 hh (1.62 m at the withers) riding horse in a square
+// Skeleton of a ~16 hh (1.63 m at the withers) riding horse in a square
 // standing pose. Units: metres. Axes: +X forward, +Y up, +Z to the horse's
-// right side. All bones have identity rest rotation, so a bone's rest frame is
-// the world frame and its child offset vectors are plain position differences.
+// right side.
 //
-// Proportions follow common conformation references (see docs/RESOURCES.md):
+// What it is for. It is the one set of landmarks for everything that has to
+// agree about where the horse is. The sculpt places its forms on them
+// (anatomy.js). The bake skins the mesh to the bones (bake.js). The motion
+// turns the bones (Locomotion.js, Actions.js). The eyes, the hair and the
+// coat take the head, the eyes, the ears and the tail from them (Eyes.js,
+// Hair.js, FacialHairs.js, jaw.js, coat.js).
+//
+// How it is loaded. It is a data module with no imports, built when it loads.
+// Each group of landmarks is a constant, and a function that reads a group
+// stands beside it. In order: the head's frame, the joints of the limbs, the
+// spine, the ear, the eye and its lids, and last the list of bones made from
+// them. Horse.js turns BONE_DEFS into three.js bones, and cache.js hashes it
+// into the key of the baked mesh.
+//
+// The idea. A bone is a name, a parent and the rest position of its joint.
+// All bones have identity rest rotation, so a bone's rest frame is the world
+// frame and its child offset vectors are plain position differences.
+// Landmarks are given for the right side (z > 0) and the left side mirrors
+// z. The head has a frame of its own along the face line (headPt, headDir),
+// so its landmarks are given as distances along and across the face.
+//
+// Proportions follow common conformation references (see docs/RESOURCES.md,
+// section 1, which also gives the Thoroughbred target):
 //   * withers height ~= body length (point of shoulder -> point of buttock)
 //   * head length ~= 0.4 x withers height, neck topline ~= 1.5 head lengths
 //   * shoulder / back / hip ~= equal thirds in side view
 //   * standing joint angles (measured literature): stifle ~128 deg,
 //     hock ~160 deg, hind fetlock ~155 deg, hoof-pastern axis ~55 deg.
+//
+// What it leaves out. It holds the rest pose only: every rotation is applied
+// elsewhere. There is no jaw bone (jaw.js moves the skin instead) and no bone
+// below the coffin joint: the toe and the heel are landmarks only. The bones
+// are a rig and not the anatomy: five in the neck, six in the tail and four
+// in the trunk (body, thorax, lumbar, pelvis).
 
 const DEG = Math.PI / 180;
 
+// metres: the Thoroughbred target in docs/RESOURCES.md
 export const WITHERS_HEIGHT = 1.63;
 
 // ---------------------------------------------------------------------------
@@ -29,6 +57,8 @@ const hu = [Math.cos(HEAD.angle), Math.sin(HEAD.angle), 0];
 const hv = [hu[1], -hu[0], 0];
 HEAD.u = hu;
 HEAD.v = hv;
+// A point given in the head frame (a, b in metres from the joint, z lateral)
+// as a world position.
 export function headPt(a, b, z = 0) {
   return [HEAD.joint[0] + a * hu[0] + b * hv[0], HEAD.joint[1] + a * hu[1] + b * hv[1], z];
 }
@@ -84,13 +114,17 @@ export const SPINE = {
   tailTip: [-1.065, 1.05, 0],
 };
 
-// Ear base & direction in world (right side).
+// Ear base & direction in world (right side). The base is the ear bone's
+// joint; length is in metres.
 export const EAR = {
   base: headPt(-0.012, -0.054, 0.048),
   dir: [0.22, 0.95, 0.2],
   length: 0.16,
 };
 
+// The right eyeball: its centre, its radius in metres and the way it looks.
+// The sculpt's eye opening (anatomy.js), the eyeball and its lids (Eyes.js)
+// and the lashes (FacialHairs.js) are all placed from it.
 export const EYE = {
   center: headPt(0.178, -0.012, 0.074),
   radius: 0.026,
@@ -149,10 +183,15 @@ export const EYE_LID = {
   },
 };
 
+// a right-side landmark on the left side
 const mirror = (p) => [p[0], p[1], -p[2]];
 
 // ---------------------------------------------------------------------------
-// Bone list. Order matters: parents before children.
+// Bone list. Order matters: parents before children. A bone's index in the
+// list is its index in the skeleton and in the baked skin weights. The trunk
+// hangs from `body`: the forehand through the thorax, the hindquarters through
+// the lumbar and the pelvis. A fore leg is a chain of six bones from the
+// scapula, a hind leg one of five from the femur.
 // ---------------------------------------------------------------------------
 export function buildBoneDefs() {
   const bones = [];
@@ -193,5 +232,6 @@ export function buildBoneDefs() {
   return bones;
 }
 
+// The list, built once, and each bone's index by its name.
 export const BONE_DEFS = buildBoneDefs();
 export const BONE_INDEX = Object.fromEntries(BONE_DEFS.map((b, i) => [b.name, i]));

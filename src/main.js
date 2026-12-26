@@ -1,5 +1,72 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 Mika Selin
+// The page's entry module. It starts the page, joins its parts and draws the
+// frames.
+//
+// What it is for. Every other module in src/ makes one thing: the horse's
+// mesh, its coat, its stride, the grass. This module decides what the page does
+// with them. It reads the URL's parameters, builds the renderer and the scene,
+// loads the horse, sets up the camera, the keys, the on-screen buttons and the
+// panel, and then draws frame after frame.
+//
+// How it is run. index.html loads it as the page's module script, after a
+// classic boot script that provides window.__problem, the loader's message box.
+// It exports nothing and runs once from top to bottom. It waits on the way for
+// the horse's mesh and for the shaders to compile. Its last line calls frame(),
+// which asks the browser for the next one.
+//
+// The idea. `state` holds everything a visitor can set. The URL's parameters
+// give it its first values; the keys, the buttons and the panel change it; and
+// frame() reads it. A frame runs one way: input, the stride (Locomotion), the
+// eyes and the hair, the coat's condition, the camera, the world, and then the
+// picture through the post-processing passes.
+//
+// How it is laid out. The parts stand in the order in which the page starts
+// up, each under a ruled heading: the renderer and its passes, loading, the
+// camera, input, the panel, the coat's condition, the main loop. A function
+// stands in the part it belongs to, beside the constants it works with.
+//
+// What it leaves out. Nothing about the horse, its motion or the scenery is
+// decided here: this module calls the modules that decide it. The test and the
+// tools that need the whole page do not import it. They load the page and use
+// what it leaves on window (__ready, __stillDone, __app, __captureStep) and the
+// parameters that make a frame repeatable: ?sim, ?freeze, ?still and ?capture.
+//
+// The order in which to read the other modules, all under src/:
+//
+//   1. support.js             what the browser can do, checked before anything
+//                             touches WebGL
+//   2. horse/Horse.js         gets the mesh and builds the horse as an object
+//      horse/horse.worker.js  the worker that downloads the baked mesh or
+//                             bakes it
+//      horse/bakefile.js      the format of the baked file
+//      horse/cache.js         the cache of baked meshes in IndexedDB
+//   3. horse/bake.js          the bake, from the sculpt to a skinned mesh
+//      horse/rig.js           the skeleton
+//      horse/anatomy.js       the sculpt, a list of anatomical primitives
+//      horse/sdf.js           the signed-distance primitives it is made of
+//      horse/mesher.js        the surface of the sculpt as triangles
+//      horse/stitch.js        the finer head mesh joined to the body's
+//      horse/muscles.js       the muscle groups that contract in the stride
+//   4. horse/coat.js          the coat's shader
+//      horse/cor.js           skinning about centres of rotation
+//      horse/jaw.js           the lower jaw
+//      horse/Eyes.js          the eyes
+//      horse/Hair.js          mane, forelock and tail
+//      horse/FacialHairs.js   eyelashes and whiskers
+//   5. horse/gaits.js         the gaits as tables of timings
+//      horse/Locomotion.js    the stride that plays them
+//      horse/Actions.js       one-off behaviours laid over the gaits
+//      horse/Freeform.js      the horse left to itself
+//   6. world/World.js         sky, sun, ground, grass, hills and dust
+//   7. audio.js               the hoofbeats
+//      adaptive.js            the render resolution, following the frame rate
+//      stats.js               the performance overlay
+//      touch.js               the on-screen buttons
+//
+// preview.js is the entry module of a second page, preview.html, a
+// development page for looking at the sculpt. The build leaves it out.
+
 import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
@@ -24,6 +91,7 @@ import { PerfStats } from './stats.js';
 import { detectSupport, defaultQuality, describeMissing, SUPPORTED_BROWSERS } from './support.js';
 import { TouchControls } from './touch.js';
 
+// The page is steered by its URL: every ?name below is read from here.
 const params = new URLSearchParams(location.search);
 // the loader's message box, from the boot script in index.html
 const problem = (title, items, opts) => window.__problem?.(title, items, opts);
@@ -67,6 +135,9 @@ meshP.catch(() => {}); // a failure is shown where it is awaited (Loading)
 
 // ---------------------------------------------------------------------------
 // Renderer & post-processing
+//
+// The scene is drawn into a multisampled target, and three passes turn that
+// into the picture: the bloom, the grade and three's output pass.
 // ---------------------------------------------------------------------------
 const renderer = new THREE.WebGLRenderer({ antialias: false, powerPreference: 'high-performance', preserveDrawingBuffer: params.has('sim') });
 // The drawing buffer stays within the GPU's limits: past them the frame
@@ -146,6 +217,11 @@ bloom.materialHighPassFilter.fragmentShader = /* glsl */ `
   }`;
 bloom.materialHighPassFilter.needsUpdate = true;
 composer.addPass(bloom);
+// The grade gives the picture its look: it warms the colours, lifts the darkest
+// shadows a little, darkens the corners and adds film grain. The lift and the
+// grain are divided by uKey, so they stay the same on screen at any exposure.
+// It writes alpha 1, because the grass writes its coverage into alpha and the
+// canvas would let the page show through.
 const grade = new ShaderPass({
   // uKey: exposure relative to the default, so the shadow lift stays the same on screen
   uniforms: { tDiffuse: { value: null }, uTime: { value: 0 }, uVignette: { value: 0.32 }, uGrain: { value: 0.025 }, uKey: { value: 1 } },
@@ -208,6 +284,10 @@ function compileScene() {
 
 // ---------------------------------------------------------------------------
 // Loading
+//
+// The page waits here for the mesh. Then come `state` and what can only be
+// made with the mesh: the horse, its motion and its hair, and after them the
+// sound, the resolution control and the overlay.
 // ---------------------------------------------------------------------------
 compileScene(); // the world's shaders, while the mesh loads
 let baked;
@@ -319,6 +399,10 @@ applyMarkings();
 
 // ---------------------------------------------------------------------------
 // Camera rig
+//
+// Three cameras: the orbit the visitor drags, a cinematic one that cuts between
+// SHOTS, and a side view, which is the first of those shots held. All three
+// follow `focus`, a point that moves with the horse's body.
 // ---------------------------------------------------------------------------
 const controls = new OrbitControls(camera, renderer.domElement);
 controls.enableDamping = true;
@@ -417,6 +501,9 @@ function updateCamera(dt) {
 
 // ---------------------------------------------------------------------------
 // Input
+//
+// The keys, the on-screen buttons and the panel end in the same few functions,
+// so each thing the visitor can do is written once.
 // ---------------------------------------------------------------------------
 const GAIT_LABEL = ['Standing', 'Walk', 'Trot', 'Canter', 'Gallop'];
 let gaitIndex = 0;
@@ -565,6 +652,9 @@ function updateDemo(dt) {
 
 // ---------------------------------------------------------------------------
 // GUI
+//
+// The panel shows `state` and changes it. A control that has more to do than
+// store a value has an onChange.
 // ---------------------------------------------------------------------------
 // lil-gui's stylesheet comes from src/style.css (see the Content-Security-Policy)
 const gui = new GUI({ title: 'Horse', injectStyles: false });
@@ -702,6 +792,9 @@ function updateCondition(dt) {
 
 // ---------------------------------------------------------------------------
 // Main loop
+//
+// What is left to do before the first frame, the pre-roll and the frame-by-frame
+// capture that the tests and the review videos use, and then frame() itself.
 // ---------------------------------------------------------------------------
 const hud = document.getElementById('hud');
 const hudGait = document.getElementById('hudGait');

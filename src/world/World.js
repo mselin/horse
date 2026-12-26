@@ -1,36 +1,83 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 Mika Selin
-// Open-range environment: physical sky + sun, IBL, fog, procedural ground,
-// instanced wind-blown grass that follows the horse, distant hills and dust.
+// The world around the horse: sky, sun, ground, grass, hills and dust.
+//
+// What it is for. One class, World, makes everything in the scene around the
+// horse: the sky, the sun with its shadow, the environment map that lights the
+// scene from the sky, the haze, the ground, the instanced blades of grass that
+// move in the wind near the camera, the fan-shaped clumps past them, a ring of
+// hills and the dust the hooves raise. It also holds the time of day and meters
+// the light for the exposure.
+//
+// How it is loaded. src/main.js makes one World with the grass density and
+// reach of the chosen quality and the size of the shadow map. Each frame it
+// calls update(). Its time-of-day slider calls setTimeOfDay(), and its footfall
+// callback calls emitDust(). It reads meter for the exposure, sunDir for the
+// hair and grassDrawn for the statistics. It hands the vectors of occUniforms
+// and grassHead to Horse.occluders(), which fills them each frame.
+// tools/grass-pop-check.mjs runs placeGrass() on a stand-in, and
+// tools/far-field-check.mjs reaches the page's World through window.__app.
+//
+// The idea. Nothing is loaded: no texture and no model. Ground, blades, clumps
+// and hills are three.js Lambert materials whose shaders are patched in
+// onBeforeCompile, and the look comes from noise over the ground plane in world
+// metres. The ground, the blades and the clumps take the same noise
+// (GROUND_FN), so they agree on where the field is golden, thin, moist or
+// bronze, and they hand over to one another without an edge: blades near the
+// camera, clumps past them, then the ground as the tops of the grass seen from
+// afar. The hills take the same colours and light, and all of it lies under one
+// haze. Grass grows out of the ground and sinks into it instead of popping
+// (docs/research/grass-popping.md). docs/research/far-field.md has what was
+// measured and built for the far field.
+//
+// How it is laid out. First the constants of the light, then the pieces of GLSL
+// that the materials are put together from: GROUND_FN, FADE_FN, GRASS_END,
+// GRASS_LIGHT, CANOPY_LIGHT, OCC_FN, HAZE_PARS, HAZE_FRAGMENT, CLOUD_FN,
+// HILL_SHADE and HILL_COLOR. Then the class: the constructor with the sky, the
+// sun, the environment and the haze, then setTimeOfDay(), buildGround(),
+// buildGrass() with grassChunk() and placeGrass(), buildFarGrass(),
+// buildHills() with buildHillFins(), buildDust() with emitDust(), and update().
+// Last come mulberry() and addSkyGain(), which the class calls.
+//
+// What it leaves out. The plain is flat. The hills are a backdrop: they move
+// with the focus, so the horse never reaches them. The only shadow map is the
+// sun's, a square of 8 m around the horse. The ground and the blades receive
+// it, and nothing made here casts into it: the horse and its hair do. The
+// module does not set the exposure: src/main.js does, from meter.
 
 import * as THREE from 'three';
 import { Sky } from 'three/addons/objects/Sky.js';
 
-// Sun elevation in degrees for a time of day (0 = sunrise, 0.5 = noon, 1 = sunset).
+// The light. The sun's height gives the strength of the sun in the three.js
+// Sky. That strength at the default time of day is the reference for the sky
+// gain, the light level and the meter that setTimeOfDay() works out.
+
+// Sun elevation in degrees for a time of day (0 = sunrise, 0.5 = noon,
+// 1 = sunset): 2 at either end, 60 at noon.
 const sunElevation = (t) => Math.sin(Math.PI * t) * 58 + 2;
 // The sun's strength in the three.js Sky (Sky.js sunIntensity: EE 1000, cutoff
 // π/1.95, steepness 1.5) for the cosine of the sun's zenith angle.
 const skySunE = (cosZenith) => 1000 * Math.max(0, 1 - Math.exp(-(Math.PI / 1.95 - Math.acos(cosZenith)) / 1.5));
-// The default low sun (t 0.045) is the reference: there the sky and the exposure
-// were tuned by eye, so its look stays as it was.
-// How far the exposure follows the light (1 = fully, 0 = fixed exposure). At 0.4
-// the ground at noon is about 10 % brighter on screen than at the default time:
-// 0.8 made noon darker than dawn, 0 kept it near the tone curve's shoulder.
+// How far the exposure follows the light (1 = fully, 0 = fixed exposure). At
+// 0.4 the ground at noon is about 10 % brighter on screen than at the default
+// time. With 0.8 noon is darker than dawn, and with 0 it stays near the tone
+// curve's shoulder.
 const METER_SLOPE = 0.4;
+// The sun's strength at the default low sun (t 0.045), which is the reference:
+// the sky and the exposure are tuned by eye there, so the sky gain, the light
+// level and the meter are all 1 at that time.
 const SKY_E0 = skySunE(Math.sin(THREE.MathUtils.degToRad(sunElevation(0.045))));
-// Adds a gain to a Sky's output. The Sky's radiance grows about as sunE^1.5 with the
-// sun's height, much faster than the light on the ground: at noon it was more than
-// five times the sunlit grass, where a clear sky is about one to two times.
-function addSkyGain(sky) {
-  const m = sky.material;
-  m.uniforms.skyGain = { value: 1 };
-  const fs = m.fragmentShader
-    .replace('void main() {', 'uniform float skyGain;\nvoid main() {')
-    .replace('gl_FragColor = vec4( texColor, 1.0 );', 'gl_FragColor = vec4( texColor * skyGain, 1.0 );');
-  if (!fs.includes('texColor * skyGain')) console.warn('Sky shader changed: no sky gain');
-  m.fragmentShader = fs;
-}
 
+// The pieces of GLSL follow. Each is a string that the materials of the class
+// put into their shaders.
+
+// Noise over the ground plane, and the look of the grass seen from afar. The
+// ground, the blades, the far clumps and the hills all include it. wHash,
+// wNoise, wFbm and wFbm3 are a hash and the value noise built on it, in one,
+// five and three octaves. wHot is the hotspot: the field is brighter where the
+// view runs straight down-sun. wBig, wCanopy, wLand, wLandCol and wClump give
+// the colour of the grass seen from afar, and wCanopyLit gives its light. The
+// comments inside the string say what each returns.
 const GROUND_FN = /* glsl */ `
 float wHash(vec2 p){ p = fract(p*vec2(123.34, 456.21)); p += dot(p, p+45.32); return fract(p.x*p.y); }
 float wNoise(vec2 p){ vec2 i=floor(p), f=fract(p); f=f*f*(3.0-2.0*f);
@@ -83,22 +130,24 @@ vec3 wCanopyLit(vec3 c, vec3 n, vec3 v, vec3 l, float far, float glow){
 }
 `;
 
-// Grass and far combs grow out of the ground and sink into it instead of popping
-// (docs/research/grass-popping.md). Each one gets its own distance for every thinning
-// test: isst() inverts smoothstep(0, 1, x), so a random r gives the distance at which a
-// smoothstep ramp would reach it, and the field thins along the same curve as a hard cut.
-// fadeAt() is the share of the height left at camera distance dcam for a cut at d: it
-// falls linearly over uFade metres centred on d (3 m: 7 frames at 30 fps at a gallop).
+// Grass and far combs grow out of the ground and sink into it instead of
+// popping (docs/research/grass-popping.md). Each one gets its own distance for
+// every thinning test: isst() inverts smoothstep(0, 1, x), so a random r gives
+// the distance at which a smoothstep ramp would reach it, and the field thins
+// along the same curve as a hard cut. fadeAt() is the share of the height left
+// at camera distance dcam for a cut at d: it falls linearly over uFade metres
+// centred on d (3 m: 7 frames at 30 fps at a gallop).
 const FADE_FN = /* glsl */ `
 uniform float uFade;
 float isst(float y){ return 0.5 - sin(asin(1.0 - 2.0 * clamp(y, 0.0, 1.0)) / 3.0); }
 float fadeAt(float d, float dcam){ return clamp((d - dcam) / uFade + 0.5, 0.0, 1.0); }
 `;
 
-// Where the blades end: a ragged line fixed to the ground at 0.82-0.97 of uEdge, with a
-// band of GRASS_BAND * uEdge before it over which whole clumps sink (blades) or come up
-// (combs), each at its own distance. Both shaders share it, so the combs take over clump
-// for clump; the CPU's chunk counts rely on no blade being left past 0.97 * uEdge.
+// Where the blades end: a ragged line fixed to the ground at 0.82-0.97 of
+// uEdge, with a band of GRASS_BAND * uEdge before it over which whole clumps
+// sink (blades) or come up (combs), each at its own distance. Both shaders
+// share it, so the combs take over clump for clump; the CPU's chunk counts rely
+// on no blade being left past 0.97 * uEdge.
 const GRASS_END = /* glsl */ `
 #define GRASS_BAND 0.15
 float grassEnd(vec2 wpos){ return uEdge * (0.97 - 0.15 * wNoise(wpos * 0.09)); }
@@ -228,13 +277,14 @@ float wCloud(vec3 p) {
 }
 `;
 
-// The hills' colour at hill-local point hp (world point wpos, fold as aFold).
-// brush: how much of the point is dark brush. Needs GROUND_FN, uTime, uWind.
-// A slope turned from the sun lies in the hill's own shadow. Taken from the smooth slope, before
-// the relief: that is too fine to carry a shadow edge. The canopy light alone keeps 0.3 of the
-// sun on every slope, which lit the hills like smooth domes.
+// A slope turned from the sun lies in the hill's own shadow. Taken from the
+// smooth slope, before the relief: that is too fine to carry a shadow edge. The
+// canopy light alone keeps 0.3 of the sun on every slope, which lights the
+// hills like smooth domes (docs/research/far-field.md, proposal 5).
 const HILL_SHADE = 'gCloud *= smoothstep(-0.1, 0.2, dot(normal, directionalLights[0].direction));';
 
+// The hills' colour at hill-local point hp (world point wpos, fold as aFold).
+// brush: how much of the point is dark brush. Needs GROUND_FN, uTime, uWind.
 const HILL_COLOR = /* glsl */ `
 vec3 hillColor(vec2 hp, vec3 wpos, float fold, out float brush) {
   float n = wFbm(hp * 0.01);
@@ -260,6 +310,8 @@ vec3 hillColor(vec2 hp, vec3 wpos, float fold, out float brush) {
 }
 `;
 
+// The world. The constructor makes the sky, the lights and the uniforms that
+// the parts share. Each build method then adds one part to the scene.
 export class World {
   constructor(renderer, scene, { grassDensity = 100, grassReach = 45, shadowSize = 4096 } = {}) {
     this.opts = { grassDensity, grassReach, shadowSize };
@@ -269,7 +321,8 @@ export class World {
     this.fwd = new THREE.Vector3();
     this.time = 0;
 
-    // ---- sky & sun ----
+    // The sky: the three.js Sky, with clouds where it has them. update() keeps
+    // it around the camera, and setTimeOfDay() moves its sun.
     this.sky = new Sky();
     this.sky.scale.setScalar(4500);
     const su = this.sky.material.uniforms;
@@ -288,6 +341,9 @@ export class World {
     }
     scene.add(this.sky);
 
+    // The sun and its shadow map, whose camera spans 8 m: update() keeps it on
+    // the horse. setTimeOfDay() sets the sun's colour and strength. The
+    // hemisphere light is a weak fill.
     this.sun = new THREE.DirectionalLight('#ffd9a8', 3.2);
     this.sun.castShadow = true;
     this.sun.shadow.mapSize.set(shadowSize, shadowSize);
@@ -305,6 +361,9 @@ export class World {
     this.hemi = new THREE.HemisphereLight('#bcd4ff', '#6b5236', 0.25);
     scene.add(this.hemi);
 
+    // The light of the sky on everything: a second scene, with a Sky of its own
+    // and a disc for the ground, which setTimeOfDay() renders into the scene's
+    // environment map.
     this.pmrem = new THREE.PMREMGenerator(renderer);
     this.envScene = new THREE.Scene();
     this.envSky = new Sky();
@@ -322,6 +381,11 @@ export class World {
     this.envScene.add(envGround);
     this.envTarget = null;
 
+    // The haze. scene.fog gives the fog of three.js to every material that
+    // takes it. The ground, the grass and the hills put HAZE_FRAGMENT in its
+    // place, which keeps the fog's density (0.0021 × 0.32, about 6.7e-4 per
+    // metre at ground level: docs/research/far-field.md) and takes its colours
+    // from hazeUniforms.
     this.fogColor = new THREE.Color('#d8b991');
     scene.fog = new THREE.FogExp2(this.fogColor, 0.0021);
     // wind and time shared by the grass and the ground (waves roll across both)
@@ -334,12 +398,14 @@ export class World {
       uHazeSun: { value: new THREE.Color() },
     };
 
-    // contact occlusion (OCC_FN): no occluders until Horse.occluders() fills them
+    // contact occlusion (OCC_FN): no occluders until Horse.occluders()
+    // fills them
     this.occUniforms = {
       uOccS: { value: Array.from({ length: 4 }, () => new THREE.Vector4()) },
       uOccL: { value: Array.from({ length: 4 }, () => new THREE.Vector4()) },
     };
 
+    // The parts, then the light of the default time of day (t 0.045).
     this.buildGround();
     this.buildGrass();
     this.buildFarGrass();
@@ -348,7 +414,10 @@ export class World {
     this.setTimeOfDay(0.045);
   }
 
-  // t: 0 = sunrise, 0.5 = noon, 1 = sunset
+  // Sets the light for a time of day t (0 = sunrise, 0.5 = noon, 1 = sunset):
+  // where the sun stands, its colour and strength, the gain of the sky, the
+  // colours of the fog and the haze, the meter for the exposure, and the
+  // environment map, rendered again.
   setTimeOfDay(t) {
     this.tod = t;
     const elev = sunElevation(t); // degrees
@@ -364,9 +433,10 @@ export class World {
     const warm = THREE.MathUtils.clamp(1 - (elev - 4) / 40, 0, 1);
     this.sun.color.setRGB(1, 0.93 - 0.2 * warm, 0.84 - 0.36 * warm);
     this.sun.intensity = 1.2 + 2.6 * THREE.MathUtils.clamp(elev / 25, 0, 1);
-    // Sky and ambient follow the sun's strength more gently (sky radiance then grows
-    // as sunE^0.5); the haze and fog colours, which stand for the sky near the
-    // horizon, scale with it, so the hills still fade into the sky at noon.
+    // Sky and ambient follow the sun's strength more gently (sky radiance then
+    // grows as sunE^0.5); the haze and fog colours, which stand for the sky
+    // near the horizon, scale with it, so the hills still fade into the sky at
+    // noon.
     const sunE = Math.max(skySunE(this.sunDir.y), 1);
     const skyGain = Math.min(SKY_E0 / sunE, 1.5);
     this.sky.material.uniforms.skyGain.value = skyGain;
@@ -381,9 +451,11 @@ export class World {
     this.fieldUniforms.uSunSin.value = this.sunDir.y;
     hz.uHazeSky.value.setRGB((0.38 + 0.05 * warm) * hl, 0.5 * hl, (0.62 - 0.04 * warm) * hl);
     hz.uHazeSun.value.setRGB(1.05 * hl, (0.9 - 0.08 * warm) * hl, (0.72 - 0.2 * warm) * hl);
-    // Incident-light meter, as a photographer meters daylight: exposure falls as
-    // the light rises, but not all the way, so noon still reads brighter than dawn.
+    // Incident-light meter, as a photographer meters daylight: exposure falls
+    // as the light rises, but not all the way, so noon still reads brighter
+    // than dawn.
     this.meter = Math.pow(this.light, -METER_SLOPE);
+    // the environment map, from the sky and the ground as this time lights them
     if (this.envTarget) this.envTarget.dispose();
     this.envTarget = this.pmrem.fromScene(this.envScene, 0, 0.1, 2000);
     this.scene.environment = this.envTarget.texture;
@@ -404,6 +476,11 @@ export class World {
         .replace('#include <worldpos_vertex>', '#include <worldpos_vertex>\nvWPos = (modelMatrix * vec4(transformed, 1.0)).xyz;');
       sh.fragmentShader = sh.fragmentShader
         .replace('#include <common>', '#include <common>\nvarying vec3 vWPos;\nuniform float uTime;\nuniform vec2 uWind;\n#define HAZE_EDGE\n' + HAZE_PARS + GROUND_FN + CLOUD_FN + OCC_FN)
+        // The colour. Near the camera it is thatch and soil. Over 6 to 38 m,
+        // and sooner where the view grazes the ground, it turns into the colour
+        // of the grass tops (wCanopy), which the far blades and the clumps take
+        // too. Then come the clump texture, the gusts and the waves, the cloud
+        // shadows from 40 m out and the contact occlusion.
         .replace(
           '#include <color_fragment>',
           `#include <color_fragment>
@@ -453,6 +530,8 @@ export class World {
           gAO = contactAO(vWPos);
           diffuseColor.rgb = c;`
         )
+        // The normal: fine bumps near the camera only, since far away they
+        // shimmer.
         .replace(
           '#include <normal_fragment_maps>',
           `#include <normal_fragment_maps>
@@ -477,14 +556,17 @@ export class World {
   // Prairie grass: instanced blades in clumps (bunchgrass) on a grid of chunks
   // fixed to the ground around the camera. Every chunk draws the same patch of
   // blades, turned or mirrored its own way, and only as many of them as its
-  // distance needs: the full density out to D0, then falling as D0 / distance to
-  // a ragged end, where the combs and then the ground take over in the same
+  // distance needs: the full density out to D0, then falling as D0 / distance
+  // to a ragged end, where the combs and then the ground take over in the same
   // colours. Only chunks in view are drawn, so the blades go where the camera
-  // looks (wrapped tiles around the camera spent three quarters of them out of
-  // view or past their end).
+  // looks (tiles wrapped around the camera would spend three quarters of them
+  // out of view or past their end).
   // Blades are curved and two-sided, with rounded normals, light that passes
   // through them, gusting wind and a few seed heads and flowers.
   buildGrass() {
+    // The measures of the field (docs/research/grass-popping.md, "Chunked
+    // field"): every blade of the patch is drawn out to D0 metres from the
+    // camera, and past SPLIT metres four chunks are drawn as one mesh.
     const N0 = this.opts.grassDensity; // blades per square metre out to D0
     const REACH = this.opts.grassReach; // scale of the blades' reach from the camera
     const D0 = 8;
@@ -492,7 +574,8 @@ export class World {
     const SPLIT = 16;
     const P = Math.round(N0 * CS * CS); // blades in the patch
     // blade: rows of two vertices at t = 0, .35, .65, .85 and a tip at t = 1
-    // (x across the blade -0.5..0.5, y = t); the rows near the top shape seed heads
+    // (x across the blade -0.5..0.5, y = t); the rows near the top shape seed
+    // heads
     const ROWS = [0, 0.35, 0.65, 0.85];
     const vtx = [];
     const idx = [];
@@ -501,8 +584,9 @@ export class World {
     for (let i = 0; i < ROWS.length - 1; i++) idx.push(i * 2, i * 2 + 1, i * 2 + 3, i * 2, i * 2 + 3, i * 2 + 2);
     idx.push(ROWS.length * 2 - 2, ROWS.length * 2 - 1, ROWS.length * 2);
 
-    // the patch, in tight bunches of 4-12: [x, z (0..CS), facing angle, height scale,
-    // lean x, lean z, kind + random (0 blade, 1 seed stem, 2 flower), clump random]
+    // the patch, in tight bunches of 4-12: [x, z (0..CS), facing angle, height
+    // scale, lean x, lean z, kind + random (0 blade, 1 seed stem, 2 flower),
+    // clump random]
     const blades = [];
     const r = mulberry(11);
     while (blades.length < P) {
@@ -533,15 +617,16 @@ export class World {
         ]);
       }
     }
-    // in random order, so the first k blades are an even sample of the patch: a blade's
-    // place is its rank u, and it drops out where the density falls below u * N0
+    // in random order, so the first k blades are an even sample of the patch: a
+    // blade's place is its rank u, and it drops out where the density falls
+    // below u * N0
     for (let i = P - 1; i > 0; i--) {
       const j = Math.floor(r() * (i + 1));
       [blades[i], blades[j]] = [blades[j], blades[i]];
     }
-    // a cell of 2 × 2 chunks drawn as one takes their blades interleaved (each four times, the
-    // shader places the copies), so it draws exactly what the four chunks would: none changes
-    // when a cell switches between them
+    // a cell of 2 × 2 chunks drawn as one takes their blades interleaved (each
+    // four times, the shader places the copies), so it draws exactly what the
+    // four chunks would: none changes when a cell switches between them
     const FADE = 3; // metres over which a blade or comb grows in or sinks (FADE_FN)
     const P8 = Math.min(P, Math.ceil((P * D0) / (SPLIT - FADE / 2)) + 1);
     const geoFor = (n, src) => {
@@ -570,11 +655,12 @@ export class World {
       uD0: { value: D0 },
       uCS: { value: CS },
       uHorse: { value: new THREE.Vector3() },
-      // The head parts the grass where it is down in it: a capsule from the middle of the
-      // head to the muzzle (centre, radius at each end; Horse.occluders() sets it, far off
-      // until then). Blades near it lean away, those under it are pressed down to just
-      // below it. Only blades that reach its underside within 0.7 m of the muzzle are
-      // touched, so with the head up, or away from it, the field skips the test alike.
+      // The head parts the grass where it is down in it: a capsule from the
+      // middle of the head to the muzzle (centre, radius at each end;
+      // Horse.occluders() sets it, far off until then). Blades near it lean
+      // away, those under it are pressed down to just below it. Only blades
+      // that reach its underside within 0.7 m of the muzzle are touched, so
+      // with the head up, or away from it, the field skips the test alike.
       uHeadG: { value: new THREE.Vector4(0, -9, 0, 0) },
       uMuzG: { value: new THREE.Vector4(0, -9, 0, 0) },
       uPx: { value: 1e-3 }, // width of a pixel per metre of distance, set each frame
@@ -582,6 +668,16 @@ export class World {
     };
     // Horse.occluders() fills these two
     this.grassHead = [this.grassUniforms.uHeadG.value, this.grassUniforms.uMuzG.value];
+    // The shaders of a blade. The vertex shader builds the whole blade. It puts
+    // the instance on the ground with its chunk's turn or mirroring and skips
+    // it when it is out of view. It thins the field with distance and ends it
+    // raggedly: s is the share of a blade's height that is left. It sets the
+    // height from the patches and the width, which is at least one pixel: the
+    // share of that pixel the blade covers goes to alpha. It bends the blade to
+    // the wind, the horse and the head, and rounds the normal. Last it packs
+    // the colour of the ground under the blade into vGUp.w, so the far blades
+    // need no further varying (docs/research/far-field.md: the count of varying
+    // rows did not grow).
     const compile = (sh) => {
       Object.assign(sh.uniforms, this.grassUniforms, this.hazeUniforms, this.occUniforms);
       sh.vertexShader = sh.vertexShader
@@ -755,6 +851,10 @@ export class World {
         )
         .replace('#include <lights_lambert_pars_fragment>', GRASS_LIGHT)
         .replace('#include <fog_fragment>', HAZE_FRAGMENT)
+        // The colour: a blade's own, from the base to the tip, with seed and
+        // flower heads. Over 0.4 to 0.82 of the reach it gives way to the
+        // colour of the ground under it, unpacked from vGUp.w. Alpha is the
+        // share of the pixel the blade covers, and never under 0.25.
         .replace(
           '#include <color_fragment>',
           `#include <color_fragment>
@@ -797,6 +897,9 @@ export class World {
           diffuseColor.a = max(vCov, 0.25);
           gAO = contactAO(vWPos);`
         )
+        // The normal: the flat face flips on the back of the blade, the
+        // rounding does not. It is turned toward straight up, further with
+        // distance and fully where the blade takes the ground's light.
         .replace(
           '#include <normal_fragment_begin>',
           `#include <normal_fragment_begin>
@@ -805,8 +908,9 @@ export class World {
           normal = normalize(mix(normal, upV, max(vGUp.x, 1.0 - gOwn)) + 1e-4 * upV);`
         );
     };
-    // alpha to coverage (the scene target has 4 samples): a blade narrower than a pixel
-    // is drawn one pixel wide and covers only part of it, so far blades do not crawl
+    // alpha to coverage (the scene target has 4 samples): a blade narrower than
+    // a pixel is drawn one pixel wide and covers only part of it, so far blades
+    // do not crawl
     const makeMat = (cell) => {
       const m = new THREE.MeshLambertMaterial({ color: '#ffffff', side: THREE.DoubleSide, alphaToCoverage: true });
       if (cell) m.defines = { CHUNK8: '' };
@@ -837,10 +941,10 @@ export class World {
     return m;
   }
 
-  // Puts a chunk on every 4 m square in view within the blades' reach (one for each 2 × 2
-  // cell past SPLIT m), each drawing only the first blades of the patch that are still
-  // there anywhere on it: rank u stays out to D0 / u + FADE / 2 (none pops when its
-  // distance changes).
+  // Puts a chunk on every 4 m square in view within the blades' reach (one for
+  // each 2 × 2 cell past SPLIT m), each drawing only the first blades of the
+  // patch that are still there anywhere on it: rank u stays out to
+  // D0 / u + FADE / 2 (none pops when its distance changes).
   placeGrass(camera) {
     const G = this.grassField;
     const { CS, SPLIT, P, P8, D0, FADE } = G;
@@ -851,7 +955,8 @@ export class World {
     this.grassFrustum.setFromProjectionMatrix(this.grassMat4);
     const cx = camera.matrixWorld.elements[12], cz = camera.matrixWorld.elements[14];
     const dist = (x, z, size) => Math.hypot(Math.max(x - cx, 0, cx - x - size), Math.max(z - cz, 0, cz - z - size));
-    // in view, with a metre to spare for the blades' lean and 1.6 m for their height
+    // in view, with a metre to spare for the blades' lean and 1.6 m for their
+    // height
     const box = this.grassBox;
     const inView = (x, z, size) => {
       box.min.set(x - 1, 0, z - 1);
@@ -894,18 +999,21 @@ export class World {
     this.grassDrawn = drawn;
   }
 
-  // Past the blades: grass clumps as camera-facing "combs" (a low body with five
-  // spikes), from where the blades drop out (medium: 37-44 m) to a ragged edge of their
-  // own (medium: 53-69 m; low 38-49 m, high 65-84 m). Seen at a grazing angle, they give
-  // that band the upright, broken texture of grass, which the flat ground cannot. They
-  // share the blades' tile wrap, ragged edge, patches, wind and light, and take the colours
-  // of the ground's canopy, so they melt into it where they end.
+  // Past the blades: grass clumps as camera-facing "combs" (a low body with
+  // five spikes), from where the blades drop out (medium: 37-44 m) to a ragged
+  // edge of their own (medium: 53-69 m; low 38-49 m, high 65-84 m). Seen at a
+  // grazing angle, they give that band the upright, broken texture of grass,
+  // which the flat ground cannot. They share the blades' ragged end, patches
+  // and wind, and take the light and the colours of the ground's canopy, so
+  // they melt into it where they end. They lie in a square tile of their own,
+  // which wraps around a point ahead of the camera (update() sets it).
   buildFarGrass() {
     const REACH = 1.6 * this.opts.grassReach; // scale of the clumps' reach from the camera: they end at 0.74-0.96 of it
     const RC = Math.round(0.6 * REACH); // tile half-size, 0.75 of it ahead of the camera
     const COUNT = Math.round(2.2 * 4 * RC * RC); // 2.2 per square metre
-    // a fan: narrow at the base, splayed at the tips, so no clump shows a long flat bottom edge.
-    // x across, y = height share; z: -1 base corner, -2 notch, 0..4 spike tip
+    // a fan: narrow at the base, splayed at the tips, so no clump shows a long
+    // flat bottom edge. x across, y = height share; z: -1 base corner,
+    // -2 notch, 0..4 spike tip
     const vtx = [-0.18, 0, -1, 0.18, 0, -1];
     for (const x of [-0.32, -0.11, 0.11, 0.32]) vtx.push(x, 0.3, -2);
     for (let k = 0; k < 5; k++) vtx.push(-0.4 + 0.2 * k, 1, k);
@@ -929,6 +1037,11 @@ export class World {
     geo.instanceCount = COUNT;
     geo.boundingSphere = new THREE.Sphere(new THREE.Vector3(), 1e5);
     const mat = new THREE.MeshLambertMaterial({ color: '#ffffff' });
+    // The shaders of a clump. The vertex shader works out the whole clump, its
+    // colour (vCC) included: where it comes up as the blades sink, where it
+    // ends, its shape, the wind, and the ground's canopy colour with darker
+    // depths and paler tips. The fragment shader hands that colour on to the
+    // canopy light (CANOPY_LIGHT).
     mat.onBeforeCompile = (sh) => {
       Object.assign(sh.uniforms, this.grassUniforms, this.hazeUniforms, { uRC: { value: RC }, uReach: { value: REACH } });
       sh.vertexShader = sh.vertexShader
@@ -1053,6 +1166,9 @@ export class World {
     const pos = geo.attributes.position;
     const r = mulberry(5);
     const ph = [r() * 10, r() * 10, r() * 10];
+    // The height in metres at a point of the ring: nothing at 180 m from the
+    // centre, the full height from 600 m, in lobes of three sizes around the
+    // ring. Where there is no hill, the ring lies a metre under the plain.
     const hAt = (x, z) => {
       const d = Math.hypot(x, z);
       const a = Math.atan2(z, x);
@@ -1062,8 +1178,9 @@ export class World {
         (0.6 + 0.4 * Math.sin(d * 0.006 + a * 2));
       return Math.max(0, h) - 1;
     };
-    // aFold: how far the ground lies below the mean of its surroundings 30 m away
-    // (> 0 in draws and hollows, < 0 on spurs and crests), in units of 2.5 m: mostly -0.9 to 0.6
+    // aFold: how far the ground lies below the mean of its surroundings 30 m
+    // away (> 0 in draws and hollows, < 0 on spurs and crests), in units of
+    // 2.5 m: mostly -0.9 to 0.6
     const fold = new Float32Array(pos.count);
     for (let i = 0; i < pos.count; i++) {
       const x = pos.getX(i), z = pos.getZ(i), e = 30;
@@ -1074,6 +1191,11 @@ export class World {
     geo.computeVertexNormals();
     const mat = new THREE.MeshLambertMaterial({ color: '#ffffff' });
     const pars = 'uniform float uTime;\nuniform vec2 uWind;\nvarying vec3 vHP;\nvarying vec3 vWPos;\nvarying float vFold;\nvarying float vCloud;\n' + HAZE_PARS + GROUND_FN;
+    // The shaders of the hills. The vertex shader passes on the hill-local
+    // point, the fold and the cloud shadow. The fragment shader takes the
+    // colour from HILL_COLOR, shades the slopes turned from the sun
+    // (HILL_SHADE), and then tilts the normal by a relief 10 to 40 m across and
+    // 8 m high, which the mesh is too coarse to carry.
     mat.onBeforeCompile = (sh) => {
       Object.assign(sh.uniforms, this.fieldUniforms, this.hazeUniforms);
       sh.vertexShader = sh.vertexShader
@@ -1122,11 +1244,11 @@ export class World {
     this.hills.add(this.buildHillFins(geo, pars));
   }
 
-  // A grass fringe on the hill skylines, as fins (Lengyel et al. 2001, for fur):
-  // a strip standing on every convex edge of the hill mesh, shown only where that
-  // edge is on the skyline seen from the camera and folded away everywhere else.
-  // Its top is ragged (short grass, bushes where the hills have brush) and it
-  // glows when the sun is behind it.
+  // A grass fringe on the hill skylines, as fins (Lengyel et al. 2001, for
+  // fur): a strip standing on every convex edge of the hill mesh, shown only
+  // where that edge is on the skyline seen from the camera and folded away
+  // everywhere else. Its top is ragged (short grass, bushes where the hills
+  // have brush) and it glows when the sun is behind it.
   buildHillFins(geo, pars) {
     const pos = geo.attributes.position, nor = geo.attributes.normal, fold = geo.attributes.aFold;
     const idx = geo.index.array;
@@ -1149,7 +1271,8 @@ export class World {
     const out = { position: [], normal: [], aFold: [], aTop: [], aN1: [], aN2: [], aMid: [], aDir: [] };
     const index = [];
     for (const e of edges.values()) {
-      // inner edges only, off the flat plain, and convex: a concave edge is never on the skyline
+      // inner edges only, off the flat plain, and convex: a concave edge is
+      // never on the skyline
       if (e.f2 < 0 || Math.max(pos.getY(e.u), pos.getY(e.v)) < 0.5) continue;
       const n1 = faceN[e.f1], n2 = faceN[e.f2];
       if (n1.dot(P(e.w2, c).sub(P(e.u, a))) > -0.05) continue;
@@ -1175,6 +1298,11 @@ export class World {
     fg.setIndex(index);
     this.hillFinCount = index.length / 6;
     const mat = new THREE.MeshLambertMaterial({ color: '#ffffff', side: THREE.DoubleSide, alphaToCoverage: true });
+    // The shaders of the fringe. The vertex shader finds how near the edge is
+    // to the skyline (vSil), stands the strip up across the view, up to 5.5 m
+    // high, and folds it away off the skyline. The fragment shader cuts the
+    // ragged top out of the strip with alpha and colours it as the hill under
+    // it.
     mat.onBeforeCompile = (sh) => {
       Object.assign(sh.uniforms, this.fieldUniforms, this.hazeUniforms);
       sh.vertexShader = sh.vertexShader
@@ -1236,13 +1364,18 @@ export class World {
           gGlow = 1.0 + 1.5 * up;
           diffuseColor.rgb = c;`
         )
-        // lit as the slope under it (no flip on the far side, no bump: it is faded out on the skyline too)
+        // lit as the slope under it (no flip on the far side, no bump: it is
+        // faded out on the skyline too)
         .replace('#include <normal_fragment_maps>', 'normal = normalize(vNormal);\n' + HILL_SHADE)
         .replace('#include <fog_fragment>', HAZE_FRAGMENT);
     };
     return new THREE.Mesh(fg, mat);
   }
 
+  // Dust at the hooves: a fixed pool of 1500 points, written round and round
+  // (dustHead), so the oldest puff is the first to be used again. Each point is
+  // a soft round sprite in a dust colour tinted by the sun's. It grows and
+  // fades as its life runs from 1 to 0, and it writes no depth.
   buildDust() {
     const MAX = 1500;
     this.dustMax = MAX;
@@ -1276,6 +1409,9 @@ export class World {
     this.scene.add(this.dust);
   }
 
+  // A puff of dust at a footfall, for the footfall callback in src/main.js:
+  // none below a speed of 2.5 m/s, then more with the speed, up to 14 points,
+  // thrown up and scattered from the hoof at pos.
   emitDust(pos, speed) {
     if (speed < 2.5) return;
     const n = Math.min(14, Math.floor(speed * 0.9));
@@ -1293,15 +1429,19 @@ export class World {
     }
   }
 
+  // Once a frame. Moves the clocks of the wind and the clouds on, puts the
+  // grass around the camera, keeps the ground, the hills and the sky centred
+  // and the shadow on the horse, and moves the dust. focus is the point the
+  // camera follows, horsePos the horse's place.
   update(dt, focus, horsePos, camera) {
     this.time += dt;
     this.fieldUniforms.uTime.value = this.time;
     if (this.sky.material.uniforms.time) this.sky.material.uniforms.time.value = this.time;
     // the grass follows the camera, not the horse: zoomed out, the camera would
-    // otherwise stand where the field thins out. The blades are chunks fixed to the
-    // ground and placed in view (placeGrass); the combs' tile sits three quarters of
-    // its half-size ahead of the camera, so most of it is in view; looking straight
-    // down, on it.
+    // otherwise stand where the field thins out. The blades are chunks fixed to
+    // the ground and placed in view (placeGrass); the combs' tile sits three
+    // quarters of its half-size ahead of the camera, so most of it is in view;
+    // looking straight down, on it.
     const g = this.grassUniforms;
     const fwd = camera.getWorldDirection(this.fwd);
     fwd.y = 0;
@@ -1319,7 +1459,7 @@ export class World {
     // shadow frustum follows the horse
     this.sun.position.copy(horsePos).addScaledVector(this.sunDir, 30);
     this.sun.target.position.copy(horsePos);
-    // dust
+    // the dust: a life of 1 runs out in about 1.8 s, as it slows and settles
     for (let i = 0; i < this.dustMax; i++) {
       if (this.dustLife[i] <= 0) continue;
       this.dustLife[i] -= dt * 0.55;
@@ -1338,6 +1478,9 @@ export class World {
   }
 }
 
+// Random numbers from a seed (the mulberry32 generator), so that the patch of
+// blades, the combs and the hills come out the same on every load.
+// tools/grass-pop-check.mjs has a copy, to make the same patch and combs.
 function mulberry(seed) {
   let s = seed >>> 0;
   return () => {
@@ -1347,4 +1490,20 @@ function mulberry(seed) {
     t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
     return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
   };
+}
+
+// Adds a gain to a Sky's output, which setTimeOfDay() sets. The Sky's radiance
+// grows about as sunE^1.5 with the sun's height, much faster than the light on
+// the ground: without the gain it is more than five times the sunlit grass at
+// noon, where a clear sky is about one to two times. The gain goes in by
+// replacing two lines of the Sky's fragment shader, and the warning says so if
+// a later three.js has changed them.
+function addSkyGain(sky) {
+  const m = sky.material;
+  m.uniforms.skyGain = { value: 1 };
+  const fs = m.fragmentShader
+    .replace('void main() {', 'uniform float skyGain;\nvoid main() {')
+    .replace('gl_FragColor = vec4( texColor, 1.0 );', 'gl_FragColor = vec4( texColor * skyGain, 1.0 );');
+  if (!fs.includes('texColor * skyGain')) console.warn('Sky shader changed: no sky gain');
+  m.fragmentShader = fs;
 }

@@ -5,32 +5,43 @@
 // resolution, draw calls and triangles, GPU resources, JavaScript memory and
 // what the scene holds. Hidden until switched on.
 //
+// How it is run. src/main.js makes one PerfStats with the renderer and a
+// function that says what the scene holds. Its frame loop calls begin() as a
+// frame starts and end() after the last render call. The F key, the panel's
+// checkbox and ?stats switch it on through setVisible().
+//
+// The idea. The two calls bracket a frame. The frame time is from one begin()
+// to the next. The CPU time is from begin() to end(): the page's own work,
+// simulation and draw calls alike. The GPU time is a timer query over the
+// same span. The counts are the renderer's own (renderer.info), reset once a
+// frame here, so that every pass of the frame is counted. The overlay is one
+// element (#perf) that this module builds and adds to the page: rows of text,
+// rewritten four times a second, and a canvas with the graph, redrawn every
+// frame.
+//
 // GPU time uses the EXT_disjoint_timer_query_webgl2 extension where the
 // browser offers it (results arrive a few frames late); the GPU's name uses
 // WEBGL_debug_renderer_info. Both fall back to "n/a". JavaScript memory is
 // Chromium-only (performance.memory).
+//
+// What it leaves out. It measures only what the two calls bracket: the time
+// the browser spends outside the frame loop shows in the frame time alone.
+// While hidden it still keeps the frame times, so that the graph is full when
+// it is switched on, but it asks for no GPU timings and draws nothing. Its
+// look is in src/style.css (#perf).
 
 import * as THREE from 'three';
 
+// How many frame times are kept: the graph's width in frames, and the span of
+// the 1% low and of the least and greatest frame time. 150 frames are 2.5 s at
+// 60 frames a second, and about 2 px each on the 300 px canvas.
 const GRAPH_FRAMES = 150;
-const _size = new THREE.Vector2();
-
-// an element with a class and children; strings become text nodes, never
-// markup (the GPU and browser names come from the browser)
-function h(tag, cls, ...kids) {
-  const e = document.createElement(tag);
-  if (cls) e.className = cls;
-  e.append(...kids);
-  return e;
-}
-
-// one overlay row: a label and a value, with optional small print after it
-function row(label, value, small, cls) {
-  const b = small == null ? h('b', null, value) : h('b', null, ...(value === '' ? [] : [value + ' ']), h('small', null, small));
-  return h('div', cls ? `row ${cls}` : 'row', h('span', null, label), b);
-}
+const _size = new THREE.Vector2(); // scratch, for the drawing buffer's size
 
 export class PerfStats {
+  // getScene(): what the scene holds, asked each time the text is rewritten.
+  // It may give quality, browser, vertices, strands, strandsAll, grass and
+  // sim; a row whose value is missing is left out.
   constructor(renderer, { getScene = () => ({}) } = {}) {
     this.renderer = renderer;
     this.getScene = getScene;
@@ -40,19 +51,24 @@ export class PerfStats {
     this.filled = 0;
     this.last = performance.now();
     this.cpuMs = 0;
-    this.gpuMs = null;
-    this.textTimer = 0;
+    this.gpuMs = null; // smoothed; null until the first result arrives
+    this.textTimer = 0; // s until the text is rewritten
     this.renderer.info.autoReset = false; // count every pass of the frame
 
+    // GPU timing: at most one query is open at a time (`active`), and those
+    // whose results have not arrived wait in `queries`.
     const gl = renderer.getContext();
     this.gl = gl;
     this.timer = gl.getExtension('EXT_disjoint_timer_query_webgl2');
     this.queries = [];
     this.active = null;
+    // The GPU's name. Of a name wrapped as "ANGLE (…)" only the inside is
+    // shown.
     const dbg = gl.getExtension('WEBGL_debug_renderer_info');
     this.gpuName = dbg ? gl.getParameter(dbg.UNMASKED_RENDERER_WEBGL) : gl.getParameter(gl.RENDERER);
     this.gpuName = String(this.gpuName || 'n/a').replace(/^ANGLE \((.*)\)$/, '$1');
 
+    // The overlay itself: the rows of text above a graph of 300 × 56 px.
     const el = h('div', null, (this.rows = h('div', 'rows')), (this.canvas = h('canvas')));
     el.id = 'perf';
     el.hidden = true;
@@ -63,12 +79,15 @@ export class PerfStats {
     this.ctx2d = this.canvas.getContext('2d');
   }
 
+  // The F key, the panel's checkbox and ?stats.
   setVisible(on) {
     this.visible = on;
     this.el.hidden = !on;
   }
 
-  // call at the start of a frame, before any simulation
+  // call at the start of a frame, before any simulation. It notes the time
+  // since the last frame began, clears the renderer's counts and, while the
+  // overlay shows, opens a GPU timer query unless one is still open.
   begin() {
     const now = performance.now();
     const ft = now - this.last;
@@ -85,7 +104,8 @@ export class PerfStats {
     }
   }
 
-  // call after the frame's last render call
+  // call after the frame's last render call. dt: the frame's real time in s,
+  // which paces the text.
   end(dt) {
     this.cpuMs = performance.now() - this.cpuStart;
     const gl = this.gl;
@@ -94,7 +114,10 @@ export class PerfStats {
       this.queries.push(this.active);
       this.active = null;
     }
-    // collect finished GPU timings, oldest first
+    // collect finished GPU timings, oldest first. A result is in ns. One
+    // taken while the GPU's timer was disjoint is not to be trusted and is
+    // dropped. The rest are smoothed, 15 % of each new one, so that the
+    // number can be read.
     while (this.queries.length) {
       const q = this.queries[0];
       if (!gl.getQueryParameter(q, gl.QUERY_RESULT_AVAILABLE)) break;
@@ -104,6 +127,8 @@ export class PerfStats {
       gl.deleteQuery(q);
       this.queries.shift();
     }
+    // The graph moves every frame; text that changed as often could not be
+    // read, so it is rewritten every 0.25 s.
     if (!this.visible) return;
     this.drawGraph();
     this.textTimer -= dt;
@@ -113,6 +138,10 @@ export class PerfStats {
     }
   }
 
+  // The figures of the first two rows. The frame rate and the frame time are
+  // the mean of the newest 30 frames, least and greatest are over all the
+  // frames kept, and the 1% low is the frame rate of the frame that 1 % of
+  // those are slower than: of 150 frames, the second slowest.
   frameStats() {
     const n = this.filled;
     const a = [];
@@ -124,6 +153,9 @@ export class PerfStats {
     return { fps: 1000 / avg, avg, min: Math.min(...a), max: Math.max(...a), low1: 1000 / low1 };
   }
 
+  // The rows, built afresh each time. A row that does not apply is `false` or
+  // `undefined` in the list and is filtered out. Times are in ms, memory in
+  // MB (2^20 bytes), counts as k and M from a thousand up.
   drawText() {
     const r = this.renderer;
     const info = r.info;
@@ -156,6 +188,8 @@ export class PerfStats {
     );
   }
 
+  // The frame times kept, oldest on the left. The height of the canvas is
+  // 50 ms: a slower frame is drawn at the top edge.
   drawGraph() {
     const c = this.ctx2d, W = this.canvas.width, H = this.canvas.height;
     c.clearRect(0, 0, W, H);
@@ -186,4 +220,19 @@ export class PerfStats {
     c.fillText('60', 2, scale(16.7) - 2);
     c.fillText('30', 2, scale(33.3) - 2);
   }
+}
+
+// an element with a class and children; strings become text nodes, never
+// markup (the GPU and browser names come from the browser)
+function h(tag, cls, ...kids) {
+  const e = document.createElement(tag);
+  if (cls) e.className = cls;
+  e.append(...kids);
+  return e;
+}
+
+// one overlay row: a label and a value, with optional small print after it
+function row(label, value, small, cls) {
+  const b = small == null ? h('b', null, value) : h('b', null, ...(value === '' ? [] : [value + ' ']), h('small', null, small));
+  return h('div', cls ? `row ${cls}` : 'row', h('span', null, label), b);
 }
