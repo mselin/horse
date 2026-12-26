@@ -676,8 +676,11 @@ export class World {
     // share of that pixel the blade covers goes to alpha. It bends the blade to
     // the wind, the horse and the head, and rounds the normal. Last it packs
     // the colour of the ground under the blade into vGUp.w, so the far blades
-    // need no further varying (docs/research/far-field.md: the count of varying
-    // rows did not grow).
+    // need no further varying. The program may need no more than 8 rows of
+    // varyings, which is all that Firefox gives with resist fingerprinting
+    // on, and it fills them to the last number: a new varying has to take the
+    // place of an old one (docs/research/far-field.md, "The varying rows of
+    // each program"; the smoke test counts them).
     const compile = (sh) => {
       Object.assign(sh.uniforms, this.grassUniforms, this.hazeUniforms, this.occUniforms);
       sh.vertexShader = sh.vertexShader
@@ -899,14 +902,22 @@ export class World {
         )
         // The normal: the flat face flips on the back of the blade, the
         // rounding does not. It is turned toward straight up, further with
-        // distance and fully where the blade takes the ground's light.
+        // distance and fully where the blade takes the ground's light. These
+        // lines stand in place of three.js's chunk, not after it: the chunk
+        // read vNormal only for a value that they replaced, and a varying
+        // the fragment shader does not read takes no row.
         .replace(
           '#include <normal_fragment_begin>',
-          `#include <normal_fragment_begin>
+          `float faceDirection = gl_FrontFacing ? 1.0 : -1.0;
           vec3 upV = normalize((viewMatrix * vec4(0.0, 1.0, 0.0, 0.0)).xyz);
-          normal = normalize(vGFace * faceDirection + vGRound + 1e-4 * upV);
+          vec3 normal = normalize(vGFace * faceDirection + vGRound + 1e-4 * upV);
           normal = normalize(mix(normal, upV, max(vGUp.x, 1.0 - gOwn)) + 1e-4 * upV);`
-        );
+        )
+        // The scene's environment lights a Lambert material by its normal
+        // alone. three.js's chunk for a mirrored environment still works out
+        // a reflection from vWorldPosition and then drops it: left out, that
+        // varying takes no row either.
+        .replace('#include <envmap_fragment>', '');
     };
     // alpha to coverage (the scene target has 4 samples): a blade narrower than
     // a pixel is drawn one pixel wide and covers only part of it, so far blades
