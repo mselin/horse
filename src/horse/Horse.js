@@ -128,10 +128,9 @@ const _t = new THREE.Vector3();
 // The horse as the scene holds it. group goes into the scene. The rest is
 // what the motion, the hair and the page read: mesh, geometry, material,
 // skeleton, bones (by name), boneRot and eyes. baked is the result of
-// loadHorseMesh or bakeInWorker. plain asks for the plain coat (coat.js
-// createCoatMaterial), for a browser in which the coat's shader does not fit.
+// loadHorseMesh or bakeInWorker.
 export class Horse {
-  constructor(baked, { coat, plain = false } = {}) {
+  constructor(baked, { coat } = {}) {
     this.group = new THREE.Group();
     this.group.name = 'Horse';
 
@@ -162,7 +161,7 @@ export class Horse {
 
     // The skinned mesh. The root bone hangs under the mesh, so moving the
     // group moves the bones and the skin together.
-    this.material = createCoatMaterial(coat, { plain });
+    this.material = createCoatMaterial(coat);
     const mesh = new THREE.SkinnedMesh(g, this.material);
     mesh.castShadow = true;
     mesh.receiveShadow = true;

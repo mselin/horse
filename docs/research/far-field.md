@@ -712,8 +712,9 @@ on Linux with `privacy.resistFingerprinting` on, under a virtual display. Nothin
 real graphics card, on macOS, or in LibreWolf, Mullvad Browser or Tor Browser.
 
 **The grass now draws where the browser reports 8 varying vectors, and no pixel changed elsewhere.**
-The blade program needed 10 rows and needs 8. The horse there still wears the plain coat: the coat
-program needs 12.
+The blade program needed 10 rows and needs 8. The horse there still wore a plain coat then, without
+its markings: the coat program needed 12. It fits since the day after
+([The coat in 8 rows](#the-coat-in-8-rows)).
 
 ### The varying rows of each program
 
@@ -748,7 +749,7 @@ without the reported limit except for the coat's two:
 | Lines | 2 | |
 | Dust, depth, the environment map's two passes, post-processing | 1 | |
 | An unlit material | 0 | |
-| The coat, where the browser reports the real limit | 12 | the plain coat that the page takes at a limit under 15 needs 4 |
+| The coat, where the browser reports the real limit | 12 | the plain coat that the page took at a limit under 15 needed 4 |
 
 By rows: one program with 0, 16 with 1, 2 with 2, 9 with 4, 4 with 5, 4 with 6, 6 with 7, 2 with 8
 and 4 with 10. Firefox 162 refused exactly the four programs counted at 10, with "Statically used
@@ -774,7 +775,7 @@ JavaScript is 253.3 kB of 254.0 kB, as before. No frame was compared pixel for p
 change: the frames carry film grain and wind.
 
 **After the change nothing needs more than 8 rows.** One program with 0, 16 with 1, 2 with 2, 9 with
-4, 4 with 5, 4 with 6, 6 with 7 and 6 with 8, and the same on `low`, `high` and `ultra`. The blade
+4, 4 with 5, 4 with 6, 6 with 7 and 6 with 8, and the same on `low` and `high`. The blade
 program holds 4 `vec4`, 4 `vec3` and 4 single numbers: 8 rows with all 32 components taken. Firefox
 162 with resist fingerprinting on links all 48 programs, raises no notice and draws the grass.
 
@@ -789,8 +790,9 @@ above Firefox's, never below it in these tests, and on the 48 programs of the pa
 verdict for every one, before the change and after it.
 
 **What keeps it so.** The smoke test has a fourth pass: a browser that reports 8 varying vectors.
-The page must take the plain coat and raise no notice, and no program it builds may be counted above
-8 rows. Chromium links a program at any reported limit, which is why the rows are counted. With the
+The page must raise no notice, and no program it builds may be counted above 8 rows (until the coat
+fitted, it also had to take the plain coat). Chromium links a program at any reported limit, which
+is why the rows are counted. With the
 limit set to 7 in a copy of the test, the pass failed and named the six programs at 8 rows. CI does
 not run Firefox.
 
@@ -803,8 +805,81 @@ not run Firefox.
   leaving the chunk out should free that row in each; it was not tried. They do light by `vNormal`.
   None is short of room: the fins are counted at 8 rows and would still take a `vec3`, a `vec2` or
   three single numbers.
-- The coat needs 12 rows (5 `vec4`, 6 `vec3`, a `vec2` and 2 single numbers). Fitting it into 8 would
-  bring the markings, the sweat and the dirt back in these browsers; nothing was tried.
+- The coat needed 12 rows (5 `vec4`, 6 `vec3`, a `vec2` and 2 single numbers). That was done next:
+
+### The coat in 8 rows
+
+Added on 2026-12-26. Counted and run as above: Chromium on software WebGL for the count and the
+frames, Firefox 162 on Linux with `privacy.resistFingerprinting` on, under a virtual display, for the
+proof. Nothing here was run on a real graphics card, on macOS, or in LibreWolf, Mullvad Browser or
+Tor Browser.
+
+**The horse wears its full coat where the browser reports 8 varying vectors, and the plain coat is
+gone from the code.** With the coat's own varyings in three.js r187's physical shader the program
+needed 12 rows: 5 `vec4` (`vMats`, `vRestT`, `vVein`, the shadow coordinate, `gl_FragCoord`), 6
+`vec3` (`vViewPosition`, `vRest`, `vRestN`, `vNormal`, `vTangent`, `vBitangent`), the `vec2`
+`vAoCurv`, and `vFogDepth` and `gl_FrontFacing`. Four edits in `src/horse/coat.js` take a row each:
+
+| Edit | Rows | What a pixel is computed from |
+|---|---|---|
+| Occlusion and curvature ride in the fourth component of `vRest` and `vRestN`; `vAoCurv` is gone | 11 | the same values |
+| No `vBitangent`: [`normal_fragment_begin`](https://github.com/mrdoob/three.js/blob/r187/src/renderers/shaders/ShaderChunk/normal_fragment_begin.glsl.js) takes `normalize( cross( normal, vTangent ) )` | 10 | the cross product at the pixel, where three.js interpolates the one it took at the vertices. three.js also turns it by the sign of the tangent's fourth component, which here is the hair flow's coherence and never negative |
+| No `gl_FragCoord`: the soft shadow in [`shadowmap_pars_fragment`](https://github.com/mrdoob/three.js/blob/r187/src/renderers/shaders/ShaderChunk/shadowmap_pars_fragment.glsl.js) turns its five samples by `rand( vViewPosition.xy / vViewPosition.z )` | 9 | another dither pattern of the same grain |
+| No `vDirectionalShadowCoord`: the shadow matrix is a uniform, and [`lights_fragment_begin`](https://github.com/mrdoob/three.js/blob/r187/src/renderers/shaders/ShaderChunk/lights_fragment_begin.glsl.js) works the coordinate out from the view position and the normal | 8 | the same coordinate, worked out at the pixel |
+
+What is left is 5 `vec4` (`vMats`, `vRest`, `vRestN`, `vRestT`, `vVein`), 3 `vec3` (`vViewPosition`,
+`vNormal`, `vTangent`) and the two single numbers: 8 rows with 31 of the 32 components taken, so the
+coat has room for one more single number and for nothing else. `gl_FrontFacing` stays: a draft that
+took the facing from the view position and the normal was not needed.
+
+**The dither is seeded by a hash, not by three.js's noise.** three.js turns the samples by
+interleaved gradient noise of the pixel's position. That noise is made for steps of one whole pixel:
+on a step that makes 3.556 times the step a whole number, it gives one value all along a row. A seed
+made from the view position's ratio steps by an amount that depends on the canvas's height, which
+the window and the adaptive resolution change. A draft multiplied the ratio by 2,000, and its rows
+would have repeated at heights near 612, 700, 816, 979, 1,224, 1,632 and 2,449 px. That was worked
+out from the noise's formula and not seen: at 960×540 the draft measured like the final build.
+three.js's `rand` multiplies a sine by 43,758 before it takes the fraction. With the camera's 38°
+field of view, one pixel's step moves that product by up to about 180 sideways and 1,100 up and down
+on a canvas 2,160 px high, and by more on a smaller one.
+
+**In Firefox 162 with resist fingerprinting all 48 programs link, the coat's two among them, and no
+notice is raised.** The frame shows the chestnut coat with the blaze and the sock. By rows: one
+program with 0, 16 with 1, 2 with 2, 7 with 4, 4 with 5, 4 with 6, 6 with 7 and 8 with 8, the same on
+`low` and `high`, and the same where the browser reports the real limit: the page no longer builds a
+different coat at a small limit.
+
+**Where the limit is the real one, under 0.6 % of a close-up's pixels change, along the dithered
+edge of the horse's own shadow.** The build before the change (`grass-8-rows`, `c7c198d`) against
+the build after it, in Chromium at 960×540, the horse standing, film grain off, hair hidden and
+flies off (`?quality=high&sim=1.5&gait=0&cam=cinematic&freeze&still&flies=0`). A pixel differs if any
+channel does; the differences are in steps of 255:
+
+| View | Pixels that differ | By more than 2 | By more than 8 | Largest | The same build twice |
+|---|---|---|---|---|---|
+| Whole horse, standing | 0.034 % | 0.008 % | 0 % | 7 | identical |
+| Shoulder and barrel (`shot=6`) | 0.357 % | 0.173 % | 0.017 % | 21 | identical |
+| Hindquarters, `sweat=0.5` (`shot=8`) | 0.515 % | 0.198 % | 0.021 % | 22 | identical |
+| Fore legs and hooves, `dirt=0.6` (`shot=7`) | 0.214 % | 0.070 % | 0.002 % | 12 | identical |
+| Eye (`shot=5`) | 2.511 % | 0.341 % | 0.145 % | 65 | 3.238 % differ, 1.101 % by more than 2, largest 65 |
+
+The pixels that differ do so by 1.9 to 3.2 steps on average. Enlarged crops of the shoulder and the
+hindquarters show the shadow's edge with the same shape and grain before and after, and no bands.
+The eye view does not repeat on one build, so its row says nothing either way. The smoke test's two
+frames match their unchanged baselines (mean difference 0.51 and 0.48 of 255, limit 2). The page's
+JavaScript is 253.4 kB of 254.0 kB, from 253.3 kB.
+
+**What keeps it so.** The fourth pass of the smoke test now also fails if the coat's program is not
+among those counted (it is the only one with the varying `vVein`). Each of the three changed chunks
+replaces words of three.js r187. If a later three.js words one differently, the replacement does
+nothing and the varying is back: with the bitangent's replacement made not to match, the coat's two
+programs were counted at 9 rows. The one replacement that leaves no varying behind is the shadow
+coordinate's in `lights_fragment_begin`; without it the shader names a varying that is no longer
+declared and cannot compile, which was not tried.
+
+**Not measured.** The cost of the two matrix products and the cross product per pixel of the coat,
+the dither's look on a real graphics card and at 4K, and the page in LibreWolf, Mullvad Browser and
+Tor Browser.
 
 ## Conclusion
 
