@@ -347,7 +347,7 @@ const state = {
 applyExposure();
 const SLOWMO_STEPS = [1, 2, 4, 8, 16];
 
-const horse = new Horse(baked, { coat: state.coat, plain: support.spoofedLimits });
+const horse = new Horse(baked, { coat: state.coat });
 if (params.has('lbs')) horse.setLbs(true); // ?lbs: linear blend skinning, for comparison
 scene.add(horse.group);
 const loco = new Locomotion(horse);
@@ -374,7 +374,7 @@ let simDt = 0;
 const perf = new PerfStats(renderer, {
   getScene: () => ({
     quality: (autoQuality ? `${quality} (auto)` : quality) + (adaptive.scale < 1 ? ` · ${Math.round(adaptive.scale * 100)} % res` : ''),
-    browser: `${support.browser}${touch.shown ? ' · touch' : ''}${support.spoofedLimits ? ' · plain coat' : ''}`,
+    browser: `${support.browser}${touch.shown ? ' · touch' : ''}${support.spoofedLimits ? ' · smallest limits' : ''}`,
     vertices: horse.geometry.attributes.position.count,
     strands: state.hair ? hair.strandsDrawn || hair.strandCount : 0, // drawn, after the level of detail
     strandsAll: hair.strandCount,
