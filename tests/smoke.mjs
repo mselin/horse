@@ -23,8 +23,9 @@
 //      "faster" takes over from the demo tour. It bakes the mesh in its worker
 //      (?bakefile=0), then a reload loads it from the cache (IndexedDB);
 //   4. a browser that reports the smallest limits, as Firefox does with
-//      resist fingerprinting on, gets the whole scene: every shader program
-//      the page builds fits in the 8 rows of varyings such a browser allows.
+//      resist fingerprinting on, gets the whole scene, the horse's coat with
+//      its markings included: every shader program the page builds fits in
+//      the 8 rows of varyings such a browser allows.
 // Each pass leaves a screenshot in smoke-screenshots/ (1-no-webgl2.png,
 // 2-computer.png, 3-phone.png, 4-smallest-limits.png; a pass that throws
 // leaves <name>-failed.png). CI keeps them as the run's "smoke-screenshots"
@@ -211,8 +212,9 @@ try {
   await ctx.close();
   ctx = null;
 
-  // 4. the smallest limits: the page takes the plain coat for it, raises no
-  // notice, and no program needs more rows of varyings than the limit
+  // 4. the smallest limits: the page raises no notice, and no program needs
+  // more rows of varyings than the limit. The coat's program has to be among
+  // those counted: vVein is a varying that only it has (src/horse/coat.js).
   const small = await freshPage('smallest limits', '4-smallest-limits');
   await small.addInitScript(smallestLimits, SMALLEST_VARYING_ROWS);
   await small.goto(`${BASE}?quality=low&nodemo&still`);
@@ -228,6 +230,7 @@ try {
   if (!built.spoofed) errors.push('smallest limits: the page did not see the limit it was told');
   if (built.notice) errors.push('smallest limits: the page raised a notice');
   if (!counted.length) errors.push('smallest limits: no shader program was seen');
+  if (!counted.some((c) => c.varyings.some((v) => v.name === 'vVein'))) errors.push("smallest limits: the coat's program was not among those counted");
   for (const { rows, varyings } of counted) {
     if (rows <= SMALLEST_VARYING_ROWS) continue;
     const list = varyings.map((v) => `${v.type} ${v.name}`).join(', ');
