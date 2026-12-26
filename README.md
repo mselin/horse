@@ -466,6 +466,7 @@ scripts run, on the Node version in `.nvmrc`:
 | --- | --- |
 | Site checks | HTML against the standard, with html-validate (pinned in the lockfile); `npm audit signatures` checks every installed package's npm registry signature and, where published, its provenance |
 | Build and browser smoke test | `npm run test:motion` and `npm run test:adaptive`, then `npm run build`, `npm run test:size` and `npm run test:smoke`. **The size check** fails if the gzipped JavaScript or CSS, or the largest baked mesh, outgrows the budget in `tools/size-check.mjs`; raise it on purpose in the pull request that needs it. **The motion check** drives the locomotion headless through every gait, turns and a halt, and fails on reach error, planted-hoof slip, trunk acceleration spikes, NaNs, a horse that doesn't settle, or a canter on a left turn that isn't on the left lead, or if a minute standing among flies brings no swish, skin twitch, stomp or turn to the flank; then **the freeform check** leaves the horse in freeform for 20 simulated minutes (seeded) and fails on a NaN, a hoof over 30 cm from its target, or a mood or action that never came up, and runs again with random gaits every 5–60 s, where it fails on a gait that never came up or a gait change more than 0.5 s early or 10 s late. **The adaptive resolution check** (`tools/adaptive-check.mjs`) runs `src/adaptive.js` against simulated devices (a fast one, a slow graphics card, one at about a frame a second, a 30 fps cap, a busy main thread, a 120 Hz screen, a hidden tab, loads that rise, fall and swing) and fails if one ends up at the wrong resolution or never settles. **The smoke test** loads the built site in headless Chromium with software WebGL three times: without WebGL 2, where the loader must say why; on a computer, where the horse must come from the baked file, canters, renders a frame and checks that the Gait dropdown shows the canter and no touch controls are shown; and as a phone (Pixel 7), which must start at low quality with the on-screen controls, and a tap on faster must take over from the demo tour; it bakes the horse in its worker (`?bakefile=0`), and a reload must load it from IndexedDB. It fails on any page or console error, on any Content-Security-Policy violation, and if the built page carries no policy. **Its frames** from the computer and the phone, without the HUD, panel and touch controls, are compared with `tests/baselines/*.png` after averaging 4×4 (phone 8×8) pixel blocks: a frame fails if its mean difference is above 2 of 255, or more than 2 % of its cells differ by more than 8, or more than 0.5 % by more than 24; film grain, an ear flick and grass in the wind stay well under that, a coat 12 levels lighter does not. A frame that fails leaves `<name>-candidate.png` and `<name>-diff.png` with the screenshots. **Its screenshots**, one per pass (and one from a pass that failed), are kept with every run, pass or fail, as the `smoke-screenshots` artifact for 14 days: open the run's Summary page to see the frame a pull request renders |
+| Guard checks | The guardrails for coding agents (below): shellcheck on the hooks and tools, their own tests (`tools/test-kit`), `make check-fast`, and the gates on what the change adds to the JavaScript in `src/`, `tools/` and `tests/` (no duplicated code, unused code, new function over the complexity limit, unapproved suppression comment, or helper file outside the agreed directories). On a pull request also: it changes the acceptance tests and specs or the rest, not both; a commit made in a role stays in that role's lane; and a notice when it touches a guardrail, which the owner then merges |
 | All checks passed | Succeeds only if every job above did. Merging requires it, and the ruleset also still requires Build and browser smoke test by name |
 | Publish the horse | On `main` only, after all checks pass: deploys with GitHub Pages, to https://mselin.github.io/horse/, the very `dist/` the smoke test loaded. The job only deploys (no checkout, no npm), so no dependency code runs where a Pages token can be minted |
 
@@ -485,6 +486,26 @@ straight to `main`, force-pushing and deleting the branch are blocked for
 everyone except repository admins: the ruleset lets admins bypass it, so for
 them these rules are a convention, not a guarantee. Closing that gap is owner
 action O3 in [docs/IMPROVEMENTS.md](docs/IMPROVEMENTS.md).
+
+The same checks run locally as `make` targets: `make check-fast` (seconds, no
+network: the syntax of every module, the gait and adaptive-resolution checks,
+the acceptance tests once a spec has any, and the gates whose analyzer is
+installed), `make test`, `make check-full` (adds the HTML validator,
+shellcheck, the tests of the hooks and tools, and the build with its size
+budget) and `make smoke`. `make gates-tools` installs the gates' two
+analyzers, jscpd and Fallow, at the versions in the `Makefile`.
+
+[AGENTS.md](AGENTS.md) holds the working agreements for coding agents (Claude
+Code reads it through `CLAUDE.md`), and `.claude/rules/` how the source and
+the tests are written. `.claude/settings.json` and `.codex/` wire hooks to
+those `make` targets: a check of each file after an edit, `make check-fast`
+before a session stops, and a guard that keeps each of the three roles in
+`.claude/agents/` (test author, implementer, reviewer) to its own files. The
+hooks help a session, they do not hold it: an agent session can be started
+without them, so everything that has to hold is checked again by **Guard
+checks**. `tools/blast-radius origin/main...HEAD` prints `high` for a change
+to a guardrail or to the acceptance tests and specs (the paths are in
+`.blast-radius-critical`).
 
 The built page carries a Content-Security-Policy and a referrer policy in
 `<meta>` tags, because GitHub Pages cannot send headers. `vite.config.js`

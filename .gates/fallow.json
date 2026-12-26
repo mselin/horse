@@ -1,0 +1,5 @@
+{
+  "entry": ["src/preview.js", "tools/*.mjs", "tests/*.mjs"],
+  "duplication": { "enabled": false },
+  "health": { "maxCyclomatic": 20, "maxCognitive": 15, "maxCrap": 100000 }
+}

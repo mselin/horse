@@ -1,0 +1,51 @@
+# Codex permission profiles for the kit's roles. The OS sandbox enforces them
+# for every command Codex runs, so they also hold against scripts and shell tricks.
+# Loaded only when the project is trusted. Do not pass --sandbox: that switches
+# Codex to its older sandbox settings and these profiles are ignored.
+
+# Interactive sessions. tools/ticket selects a role profile per run.
+default_permissions = ":workspace"
+
+[permissions.test-author]
+description = "Writes tests only."
+extends = ":read-only"
+
+[permissions.test-author.filesystem]
+":tmpdir" = "write"
+":slash_tmp" = "write"
+
+[permissions.test-author.filesystem.":workspace_roots"]
+"tests" = "write"
+
+[permissions.implementer]
+description = "Writes code. The oracle and the guardrails stay read-only."
+extends = ":workspace"
+
+# The same paths as .blast-radius-critical and the ask rules in .claude/settings.json;
+# tools/test-kit checks that the three agree.
+[permissions.implementer.filesystem.":workspace_roots"]
+"tests/acceptance" = "read"
+"specs" = "read"
+"AGENTS.md" = "read"
+"CLAUDE.md" = "read"
+".claude" = "read"
+".gates" = "read"
+".github/workflows" = "read"
+".github/dependabot.yml" = "read"
+"Makefile" = "read"
+".blast-radius-critical" = "read"
+".htmlvalidate.json" = "read"
+"package.json" = "read"
+"tools/gates" = "read"
+"tools/hooks" = "read"
+"tools/blast-radius" = "read"
+"tools/hotspots" = "read"
+"tools/lint-file" = "read"
+"tools/oracle-guard-ci" = "read"
+"tools/path-guard-ci" = "read"
+"tools/test-kit" = "read"
+"tools/ticket" = "read"
+"tools/ticket.settings.json" = "read"
+"tools/size-check.mjs" = "read"
+
+# The reviewer uses the built-in ":read-only" profile.
