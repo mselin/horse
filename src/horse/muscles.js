@@ -30,7 +30,7 @@
 // docs/research/muscles.md, part C.
 
 // The groups, each with the anatomy nodes (anatomy.js, by name) that shape it.
-export const MUSCLE_GROUPS = [
+const MUSCLE_GROUPS = [
   ['longissimus', ['longissimus']],
   ['gluteal', ['gluteal']],
   ['hamstring', ['bicepsFemoris', 'semitendinosus']],
@@ -51,10 +51,12 @@ export function muscleOf(name) {
 // (s) or swing (w) progress, 0..1 each, wrapping from swing into stance. From
 // EMG: the triceps from late swing into mid stance (Tokuriki 1989), the
 // shoulder muscles in early to mid stance (Aoki/Tokuriki 1984), the middle
-// gluteal and the hamstrings through stance, driving the limb back. Reasoned
-// from what each muscle does: the pectorals retract the fore in late stance,
-// the brachiocephalicus protracts it from lift-off into early swing, and the
+// gluteal through stance (UCLan 2023). From the gallop footage: the
+// hamstrings through stance, driving the limb back. Reasoned from what each
+// muscle does: the pectorals retract the fore in late stance, the
+// brachiocephalicus protracts it from lift-off into early swing, and the
 // hamstrings and quadriceps brace the hind from late swing.
+// docs/research/muscles.md has the table of windows and sources.
 const WINDOWS = [
   null, // longissimus: from the back's bend and extension, see below
   [['w', 0.85], ['s', 0.7]], // gluteal

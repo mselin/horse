@@ -27,6 +27,7 @@ import { gzipSync, gunzipSync } from 'node:zlib';
 import { Worker, isMainThread, workerData, parentPort } from 'node:worker_threads';
 import { bakeHorse } from '../src/horse/bake.js';
 import { sculptKey, FIELDS } from '../src/horse/cache.js';
+import { HORSE_NODES } from '../src/horse/anatomy.js';
 import { CELL, bakeFile, encodeBake, decodeBake } from '../src/horse/bakefile.js';
 
 // Where bake/ goes, and where the hash of the bake's code is kept from one
@@ -71,6 +72,14 @@ if (isMainThread) {
   const force = process.argv.includes('--force') || stamp !== code;
   if (force && !process.argv.includes('--force')) console.log('bake: the bake code changed (or no record of it): baking every quality');
   mkdirSync(`${DIR}/bake`, { recursive: true });
+  // The key of a mesh is made of each node's def (sculptKey). A node without
+  // one could change and keep the key, and a browser that holds the old mesh
+  // under it would go on drawing that: the trunk did until 2026-12-26.
+  const keyless = HORSE_NODES.filter((n) => !n.def).map((n) => n.name);
+  if (keyless.length) {
+    console.error(`bake: no def on ${keyless.join(', ')}: the key of the mesh would not follow a change to it (anatomy.js)`);
+    process.exit(1);
+  }
   // The files the page can ask for: one for each quality, named by the sculpt
   // key and the format. Any other file in the directory goes.
   const want = Object.entries(CELL).map(([q, cell]) => ({ q, cell, file: bakeFile(sculptKey(cell)) }));

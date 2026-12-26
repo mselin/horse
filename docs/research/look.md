@@ -12,6 +12,11 @@ A note on sources: in this session, WebFetch could not reach `users.cs.utah.edu`
 
 ### Current state (code read; all paths are under `src/horse/` unless noted)
 
+This section is the code as it was read at ebd099e. Two of its statements no longer hold (checked on 2026-12-26), and the status lines of the proposals further down say what was built since:
+
+- The body has a depth material of its own (`createCoatDepthMaterial` in `coat.js`, set in `Horse.js`). It skins as the coat does and carries the jiggle. The muscles' swelling, the twitch, the nostrils' flare and the jaw are still not in the shadow pass.
+- The coat has two hair lobes on top of its GGX lobe, a white R and a TRT tinted by the coat (`COAT_LIGHT` in `coat.js`; proposal 4).
+
 **Mesh and attributes**
 - The body is a Surface Nets bake of an SDF: a lofted trunk plus about 150 ellipsoids and round cones, joined with a polynomial smooth min (`sdf.js:12-20`).
 - Cell size is 12 mm on `low`, 9 mm on medium and 7.5 mm on high (`src/main.js:40-42`). The head is meshed at about 0.36× the cell and stitched in (`bake.js:17-40`).

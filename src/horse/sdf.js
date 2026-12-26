@@ -28,14 +28,14 @@
 // allows for that: it divides a value by the field's slope (mesher.js).
 //
 // The order: vectors, the first two primitives, the field and the smooth
-// minimum it combines with, then the loft and the torus, and last the two ways
-// to give a primitive its orientation.
+// minimum it combines with, then the loft, and last the two ways to give a
+// primitive its orientation.
 
 const DEG = Math.PI / 180;
 
 // Vectors are plain arrays [x, y, z]. The primitives and the sculpt
 // (anatomy.js) share these few operations.
-export const len = (v) => Math.hypot(v[0], v[1], v[2]);
+const len = (v) => Math.hypot(v[0], v[1], v[2]);
 export const norm = (v) => {
   const l = len(v) || 1;
   return [v[0] / l, v[1] / l, v[2] / l];
@@ -57,8 +57,7 @@ export const dot = (a, b) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
 //   param(x,y,z) -> 0..1 position along the primitive's main axis (for bone
 //                   blending)
 //   bc, br       -> bounding sphere centre / radius
-// A node's prim is any of them: the two here, and Loft and Torus below the
-// field.
+// A node's prim is any of them: the two here, and Loft below the field.
 // ---------------------------------------------------------------------------
 
 // An ellipsoid: centre c, radii r along its own axes (metres), orientation m.
@@ -285,7 +284,7 @@ export class Field {
 // b differ by less than k the result lies below both, by k / 4 where they are
 // equal, so two forms run into each other and do not meet in a crease. k is in
 // metres, like the distances. k <= 0 gives the plain minimum.
-export function smin(a, b, k) {
+function smin(a, b, k) {
   if (k <= 0) return a < b ? a : b;
   const h = Math.max(k - Math.abs(a - b), 0) / k;
   return (a < b ? a : b) - h * h * k * 0.25;
@@ -293,7 +292,7 @@ export function smin(a, b, k) {
 
 // The smooth intersection, by the same blend. Field carves b out of a with
 // smax(a, -b, k).
-export function smax(a, b, k) {
+function smax(a, b, k) {
   return -smin(-a, -b, k);
 }
 
@@ -353,35 +352,6 @@ export class Loft {
   }
 }
 
-// Elliptical torus (ring), the shape for a rolled eyelid rim around the
-// eyeball. Nothing builds one: anatomy.js imports the other three primitives.
-// Local frame: x/y span the ring plane (y squashed by `yScale`), z is the ring
-// axis (gaze direction). m: row-major local->world basis.
-export class Torus {
-  constructor(c, m, R, r, yScale = 1) {
-    this.c = c;
-    this.m = m;
-    this.R = R;
-    this.r = r;
-    this.ys = yScale;
-    this.bc = c;
-    this.br = R + r;
-    this.axis = [m[0], m[3], m[6]];
-  }
-  eval(x, y, z) {
-    const m = this.m;
-    const dx = x - this.c[0], dy = y - this.c[1], dz = z - this.c[2];
-    const lx = m[0] * dx + m[3] * dy + m[6] * dz;
-    const ly = (m[1] * dx + m[4] * dy + m[7] * dz) / this.ys;
-    const lz = m[2] * dx + m[5] * dy + m[8] * dz;
-    const qx = Math.hypot(lx, ly) - this.R;
-    return (Math.hypot(qx, lz) - this.r) * Math.min(1, this.ys);
-  }
-  param(x, y, z) {
-    return 0.5;
-  }
-}
-
 // ---------------------------------------------------------------------------
 // Orientation. A primitive takes a row-major 3x3 matrix from its own frame to
 // the world. anatomy.js makes one from Euler angles, or from the direction the
@@ -403,7 +373,7 @@ export function eulerMatrix(rx = 0, ry = 0, rz = 0) {
 }
 
 // The product a * b of two row-major 3x3 matrices.
-export function mul3(a, b) {
+function mul3(a, b) {
   const r = new Array(9);
   for (let i = 0; i < 3; i++)
     for (let j = 0; j < 3; j++)

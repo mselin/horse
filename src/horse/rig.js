@@ -41,9 +41,6 @@
 
 const DEG = Math.PI / 180;
 
-// metres: the Thoroughbred target in docs/RESOURCES.md
-export const WITHERS_HEIGHT = 1.63;
-
 // ---------------------------------------------------------------------------
 // Head frame. The head is sculpted in its own 2D frame: `a` runs from the poll
 // along the face toward the muzzle, `b` runs from the face line toward the
@@ -193,7 +190,7 @@ const mirror = (p) => [p[0], p[1], -p[2]];
 // the lumbar and the pelvis. A fore leg is a chain of six bones from the
 // scapula, a hind leg one of five from the femur.
 // ---------------------------------------------------------------------------
-export function buildBoneDefs() {
+function buildBoneDefs() {
   const bones = [];
   const add = (name, parent, pos) => bones.push({ name, parent, pos });
   add('root', null, [0, 0, 0]);

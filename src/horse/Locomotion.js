@@ -230,7 +230,6 @@ class Leg {
     this.stance = true;
     this.hold = false;
     this.toe = new THREE.Vector3(); // planted toe (world)
-    this.liftCoffin = new THREE.Vector3();
     this.liftRel = new THREE.Vector3(); // lift-off coffin in the root (heading) frame
     this.landRel = new THREE.Vector3(); // planned landing coffin in the root frame
     this.liftPitch = 0;
@@ -254,7 +253,6 @@ export class Locomotion {
   // `horse` needs two things: `bones`, the skeleton's bones by name, and
   // `group`, the object that places the horse in the world.
   constructor(horse) {
-    this.horse = horse;
     this.bones = horse.bones;
     this.root = horse.group; // world placement
     this.legs = LEGS.map((n) => new Leg(n, horse.bones));
@@ -406,7 +404,7 @@ export class Locomotion {
     else if (idx > 0 && v < GAIT_DOWN[this.gaitName]) name = GAIT_ORDER[idx - 1];
     if (this.forcedGait) name = this.forcedGait;
     if (name !== this.gaitName) {
-      this.prevGait = { ...this.params, duty: { ...this.params.duty }, dutyFast: { ...this.params.dutyFast }, phase: { ...this.params.phase }, swingH: { ...this.params.swingH }, stanceShift: { ...this.params.stanceShift } };
+      this.prevGait = { ...this.params, duty: { ...this.params.duty }, dutyFast: { ...this.params.dutyFast }, swingH: { ...this.params.swingH }, stanceShift: { ...this.params.stanceShift } };
       // striking off into canter or gallop from a symmetric gait
       this.strikeOff = GAITS[name].rockPeak !== undefined && GAITS[this.gaitName].rockPeak === undefined;
       this.gaitName = name;
@@ -646,7 +644,6 @@ export class Locomotion {
           leg.hold = stopping && leg.neutralDist < 0.07;
           if (!leg.hold) {
             leg.stance = false;
-            leg.liftCoffin.copy(leg.coffinTarget);
             leg.liftRel.copy(leg.coffinTarget);
             this.root.worldToLocal(leg.liftRel);
             leg.liftPitch = leg.hoofPitch;
@@ -955,7 +952,7 @@ export class Locomotion {
         leg.hoofPitch = hoofAbs;
       }
 
-      this.solveLeg(leg, p, hoofAbs, blendRel);
+      this.solveLeg(leg, p, hoofAbs, blendRel, dt);
     }
   }
 
@@ -967,8 +964,8 @@ export class Locomotion {
   // the elbow or the stifle down to the coffin joint, shaped by the distal
   // angles. The hoof is last: `hoofAbs` is its pitch in the world, and
   // `blendRel` (0-1) blends that toward the swing's flexion at the coffin
-  // joint.
-  solveLeg(leg, p, hoofAbs, blendRel) {
+  // joint. `dt` is the frame's time step (s), for the scapula's spring.
+  solveLeg(leg, p, hoofAbs, blendRel, dt) {
     leg.parent.updateWorldMatrix(true, false);
     _m.copy(leg.parent.matrixWorld).invert();
     const T = _v.copy(leg.coffinTarget).applyMatrix4(_m);
@@ -1007,7 +1004,7 @@ export class Locomotion {
       let carpus = st ? -0.8 * leg.stomp : -p.carpusFlex * sbump(w, 0.42);
       if (air > 0) carpus += (aj.bend - carpus) * air;
       const dxN = T.x - leg.restCoffinLocal.x;
-      const scap = leg.scap.step(clamp((p.scap * dxN) / 0.65, -0.4, 0.45), 1 / 60, 6, 0.9);
+      const scap = leg.scap.step(clamp((p.scap * dxN) / 0.65, -0.4, 0.45), dt, 6, 0.9);
       const A0 = scap;
       const [v0, v1, v2, v3, v4] = V;
       const Sx = P[0][0] + v0[0] * Math.cos(A0) - v0[1] * Math.sin(A0);

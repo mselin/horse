@@ -301,10 +301,12 @@ function comb(c, i) {
   const eo = CREACH * (0.96 - 0.22 * wNoise(wx * 0.05 + 3.7, wz * 0.05 + 3.7)), ob = 0.2 * CREACH;
   const dens = sstep(0.15, 0.5, wFbm3(wx * 0.08, wz * 0.08));
   const outer = (1 - sstep(eo - ob, eo, dcam)) * (1 - sstep(0.88, 0.98, cheb / RC));
+  const wrap = (0.93 + 0.05 * isst(rr)) * RC - cheb;
   const t = {
     'take-over': ramp(dcam - (er - eb + Math.max(eb * isst(rr), hf)), B),
     'outer end': fadeAt(eo - ob + Math.min(ob * isst(1 - rr), ob - hf), dcam),
-    'tile wrap': ramp((0.93 + 0.05 * isst(rr)) * RC - cheb, 0.05 * RC),
+    // the shader starts this fade at its edge, where ramp() would centre it there
+    'tile wrap': HARD ? ramp(wrap, 1) : clamp01(wrap / (0.05 * RC)),
     'steep view': ramp(0.12 + 0.13 * isst(1 - rr) - c.P[1] / Math.max(dcam, 0.5), 0.03),
   };
   const s = fract(rnd * 29.7) <= 0.2 + 0.8 * dens ? Math.min(...Object.values(t)) : 0;

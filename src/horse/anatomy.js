@@ -183,8 +183,12 @@ const trunkHair = [-1, -0.22, 0];
     [-0.86, 1.505, 1.32, 1.15, 0.165],
     [-0.95, 1.43, 1.32, 1.2, 0.085],
   ].map(([x, top, mid, bot, hw]) => ({ x, top, mid, bot, hw }));
-  // the one Loft: ell and cone do not make one, so it is made and pushed here
-  const n = makeNode(new Loft(ST), { k: 0.06, bone: SPINE_CHAIN, hair: trunkHair, name: 'trunk' });
+  // the one Loft: ell and cone do not make one, so it is made and pushed here,
+  // with its def as theirs (sculptKey in cache.js): without one a change to
+  // the stations left the baked mesh's key as it was
+  const o = { k: 0.06, bone: SPINE_CHAIN, hair: trunkHair, name: 'trunk' };
+  const n = makeNode(new Loft(ST), o);
+  n.def = { type: 'loft', st: ST, o };
   nodes.push(n);
 }
 // Withers ridge (thoracic spinous processes)
@@ -657,7 +661,6 @@ nodes.sort((a, b) => a.stage - b.stage);
 // The sculpt as bake.js and cache.js take it.
 export const HORSE_NODES = nodes;
 export const NUM_BONES = NB;
-export { MAT };
 
 // ===========================================================================
 //  SUPERFICIAL VEINS (right side; mirrored). Control points are rough – the

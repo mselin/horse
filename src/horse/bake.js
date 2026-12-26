@@ -43,18 +43,18 @@ import { BONE_INDEX } from './rig.js';
 
 // The box that is meshed for the whole horse (m). It starts 1 cm under the
 // ground plane, at which bakeHorse cuts the field (clipY).
-export const BOUNDS_MIN = [-1.14, -0.01, -0.37];
-export const BOUNDS_MAX = [1.62, 2.36, 0.37];
+const BOUNDS_MIN = [-1.14, -0.01, -0.37];
+const BOUNDS_MAX = [1.62, 2.36, 0.37];
 // The head (rest pose, ears included) is meshed separately with a finer cell,
 // so the nostrils, lips and eyelids hold their shape at every quality level,
 // and joined to the body at the plane x = HEAD_CUT_X across the upper neck
 // (a single convex cross-section there). The head's box (m) starts 3 cm
 // behind the plane. Its cell is HEAD_CELL_SCALE of the body's: 3 to 4.3 mm at
 // the three qualities (README, "How it works", 3).
-export const HEAD_CUT_X = 1.0;
-export const HEAD_BOX_MAX = [1.4, 2.25, 0.16];
-export const HEAD_BOX_MIN = [HEAD_CUT_X - 0.03, 1.4, -0.16];
-export const HEAD_CELL_SCALE = 0.36; // never finer than 3 mm
+const HEAD_CUT_X = 1.0;
+const HEAD_BOX_MAX = [1.4, 2.25, 0.16];
+const HEAD_BOX_MIN = [HEAD_CUT_X - 0.03, 1.4, -0.16];
+const HEAD_CELL_SCALE = 0.36; // never finer than 3 mm
 
 // The muscle map's constants (muscleAttr). docs/research/muscles.md, part C,
 // has the rest.
@@ -493,7 +493,7 @@ function muscleAttr(MUS, P, N, adj, V) {
 // vertex visits only the clusters that carry each of its pairs. A vertex with
 // one bone keeps p* at its position (any p* gives it the same result).
 // docs/research/look.md #1 has the counts and the times.
-export function centresOfRotation(P, I, SI, SW, V) {
+function centresOfRotation(P, I, SI, SW, V) {
   // STEP: the clusters' weight steps to 1. SIG2: sigma squared. CUT: past it
   // exp(-d^2/sigma^2) is under e^-12 and is left out. MIN: a weight of that or
   // less does not make a bone one of the vertex's. The keys pack a bone and a
