@@ -73,7 +73,7 @@
 
 import * as THREE from 'three';
 import { HEAD, headPt, BONE_DEFS } from './rig.js';
-import { NOSTRIL } from './anatomy.js';
+import { NOSTRIL } from './sculpt.const.js';
 import { corShader } from './cor.js';
 import { JAW_GLSL } from './jaw.js';
 

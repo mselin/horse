@@ -4,19 +4,23 @@
 //
 // What it is for. Vite needs little telling to build this page: the settings
 // are the few lines of the export. Most of this module is the page's
-// Content-Security-Policy, which a plugin writes into the built page.
+// Content-Security-Policy, which a plugin writes into the built page. Two
+// smaller plugins keep the sculpt out of the page's script.
 //
 // How it is run. Vite loads it for `npm run dev`, `npm run build` and
 // `npm run preview`.
 //
 // The idea. The policy is a table, CSP below. The plugin adds to it the hashes
 // of the inline scripts in index.html, which it works out from the HTML as
-// built, and writes the result into the page.
+// built, and writes the result into the page. A module named *.const.js is
+// run here, in the build, and the page gets what it exports as literals.
 //
 // What it leaves out. The horse's mesh is baked before Vite runs
 // (tools/bake.mjs, in `npm run build`). preview.html is a development page:
 // the dev server serves it, and the build does not take it in.
 import { createHash } from 'node:crypto';
+import { pathToFileURL } from 'node:url';
+import { isDeepStrictEqual } from 'node:util';
 import { defineConfig } from 'vite';
 
 // Content-Security-Policy and referrer policy for the built page. GitHub
@@ -42,7 +46,7 @@ const CSP = {
 
 export default defineConfig({
   base: './',
-  plugins: [cspMeta()],
+  plugins: [cspMeta(), constModules(), sculptStaysOut()],
   build: {
     target: 'es2022',
     rolldownOptions: {
@@ -51,7 +55,8 @@ export default defineConfig({
       },
     },
   },
-  worker: { format: 'es' },
+  // a worker is a build of its own, with its own plugins
+  worker: { format: 'es', plugins: () => [constModules()] },
   server: { host: '127.0.0.1', port: 5173 },
 });
 
@@ -78,6 +83,47 @@ function cspMeta() {
             `\n    <meta name="referrer" content="strict-origin-when-cross-origin" />`,
         );
       },
+    },
+  };
+}
+
+// Runs each module named *.const.js and gives the build its exports as
+// literals in the module's place, so what the module imports to work them out
+// stays out of the page (src/horse/sculpt.const.js). An export that JSON does
+// not carry whole, a function or a typed array or NaN, stops the build. The
+// dev server has no such step and serves the module as it stands.
+function constModules() {
+  return {
+    name: 'const-modules',
+    apply: 'build',
+    async load(id) {
+      if (!id.endsWith('.const.js')) return null;
+      const made = await import(pathToFileURL(id).href);
+      return Object.entries(made)
+        .map(([name, value]) => {
+          const text = JSON.stringify(value);
+          if (text === undefined || !isDeepStrictEqual(JSON.parse(text), value)) throw new Error(`const-modules: ${name} of ${id} is not a value JSON carries whole`);
+          return `export const ${name} = ${text};`;
+        })
+        .join('\n');
+    },
+  };
+}
+
+// Stops the build when the sculpt, the field that evaluates it or the bake is
+// in the page's own script again. They belong to the worker, which is a build
+// of its own and does not pass here. The size budget alone would let 8 kB
+// back in while it has the room (docs/research/render-perf.md, P1).
+function sculptStaysOut() {
+  const BAKE_ONLY = /\/src\/horse\/(anatomy|sdf|bake)\.js$/;
+  return {
+    name: 'sculpt-stays-out',
+    apply: 'build',
+    generateBundle(options, bundle) {
+      for (const chunk of Object.values(bundle)) {
+        const found = chunk.type === 'chunk' && chunk.moduleIds.find((id) => BAKE_ONLY.test(id));
+        if (found) this.error(`${found} is in the page's script (${chunk.fileName}): the page takes what it needs of the sculpt from src/horse/sculpt.const.js`);
+      }
     },
   };
 }

@@ -72,7 +72,7 @@ if (isMainThread) {
   const force = process.argv.includes('--force') || stamp !== code;
   if (force && !process.argv.includes('--force')) console.log('bake: the bake code changed (or no record of it): baking every quality');
   mkdirSync(`${DIR}/bake`, { recursive: true });
-  // The key of a mesh is made of each node's def (sculptKey). A node without
+  // The key of a mesh is made of each node's def (sculpt.const.js). A node without
   // one could change and keep the key, and a browser that holds the old mesh
   // under it would go on drawing that: the trunk did until 2026-12-26.
   const keyless = HORSE_NODES.filter((n) => !n.def).map((n) => n.name);

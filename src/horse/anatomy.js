@@ -11,10 +11,10 @@
 //
 // How it is loaded. It is a data module built when it loads: its top-level
 // statements run once, in order, and push the nodes onto the list. bake.js
-// imports the nodes, the veins and the whorl to bake them. cache.js imports
-// the same three to hash them into the key of the baked mesh. coat.js imports
-// NOSTRIL for the breathing flare. cache.js and coat.js load with the page,
-// so the list is built on the main thread as well as where the bake runs.
+// imports the nodes, the veins and the whorl to bake them. sculpt.const.js
+// imports the same three to hash them into the sculpt's name, and NOSTRIL for
+// the breathing flare in coat.js. The build runs that module itself, so in
+// the built page the list is made only where the bake runs, in the worker.
 //
 // The idea. A node is a piece of anatomy, so it says more than its shape.
 // Every node carries
@@ -184,7 +184,7 @@ const trunkHair = [-1, -0.22, 0];
     [-0.95, 1.43, 1.32, 1.2, 0.085],
   ].map(([x, top, mid, bot, hw]) => ({ x, top, mid, bot, hw }));
   // the one Loft: ell and cone do not make one, so it is made and pushed here,
-  // with its def as theirs (sculptKey in cache.js): without one a change to
+  // with its def as theirs (SCULPT in sculpt.const.js): without one a change to
   // the stations left the baked mesh's key as it was
   const o = { k: 0.06, bone: SPINE_CHAIN, hair: trunkHair, name: 'trunk' };
   const n = makeNode(new Loft(ST), o);
@@ -620,7 +620,7 @@ ell2([0.552, 0.04, 0.12], [0.016, 0.02, 0.039], { k: 0.02, wk: 0.008, bone: 'fho
       for (let i = 0; i < n; i++) cone2(pts[i][0], pts[i + 1][0], pts[i][1], pts[i + 1][1], { bone: hb, hair: faceHair, name, ...o });
     };
     // 0 at the corners of the eye and 1 at the middle of the lid. Math.pow
-    // can differ in the last bit between engines: sculptKey in cache.js rounds
+    // can differ in the last bit between engines: sculpt.const.js rounds
     // what it hashes for that.
     const bump = (t) => Math.pow(Math.sin(Math.PI * t), 0.7);
     lid('upperLid', true, (t) => 0.0018 + 0.0022 * bump(t), (tr) => 0.45 * tr, 0, 0, 1, 10, { stage: 4, k: 0.004, mat: [0.3, 0, 0.7, 0] });
@@ -707,7 +707,7 @@ export const WHORL = { center: headPt(0.2, -0.068, 0), radius: 0.045 };
 // Adds an ellipsoid: centre c and radii r along its own axes (m). o.axis and
 // o.up turn it (where its first axis points, and what its second leans
 // toward), or else o.rot does, Euler angles in degrees. def keeps what the
-// node was made from: sculptKey in cache.js hashes it into the key of the
+// node was made from: sculpt.const.js hashes it into the key of the
 // baked mesh.
 function ell(c, r, o = {}) {
   let m;
