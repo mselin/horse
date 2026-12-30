@@ -8,6 +8,7 @@ current state lives in [`HANDOVER.md`](HANDOVER.md).
 
 Keep it under about 150 lines. Rewrite sections in place and never append a log; history belongs in git.
 
+- `## Standing agreement` and `## Goals`: what the owner has said that holds across tasks, verbatim with its date, and how it is read. They stay when the task changes, and only the owner's word changes them
 - `## Task`: the task, verbatim
 - `## Plan`: numbered steps, each with a completion check and a status
 - `## Established`: verified facts with file:line or the command that showed them; decisions and why
