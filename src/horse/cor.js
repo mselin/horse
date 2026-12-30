@@ -11,8 +11,8 @@
 // where q_j is bone j's rotation and the signs put every q_j on the side of the
 // first (heaviest) bone's. Normals and tangents turn by q alone.
 //
-// How it is loaded. coat.js passes the vertex shaders of the coat, of the plain
-// coat and of the depth material through corShader, so the body and its shadow
+// How it is loaded. coat.js passes the vertex shaders of the coat and of the
+// depth material through corShader, so the body and its shadow
 // skin alike. Horse.js makes one BoneRotations for the skeleton, hands its
 // array to the coat's uBoneQ uniform and updates it before the body and before
 // its shadow are drawn. Hair.js skins the roots of the mane and tail on the
@@ -50,7 +50,7 @@ export function corShader(vertexShader, n) {
 // (cor, in the rest pose like position), one rotation per bone (uBoneQ, a
 // quaternion x y z w) and the switch to linear blend skinning. quatMat turns
 // a unit quaternion into its rotation matrix. n is the bone count.
-export const corPars = (n) => /* glsl */ `
+const corPars = (n) => /* glsl */ `
 #ifdef USE_SKINNING
 attribute vec3 cor;
 uniform vec4 uBoneQ[${n}];
@@ -72,7 +72,7 @@ mat3 quatMat(vec4 q) {
 // is normalised; the floor on its length (1e-6; a quaternion has no unit)
 // keeps the division defined. corR is worked out here and not with the normal
 // because the depth shader has no <skinnormal_vertex>.
-export const CORBASE = /* glsl */ `
+const CORBASE = /* glsl */ `
 #include <skinbase_vertex>
 #ifdef USE_SKINNING
 mat3 corR;
@@ -92,7 +92,7 @@ mat3 corR;
 // bindMatrix and its inverse take them to the space the skeleton was bound in
 // and back, as three's chunk does. With ?lbs they turn by the blended
 // matrices instead.
-export const CORNORMAL = /* glsl */ `
+const CORNORMAL = /* glsl */ `
 #ifdef USE_SKINNING
 {
   mat3 m;
@@ -111,7 +111,7 @@ export const CORNORMAL = /* glsl */ `
 // Replaces <skinning_vertex>: the blended matrices move p* and corR turns the
 // vertex's offset from it (with ?lbs, p* is the vertex itself, the offset is
 // zero and what is left is linear blend skinning).
-export const CORSKIN = /* glsl */ `
+const CORSKIN = /* glsl */ `
 #ifdef USE_SKINNING
 {
   vec4 skinVertex = bindMatrix * vec4(transformed, 1.0);

@@ -317,7 +317,6 @@ export class World {
     this.opts = { grassDensity, grassReach, shadowSize };
     this.renderer = renderer;
     this.scene = scene;
-    this.center = new THREE.Vector3();
     this.fwd = new THREE.Vector3();
     this.time = 0;
 
@@ -344,7 +343,7 @@ export class World {
     // The sun and its shadow map, whose camera spans 8 m: update() keeps it on
     // the horse. setTimeOfDay() sets the sun's colour and strength. The
     // hemisphere light is a weak fill.
-    this.sun = new THREE.DirectionalLight('#ffd9a8', 3.2);
+    this.sun = new THREE.DirectionalLight();
     this.sun.castShadow = true;
     this.sun.shadow.mapSize.set(shadowSize, shadowSize);
     const sc = this.sun.shadow.camera;
@@ -419,7 +418,6 @@ export class World {
   // colours of the fog and the haze, the meter for the exposure, and the
   // environment map, rendered again.
   setTimeOfDay(t) {
-    this.tod = t;
     const elev = sunElevation(t); // degrees
     const az = 70 + t * 100; // low sun ahead of the default heading: raking light on the flanks
     const phi = THREE.MathUtils.degToRad(90 - elev);
@@ -1307,7 +1305,6 @@ export class World {
     const fg = new THREE.BufferGeometry();
     for (const [k, arr] of Object.entries(out)) fg.setAttribute(k, new THREE.Float32BufferAttribute(arr, k === 'aFold' || k === 'aTop' ? 1 : 3));
     fg.setIndex(index);
-    this.hillFinCount = index.length / 6;
     const mat = new THREE.MeshLambertMaterial({ color: '#ffffff', side: THREE.DoubleSide, alphaToCoverage: true });
     // The shaders of the fringe. The vertex shader finds how near the edge is
     // to the skyline (vSil), stands the strip up across the view, up to 5.5 m
@@ -1400,7 +1397,7 @@ export class World {
     geo.setAttribute('aLife', new THREE.BufferAttribute(this.dustLife, 1));
     geo.setAttribute('aSize', new THREE.BufferAttribute(this.dustSize, 1));
     geo.boundingSphere = new THREE.Sphere(new THREE.Vector3(), 1e5);
-    this.dustUniforms = { uSunColor: { value: new THREE.Color() }, uFog: { value: new THREE.Color() }, uScale: { value: 1 } };
+    this.dustUniforms = { uSunColor: { value: new THREE.Color() }, uScale: { value: 1 } };
     const mat = new THREE.ShaderMaterial({
       uniforms: this.dustUniforms,
       transparent: true,

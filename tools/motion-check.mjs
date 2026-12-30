@@ -156,7 +156,8 @@ if (!report.settledAfterHalt) failures.push('the horse did not settle after the 
 if (report.leadOnLeftTurn !== 'left') failures.push('cantering on a left turn, the horse is not on the left lead');
 if (!ev.swish || !ev.twitch || !ev.stomp || !ev.flank) failures.push(`a minute among flies missed a reaction: ${JSON.stringify(ev)}`);
 if (ev.stomp && stompLift < 0.99) failures.push(`a stomp lifted the hoof only ${report.stompLift} of the way`);
-if (process.argv.includes('--json')) console.log(JSON.stringify(report, null, 2));
+const json = process.argv.includes('--json');
+if (json) console.log(JSON.stringify(report, null, 2));
 else {
   console.log('gait      ik mean   ik max   stance slip');
   for (const [g, s] of Object.entries(report.perGait)) console.log(`${g.padEnd(8)} ${(s.ikErrMean * 100).toFixed(2).padStart(6)} cm ${(s.ikErrMax * 100).toFixed(1).padStart(6)} cm ${(s.stanceSlipMax * 100).toFixed(1).padStart(8)} cm`);
@@ -168,4 +169,5 @@ if (failures.length) {
   console.error('motion check failed:\n  ' + failures.join('\n  '));
   process.exit(1);
 }
-console.log('motion check passed');
+// not after the JSON, which has to parse: the exit code says the same
+if (!json) console.log('motion check passed');

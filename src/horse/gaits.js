@@ -306,8 +306,9 @@ export const GAIT_DOWN = { trot: 1.9, canter: 4.3, gallop: 8.0 };
 const FAST_KEYS = { pitchFast: 'pitch', nodFast: 'nod', fetlockExtFast: 'fetlockExt' };
 
 // The plain numbers, which blendGait blends one by one. `speed`, `freq`,
-// `phaseFast`, `rockPeak` and `nodPeak` are not blended: Locomotion.js reads
-// them from the gait it is changing to.
+// `phase`, `phaseFast`, `rockPeak` and `nodPeak` are not blended:
+// Locomotion.js reads them from the gait it is changing to, and brings each
+// leg to its new place in the stride by itself.
 const NUMERIC_KEYS = [
   'carpusFlex', 'fetlockFlex', 'fetlockExt', 'hockFlex', 'coffinFlex', 'breakover', 'scap',
   'bob', 'pitch', 'roll', 'nod', 'neckCarriage', 'lumbar', 'bodyDrop', 'tailLift', 'surge', 'surgeHarm',
@@ -315,7 +316,7 @@ const NUMERIC_KEYS = [
   'muscleGain',
 ];
 
-// Blend two gait parameter sets (phases blend along the shortest circular path).
+// Blend two gait parameter sets.
 // A change of gait must not jump: Locomotion.js blends from the set it had
 // (`a`) to the new gait's table (`b`) as `t` runs from 0 to 1. The result
 // is written into `out` and returned, so the caller can keep one object.
@@ -326,12 +327,6 @@ export function blendGait(a, b, t, out = {}) {
   out.dutyFast = { F: lerp(a.dutyFast.F, b.dutyFast.F, t), H: lerp(a.dutyFast.H, b.dutyFast.H, t) };
   out.swingH = { F: lerp(a.swingH.F, b.swingH.F, t), H: lerp(a.swingH.H, b.swingH.H, t) };
   out.stanceShift = { F: lerp(a.stanceShift.F, b.stanceShift.F, t), H: lerp(a.stanceShift.H, b.stanceShift.H, t) };
-  out.phase = {};
-  for (const l of LEGS) {
-    let d = b.phase[l] - a.phase[l];
-    d -= Math.round(d);
-    out.phase[l] = (((a.phase[l] + d * t) % 1) + 1) % 1;
-  }
   return out;
 }
 

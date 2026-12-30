@@ -91,23 +91,6 @@ export function jawWeights(x, y, z) {
   return [turn, lag];
 }
 
-// rest-space displacement of a point with weights w: open (rad) turns the
-// chin down about the TMJ, side (rad) swings it toward +z, part (rad, at most
-// open) is how far the lips part
-export function jawMove(x, y, z, open, side, part, w) {
-  const qx = x - HEAD.joint[0];
-  const qy = y - HEAD.joint[1];
-  const a = qx * HEAD.u[0] + qy * HEAD.u[1] - TMJ[0];
-  const b = qx * HEAD.v[0] + qy * HEAD.v[1] - TMJ[1];
-  // (a, b, z) is the arm from the TMJ. o is the point's own opening and sd its
-  // own swing (rad); each moves it at right angles to the arm
-  const o = w[0] * open - w[1] * part;
-  const sd = w[0] * side;
-  const da = -o * b - sd * z;
-  const db = o * a;
-  return [da * HEAD.u[0] + db * HEAD.v[0], da * HEAD.u[1] + db * HEAD.v[1], sd * a];
-}
-
 // The mouth line's b at a. In front of the corner of the mouth it is the line
 // of the sculpt's slit. Behind the corner there is no slit: the line runs
 // straight on to the TMJ, and the skin hinges along it.
@@ -120,10 +103,15 @@ function lineB(a) {
 // a constant as a GLSL float literal: five decimals, so it always has a point
 const f = (x) => x.toFixed(5);
 
-// jawWeights and jawMove again for a vertex shader, with the constants above
-// written in as literals. The shader that takes it declares uniform vec3 uJaw
-// (open, side, part; rad) and vec3 uHeadJ, uHeadU, uHeadV (the head frame:
-// rig.js HEAD.joint, u and v).
+// jawWeights again for a vertex shader, with the constants above written in
+// as literals, and jawMove, which only a shader needs: the rest-space
+// displacement of a point with the weights w. uJaw.x (open, rad) turns the
+// chin down about the TMJ, uJaw.y (side, rad) swings it toward +z, and uJaw.z
+// (part, rad, at most open) is how far the lips part. (a, b, z) is the arm
+// from the TMJ, o the point's own opening and s its own swing (rad): each
+// moves it at right angles to the arm. The shader that takes it declares
+// uniform vec3 uJaw and vec3 uHeadJ, uHeadU, uHeadV (the head frame: rig.js
+// HEAD.joint, u and v).
 export const JAW_GLSL = /* glsl */ `
 vec2 jawWeights(vec3 p) {
   vec3 q = p - uHeadJ;

@@ -84,7 +84,7 @@ export const NECK_REACH = [0.5, 0.22, 0.12, 0.08, 0.08];
 
 // Every action by name. `perform` takes no other name, and each name is a
 // method of the class below.
-export const ACTION_NAMES = ['graze', 'alert', 'toss', 'shake', 'buck', 'kick', 'rear', 'leap'];
+const ACTION_NAMES = ['graze', 'alert', 'toss', 'shake', 'buck', 'kick', 'rear', 'leap'];
 // postures last a while and give way to any other action (they fade out
 // over FALL seconds first); the rest run to the end
 const POSTURES = new Set(['graze', 'alert']);
@@ -239,11 +239,6 @@ export class Actions {
   update(dt, v) {
     this.act(dt, v);
     this.chew(dt);
-  }
-
-  // true while a graze step is under way (no bites then)
-  get stepping() {
-    return !!(this.cur && this.cur.stepping);
   }
 
   // Clears the offsets, then takes the action one stage on: waiting for a

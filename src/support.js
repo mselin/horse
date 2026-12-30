@@ -144,7 +144,7 @@ function moduleWorkers() {
 
 // Name and major version, for messages and the stats overlay. Order matters:
 // Edge, Opera and Samsung Internet also say Chrome, and Chrome says Safari.
-export function browserName(ua = '') {
+function browserName(ua = '') {
   const tests = [
     [/Edg(?:e|A|iOS)?\/(\d+)/, 'Edge'],
     [/OPR\/(\d+)/, 'Opera'],

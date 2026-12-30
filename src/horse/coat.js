@@ -724,7 +724,7 @@ col = mix(col, uDirtColor * (0.85 + 0.3 * dn), dirt * 0.85);
 
 // ---- sweat & lather ----
 float neckZ = smoothstep(0.42, 0.6, rp.x) * smoothstep(1.2, 1.35, rp.y) * (1.0 - smoothstep(1.85, 1.98, rp.y)) * (1.0 - smoothstep(1.0, 1.12, rp.x));
-float chest = smoothstep(0.3, 0.45, rp.x) * smoothstep(0.8, 0.85, rp.x) * smoothstep(0.85, 1.0, rp.y) * (1.0 - smoothstep(1.3, 1.45, rp.y));
+float chest = smoothstep(0.3, 0.45, rp.x) * (1.0 - smoothstep(0.8, 0.85, rp.x)) * smoothstep(0.85, 1.0, rp.y) * (1.0 - smoothstep(1.3, 1.45, rp.y));
 float girth = smoothstep(0.05, 0.15, rp.x) * (1.0 - smoothstep(0.35, 0.45, rp.x)) * (1.0 - smoothstep(1.05, 1.2, rp.y));
 float innerThigh = (1.0 - smoothstep(-0.65, -0.55, rp.x)) * smoothstep(-1.0, -0.88, rp.x) * (1.0 - smoothstep(0.07, 0.13, abs(rp.z))) * smoothstep(0.7, 0.85, rp.y) * (1.0 - smoothstep(1.15, 1.3, rp.y));
 float flank = smoothstep(-0.55, -0.35, rp.x) * (1.0 - smoothstep(-0.15, 0.1, rp.x)) * (1.0 - smoothstep(1.15, 1.35, rp.y));

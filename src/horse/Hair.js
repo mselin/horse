@@ -89,8 +89,8 @@ class GuideGroup {
   // against the air that it gives up in a step. These three are per step of
   // 1/60 s. restDir(root, t): the direction of the rest shape at t, from 0
   // at the root to 1 at the tip. A chain's length is its root's len, in
-  // metres, divided evenly over its segments: segLen and mass are not read.
-  constructor(horse, roots, { points, segLen, stiffRoot, stiffTip, damping, drag, restDir, mass = 1 }) {
+  // metres, divided evenly over its segments.
+  constructor(horse, roots, { points, stiffRoot, stiffTip, damping, drag, restDir }) {
     this.horse = horse;
     this.N = points;
     this.G = roots.length;
@@ -177,9 +177,6 @@ class GuideGroup {
     // hair behaves the same at any step size (slow motion, low frame rates)
     const rate = dt * 60;
     const damp = Math.pow(this.damping, rate), drag = this.drag;
-    // the first constraint pass pulls toward the rest shape with the full
-    // stiffness, the other two with 0.35 of it
-    const kIt = [1, 0.35];
     // gravity, 9.81 m/s2, as the distance it adds in one step
     const gy = -9.81 * dt * dt;
     const cols = this.colliders;
@@ -218,7 +215,9 @@ class GuideGroup {
           const o = base + i * 3;
           // shape matching toward the rest pose carried by the root bone
           tmpV.set(R[o], R[o + 1], R[o + 2]).applyQuaternion(tmpQ);
-          const k = 1 - Math.pow(1 - this.stiff[i] * kIt[it === 0 ? 0 : 1], rate);
+          // the first pass pulls toward the rest shape with the full
+          // stiffness, the other two with 0.35 of it
+          const k = 1 - Math.pow(1 - this.stiff[i] * (it === 0 ? 1 : 0.35), rate);
           P[o] += (rx + tmpV.x - P[o]) * k;
           P[o + 1] += (ry + tmpV.y - P[o + 1]) * k;
           P[o + 2] += (rz + tmpV.z - P[o + 2]) * k;
@@ -407,18 +406,19 @@ export class Hair {
     this.tipLight = { value: 0.08 };
 
     const roots = this.findRoots();
-    // The three groups. A restDir blends from the direction in which the hair
-    // leaves the skin to the direction in which it hangs, by a power of t
-    // under 1, so the turn comes early. Axes: x forward, y up, z to the off
-    // (right) side.
+    // The three groups, with their numbers side by side: the points of a
+    // chain, and what GuideGroup's constructor says of the other four.
+    const num = {
+      mane: { points: 12, stiffRoot: 0.34, stiffTip: 0.004, damping: 0.96, drag: 0.05 },
+      forelock: { points: 10, stiffRoot: 0.22, stiffTip: 0.01, damping: 0.96, drag: 0.05 },
+      tail: { points: 20, stiffRoot: 0.3, stiffTip: 0.002, damping: 0.98, drag: 0.035 },
+    };
+    // A restDir blends from the direction in which the hair leaves the skin
+    // to the direction in which it hangs, by a power of t under 1, so the
+    // turn comes early. Axes: x forward, y up, z to the off (right) side.
     // --- mane ---
     this.mane = new GuideGroup(horse, roots.mane, {
-      points: 12,
-      segLen: 0.03,
-      stiffRoot: 0.34,
-      stiffTip: 0.004,
-      damping: 0.96,
-      drag: 0.05,
+      ...num.mane,
       restDir: (r, t) => {
         // lies over to the off (right) side and falls down the neck
         const d0 = new THREE.Vector3().copy(r.nrm).multiplyScalar(0.35).add(new THREE.Vector3(-0.2, 0.0, 1.0)).normalize();
@@ -429,12 +429,7 @@ export class Hair {
     // --- forelock ---
     const u = new THREE.Vector3(HEAD.u[0], HEAD.u[1], 0);
     this.forelock = new GuideGroup(horse, roots.forelock, {
-      points: 10,
-      segLen: 0.025,
-      stiffRoot: 0.22,
-      stiffTip: 0.01,
-      damping: 0.96,
-      drag: 0.05,
+      ...num.forelock,
       restDir: (r, t) => {
         // up over the poll, then lying down the forehead
         // (it lies on the face: aimed slightly into it, so the colliders hold
@@ -446,12 +441,7 @@ export class Hair {
     });
     // --- tail ---
     this.tail = new GuideGroup(horse, roots.tail, {
-      points: 20,
-      segLen: 0.05,
-      stiffRoot: 0.3,
-      stiffTip: 0.002,
-      damping: 0.98,
-      drag: 0.035,
+      ...num.tail,
       restDir: (r, t) => {
         // along the dock and a little off the skin, then straight down
         const d0 = r.dock.clone().multiplyScalar(0.8).add(r.nrm.clone().multiplyScalar(0.3)).normalize();
@@ -890,11 +880,8 @@ export class Hair {
         // side vector starts as the root's rest normal and is carried along
         // the chain, the part along each tangent taken off. It is the frame
         // in which the vertex shader lays the strands' offsets.
-        let sx = 0, sy = 0, sz = 1;
         const r = g.roots[gi];
-        sx = r.nrm.x;
-        sy = r.nrm.y;
-        sz = r.nrm.z;
+        let sx = r.nrm.x, sy = r.nrm.y, sz = r.nrm.z;
         for (let i = 0; i < N; i++) {
           const o = (gi * N + i) * 3;
           const po = (gi * 2 * N + i) * 4;

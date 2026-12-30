@@ -41,8 +41,7 @@ import { EAR, EYE, EYE_LID, HEAD, eyeFrame, eyePoint, headPt } from './rig.js';
 import { JAW_GLSL, jawWeights } from './jaw.js';
 
 // Builds the hairs of one horse and adds them under its bones. color is the
-// colour of the dark hairs. Returns update(camera), to call every frame, and
-// setColor(c).
+// colour of the dark hairs. Returns update(camera), to call every frame.
 export function addFacialHairs(horse, { color = '#1c130e' } = {}) {
   const head = horse.bones.head;
   const rest = head.userData.rest;
@@ -192,7 +191,7 @@ export function addFacialHairs(horse, { color = '#1c130e' } = {}) {
     }
   }
 
-  const mats = [], lines = [];
+  const lines = [];
   // One bucket becomes one LineSegments under its parent.
   // positions: world rest -> the parent's frame; directions: rotated only
   const make = (parent, b, mat, toPos = (p) => p, toDir = (d) => d) => {
@@ -209,7 +208,6 @@ export function addFacialHairs(horse, { color = '#1c130e' } = {}) {
     g.setAttribute('aHair', new THREE.BufferAttribute(new Float32Array(b.hair), 3));
     g.setAttribute('aWhite', new THREE.BufferAttribute(new Float32Array(b.white), 1));
     g.setAttribute('aJaw', new THREE.BufferAttribute(new Float32Array(b.jaw), 2));
-    if (!mats.includes(mat)) mats.push(mat);
     const l = new THREE.LineSegments(g, mat);
     l.frustumCulled = false;
     l.receiveShadow = true;
@@ -224,7 +222,6 @@ export function addFacialHairs(horse, { color = '#1c130e' } = {}) {
   const dark = strandMaterial(color, shared);
   // pale, not tinted with the coat: ear hair is light on most horses
   const pale = strandMaterial('#b9a48c', shared);
-  pale.userData.keepColor = true;
   for (const sd of ['R', 'L']) {
     const bone = horse.bones['ear_' + sd];
     make(bone, earHair[sd], pale, offset(bone.userData.rest));
@@ -249,10 +246,6 @@ export function addFacialHairs(horse, { color = '#1c130e' } = {}) {
       const vis = 0.38e-3 / px > 0.03;
       for (const l of lines) l.visible = vis;
     },
-    // recolours the dark hairs; the ear hair keeps its pale colour
-    setColor(c) {
-      for (const m of mats) if (!m.userData.keepColor) m.color.set(c);
-    },
   };
 }
 
@@ -264,7 +257,6 @@ const sub = (a, b) => [a[0] - b[0], a[1] - b[1], a[2] - b[2]];
 const addv = (a, b) => [a[0] + b[0], a[1] + b[1], a[2] + b[2]];
 const sc = (a, s) => [a[0] * s, a[1] * s, a[2] * s];
 const dot = (a, b) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
-const cross = (a, b) => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
 const nrm = (a) => {
   const l = Math.hypot(a[0], a[1], a[2]) || 1;
   return [a[0] / l, a[1] / l, a[2] / l];
