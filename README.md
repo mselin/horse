@@ -390,6 +390,9 @@ which to read the others.
      - a white primary highlight shifted toward the root
      - a secondary highlight tinted by the hair colour
      - light transmitted through backlit strands
+     - its own shadow: a strand loses the sun by the hair that lies before
+       it, within its lock and, in the tail, through the whole bundle. So
+       the tail has a lit side and a dark side, and a lock a lit edge
    - Strands thinner than a pixel are drawn one pixel wide with matching
      coverage, so the hair stays silky at any distance instead of
      flickering.

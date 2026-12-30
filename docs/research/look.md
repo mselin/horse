@@ -89,7 +89,7 @@ This section is the code as it was read at ebd099e. Two of its statements no lon
 - Shading is a custom `RE_Direct_Hair` with R, TRT and TT lobes (`Hair.js:637-660`), with root and interior darkening and tip lightening (`Hair.js:687-691`).
 - A shadow-casting depth material expands toward the sun (`Hair.js:435, 750`).
 - Missing:
-  - self-shadowing inside the mane and tail (there is only a fixed root-darkening ramp)
+  - self-shadowing inside the mane and tail (there is only a fixed root-darkening ramp; since `hair-self-shadow` a strand loses the sun by the hair before it, see proposal 6)
   - colour variation along the strand beyond the 8 % tip lightening
   - flyaways
   - coat hair at the edge of the mane
@@ -299,7 +299,16 @@ This overlaps with research-render-perf's shadow scope. Only the look side is gi
 - Sample it in `RE_Direct_Hair`.
 - This needs its own target: in r187 the PCF shadow map is bound as a `sampler2DShadow`, so raw depth cannot be read from it.
 
-**Where in the code.** `Hair.js` vertex expansion (around L329-336, to pass the clump offset as a varying), `RE_Direct_Hair` (L637-660), and for step M a pre-pass next to the shadow render in `src/main.js`.
+**Step S as built** (2026-12-30, `hair-self-shadow`; all of it in `src/horse/Hair.js`).
+- **Within a lock**, as proposed. `hairPoint` takes the strand's offset from its blended guide along the direction the sunlight travels, adds the lock's radius there, and multiplies by `LOCK_DENSITY`, 28 /m. At the root the far side of a lock of the mane (radius 12 mm) keeps 0.51 of the sun and of the tail (20 mm) 0.33.
+- **Through the tail as a whole**, which the proposal did not have. The lock term alone left the tail flat: the tail is 0.16–0.32 m through (measured in the page) and its locks are 4 cm. `GuideGroup.bundleDepth` takes the tail for a tube whose density falls off from its centre line as a bell curve, with a centre and a variance at 8 stations along the axis from the mean root to the mean tip, and gives each guide point the density summed along the ray toward the sun (a closed form, with tanh for the error function). `Hair.light` writes it, times `BUNDLE_DENSITY`, 12 /m, into the fourth number of the point's texel in the guide texture, which was free, and the strand blends it from its two guides. The mane and the forelock are sheets of locks, not bundles, and keep 0 there.
+- **What the tail keeps of the sun**, standing, at its 920 guide points, with the sun in front (azimuth 20°, 35° up), at the side (90°, 30°) and behind (160°, 22°): the darkest point 0.03, 0.06 and 0.10, the median 0.44, 0.52 and 0.47, the mean 0.46, 0.50 and 0.51, the brightest 0.95 to 0.96. With the light straight across, the centre line keeps 0.44 at the dock and 0.25 where the tail is widest.
+- **The light.** `exp(-depth)` reaches the fragment shader in `vHairLock.y` (the varying that carried how far out in its lock a strand lies is a `vec2` now), and `RE_Direct_Hair` multiplies the sun's light by it: the diffuse term and all three lobes. The light of the sky is not touched. TT is attenuated in full, not less as proposed: inside three's `RE_Direct` the only sun colour at hand already carries the body's shadow, and a tail behind the horse has to stay dark. So there is no rim glow yet, and with the sun behind the horse the frames before and after are nearly alike. That is step M's.
+- **Steady.** A tube of discs with an edge was tried first: a point crossing the edge, and the radius moving with the points, made the depth of a point jump by up to 0.36 m at the trot and 1.48 m at the gallop from one frame to the next (60 Hz, 600 frames from the start of the page, the tail's first swing included). The bell-curve tube by the same measure: 0.10 m and 0.44 m. Once the gait has settled (after 1.5 s) the share of the sun a point keeps changes by at most 0.004 standing, 0.018 at the trot and 0.036 at the gallop from one frame to the next.
+- **Cost.** `bundleDepth` takes 0.05–0.07 ms a frame (Chromium in the build container), the page's script grew by 0.8 kB gzip (245.1 to 245.9 kB), and the programs still fit 8 varying rows (the smoke test's fourth pass).
+- **Seen** (the real scene on the dev server, `?quality=high&nodemo&still&freeze&flies=0&nohairlod`, three views under the three suns, before and after): with the sun in front or at the side the tail has a lit side and a dark side and reads as a rounded bundle with streaks of locks, where it was one even, saturated shape; side-lit, the mane's locks have a lit edge and a dark one and show as stripes; front-lit, the mane hardly changes. The tail is darker than it was: about half its direct light on average, and nothing was given back. Both densities are set by eye and are the owner's to judge.
+
+**Where in the code.** For step M: `RE_Direct_Hair` and a pre-pass next to the shadow render in `src/main.js`.
 
 **Verify.** `view=side|q34` with the sun behind the horse, with and without hair. The interior of the mane should darken and the rim should glow. Also check the phone frame time: step M adds one small draw (for example 512²) of about 10 k strands.
 

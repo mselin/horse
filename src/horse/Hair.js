@@ -39,6 +39,11 @@
 //    light is replaced by hair lobes in the manner of Kajiya and Kay with
 //    Marschner's shifts: a white highlight toward the root, a tinted one
 //    toward the tip, and light through backlit strands (Hair.patch).
+//  * Its own shadow: the sun reaches a strand through the hair before it.
+//    How much hair that is has two parts, the strand's depth in its own lock
+//    as seen from the sun (hairPoint) and, in the tail, the depth of its
+//    guides in the bundle (GuideGroup.bundleDepth). So a tail has a lit side
+//    and a dark side, and a lock a lit edge.
 //  * Thin strands: a strand under a pixel wide is drawn one pixel wide with
 //    its alpha lowered to match, and alpha to coverage turns that into the
 //    share of the pixel covered. Under 0.6 of a pixel, fewer and wider
@@ -47,11 +52,14 @@
 //
 // What it leaves out. Only the guides are simulated, and they collide with
 // spheres on the bones and with the ground, not with the skin itself or with
-// each other. There is no self-shadowing inside a lock beyond a fixed
-// darkening of the roots and the interior, no colour along a strand beyond
-// the 8 % lighter tip, and there are no flyaway hairs: docs/research/look.md
-// lists these under "Mane and tail" and proposes them as items 6 and 11. The
-// figures for the level of detail are in docs/research/render-perf.md, P2.
+// each other. The hair's shadow on itself is worked out, not drawn: a
+// strand loses the sun by the depth of its lock and, in the tail, of the
+// bundle before it, taken as simple shapes, so a lock that swings in front
+// of another does not shade it beyond what the shadow map shows
+// (docs/research/look.md, item 6, whose second step would). There is no
+// colour along a strand beyond the 8 % lighter tip, and there are no flyaway
+// hairs (item 11). The figures for the level of detail are in
+// docs/research/render-perf.md, P2.
 
 import * as THREE from 'three';
 import { HEAD, SPINE } from './rig.js';
@@ -261,6 +269,102 @@ class GuideGroup {
     }
   }
 
+  // How much of the bundle the sunlight has come through when it reaches
+  // each point, in metres of its densest hair, into this.deep: what the far
+  // side of a tail loses to the near side. light is the direction the
+  // sunlight travels.
+  // The bundle is taken for a tube that thins out from its centre line as a
+  // bell curve. Its axis runs from the mean root to the mean tip. SLICES
+  // stations along it each have a centre, the mean of the points about them,
+  // and the variance of those points across the axis. A point's depth is the
+  // bell's density summed along the ray from it toward the sun, which has a
+  // closed form but for the error function, and tanh stands in for that. The
+  // slant of the light to the axis makes the way longer, 1 / 0.35 at most;
+  // under that slant the light runs along the tube, the side toward the sun
+  // stops meaning anything and fades out of the sum. A tube and not the
+  // guides themselves, and a bell and not a disc with an edge: nothing in it
+  // jumps as the tail swings, so the shading does not flicker, and it costs
+  // two passes over the points.
+  bundleDepth(light) {
+    const N = this.N, G = this.G, P = this.pos, n3 = G * N * 3;
+    const st = (this.stations ??= new Float64Array(SLICES * 5)); // per station: centre x, y, z, weight, variance
+    const deep = (this.deep ??= new Float32Array(G * N));
+    // the axis: r is the mean root, a the unit vector to the mean tip, len
+    // the distance between them
+    let rx = 0, ry = 0, rz = 0, ax = 0, ay = 0, az = 0;
+    for (let o = 0; o < n3; o += N * 3) {
+      const e = o + (N - 1) * 3;
+      rx += P[o] / G;
+      ry += P[o + 1] / G;
+      rz += P[o + 2] / G;
+      ax += (P[e] - P[o]) / G;
+      ay += (P[e + 1] - P[o + 1]) / G;
+      az += (P[e + 2] - P[o + 2]) / G;
+    }
+    const len = Math.max(Math.hypot(ax, ay, az), 1e-6);
+    ax /= len;
+    ay /= len;
+    az /= len;
+    // a point's place among the stations, from its distance t along the axis
+    const place = (t) => Math.min(Math.max(t / len, 0), 1) * (SLICES - 1.001);
+    // The stations: each point adds to the two it lies between. Until the
+    // loop after this one, a station's fifth number is the sum of the
+    // squared distances from the axis.
+    st.fill(0);
+    for (let o = 0; o < n3; o += 3) {
+      const dx = P[o] - rx, dy = P[o + 1] - ry, dz = P[o + 2] - rz;
+      const t = dx * ax + dy * ay + dz * az;
+      const s = place(t), k = Math.floor(s) * 5, w = s - Math.floor(s);
+      const q = dx * dx + dy * dy + dz * dz - t * t;
+      st[k] += dx * (1 - w);
+      st[k + 1] += dy * (1 - w);
+      st[k + 2] += dz * (1 - w);
+      st[k + 3] += 1 - w;
+      st[k + 4] += q * (1 - w);
+      st[k + 5] += dx * w;
+      st[k + 6] += dy * w;
+      st[k + 7] += dz * w;
+      st[k + 8] += w;
+      st[k + 9] += q * w;
+    }
+    // Means, and the variance in one direction across the axis: half the
+    // mean squared distance from the centre.
+    for (let k = 0; k < SLICES * 5; k += 5) {
+      const W = Math.max(st[k + 3], 1e-9); // a station no point is near stays at zero, and no point reads it
+      const cx = (st[k] /= W), cy = (st[k + 1] /= W), cz = (st[k + 2] /= W);
+      const ct = cx * ax + cy * ay + cz * az;
+      st[k + 4] = Math.max(1e-6, st[k + 4] / W - (cx * cx + cy * cy + cz * cz - ct * ct)) / 2;
+    }
+    // slant: how much longer the light's way through the tube is than the
+    // way straight across it. u: toward the sun, across the axis, a unit
+    // vector until the slant is at its most and shorter beyond.
+    const la = light.x * ax + light.y * ay + light.z * az;
+    let ux = la * ax - light.x, uy = la * ay - light.y, uz = la * az - light.z;
+    const slant = 1 / Math.max(Math.hypot(ux, uy, uz), 0.35);
+    ux *= slant;
+    uy *= slant;
+    uz *= slant;
+    for (let o = 0, i = 0; o < n3; o += 3, i++) {
+      const dx = P[o] - rx, dy = P[o + 1] - ry, dz = P[o + 2] - rz;
+      const s = place(dx * ax + dy * ay + dz * az), k = Math.floor(s) * 5, w = s - Math.floor(s);
+      // from the centre line, across the axis
+      let ex = dx - st[k] - (st[k + 5] - st[k]) * w;
+      let ey = dy - st[k + 1] - (st[k + 6] - st[k + 1]) * w;
+      let ez = dz - st[k + 2] - (st[k + 7] - st[k + 2]) * w;
+      const et = ex * ax + ey * ay + ez * az;
+      ex -= et * ax;
+      ey -= et * ay;
+      ez -= et * az;
+      const toSun = ex * ux + ey * uy + ez * uz;
+      const v = st[k + 4] + (st[k + 9] - st[k + 4]) * w, sd = Math.sqrt(v);
+      // The bell off the ray's line, times its sum along the ray: sd x
+      // sqrt(pi / 2) x erfc(toSun / (sd x sqrt 2)), with erf(x) as
+      // tanh(1.2 x).
+      const off = Math.max(0, ex * ex + ey * ey + ez * ez - toSun * toSun);
+      deep[i] = Math.exp(-off / (2 * v)) * sd * 1.2533 * (1 - Math.tanh((0.85 * toSun) / sd)) * slant;
+    }
+  }
+
   // A sphere of radius r (m) on a bone. Its centre is given in the rest pose
   // and kept as an offset from the bone's rest position.
   addCollider(bone, worldRestPos, r) {
@@ -268,6 +372,20 @@ class GuideGroup {
     this.colliders.push({ bone, local: new THREE.Vector3(worldRestPos[0] - rest[0], worldRestPos[1] - rest[1], worldRestPos[2] - rest[2]), world: new THREE.Vector3(), r });
   }
 }
+
+// Light lost inside the hair (docs/research/look.md, proposal 6). The sun
+// reaches a strand through the hair that lies before it, and loses
+// exp(-density x metres) on the way. BUNDLE_DENSITY is for the way through
+// the tail as a whole (GuideGroup.bundleDepth) and LOCK_DENSITY for the way
+// through the strand's own lock, both in 1/m and both set by eye. With
+// them the centre line of a standing tail keeps a quarter of the sun where
+// the tail is widest and its far side a twentieth to a tenth, and the far
+// side of a lock of the mane keeps a half (measured in the page; the figures
+// are in docs/research/look.md, proposal 6).
+const BUNDLE_DENSITY = 12;
+const LOCK_DENSITY = 28;
+// The stations along a bundle at which its centre and radius are taken.
+const SLICES = 8;
 
 // Declarations for the vertex shader of both materials, placed after three's
 // <common> chunk. uGuides is the texture Hair.update writes: uN texels wide
@@ -278,7 +396,12 @@ class GuideGroup {
 // difference half a point either way, and the frame S, B across T in which
 // the strand's own offset is laid. The offset shrinks toward the tip to the
 // share in aOffset.z, which gathers the strands into locks, and the wave of
-// amplitude uWave (m) grows in over the first 0.3 of the length.
+// amplitude uWave (m) grows in over the first 0.3 of the length. deep is the
+// optical depth of the hair between the point and the sun: what its guides
+// carry for the bundle (the fourth number of a guide's point, from
+// Hair.update), and LOCK_DENSITY times the way through its own lock, a
+// cylinder of the strands' spread about the blended guide. uExpandDir is the
+// direction the sunlight travels, in the colour pass as in the shadow pass.
 const HAIR_VERT_PARS = /* glsl */ `
 uniform sampler2D uGuides;
 uniform float uN;
@@ -295,14 +418,14 @@ varying float vHairT;
 varying float vHairCol;
 varying float vHairAcross;
 varying float vHairCover;
-varying float vHairOuter;
-vec3 gp(int g, float f) {
+varying vec2 vHairLock;
+vec4 gp(int g, float f) {
   float n = uN - 1.0;
   f = clamp(f, 0.0, n - 0.0001);
   float i0 = floor(f);
   float fr = f - i0;
-  vec3 a = texelFetch(uGuides, ivec2(int(i0), g * 2), 0).xyz;
-  vec3 b = texelFetch(uGuides, ivec2(int(i0) + 1, g * 2), 0).xyz;
+  vec4 a = texelFetch(uGuides, ivec2(int(i0), g * 2), 0);
+  vec4 b = texelFetch(uGuides, ivec2(int(i0) + 1, g * 2), 0);
   return mix(a, b, fr);
 }
 vec3 gs(int g, float f) {
@@ -310,19 +433,21 @@ vec3 gs(int g, float f) {
   f = clamp(f, 0.0, n);
   return texelFetch(uGuides, ivec2(int(f + 0.5), g * 2 + 1), 0).xyz;
 }
-void hairPoint(float t, out vec3 P, out vec3 T, out vec3 S) {
+void hairPoint(float t, out vec3 P, out vec3 T, out vec3 S, out float deep) {
   int gA = int(aStrand.x + 0.5), gB = int(aStrand.y + 0.5);
   float f = t * aStrand.w * (uN - 1.0);
-  vec3 pa = gp(gA, f), pb = gp(gB, f);
-  vec3 ta = gp(gA, f + 0.5) - gp(gA, f - 0.5);
-  vec3 tb = gp(gB, f + 0.5) - gp(gB, f - 0.5);
+  vec4 mid = mix(gp(gA, f), gp(gB, f), aStrand.z);
+  vec3 ta = (gp(gA, f + 0.5) - gp(gA, f - 0.5)).xyz;
+  vec3 tb = (gp(gB, f + 0.5) - gp(gB, f - 0.5)).xyz;
   T = normalize(mix(ta, tb, aStrand.z) + 1e-6);
   S = normalize(mix(gs(gA, f), gs(gB, f), aStrand.z));
   vec3 B = normalize(cross(T, S));
   S = cross(B, T);
   float spread = mix(1.0, aOffset.z, smoothstep(0.0, 1.0, t));
   float wv = uWave * sin(t * 9.0 + aOffset.w) * smoothstep(0.0, 0.3, t);
-  P = mix(pa, pb, aStrand.z) + S * (aOffset.x * spread + wv) + B * (aOffset.y * spread + wv * 0.6);
+  vec3 off = S * (aOffset.x * spread + wv) + B * (aOffset.y * spread + wv * 0.6);
+  P = mid.xyz + off;
+  deep = mid.w + ${LOCK_DENSITY.toFixed(1)} * max(0.0, uSpread * spread + dot(off, uExpandDir));
 }
 `;
 
@@ -332,13 +457,15 @@ void hairPoint(float t, out vec3 P, out vec3 T, out vec3 S) {
 // the camera, or the sun when uUseDir is set for the shadow pass. The width
 // tapers to 0.18 of the root's at the tip. Then come the level of detail and
 // the pixel coverage, each under its label inside, and the varyings for the
-// fragment shader: t, brightness, side, coverage and how far out in its lock
-// the strand lies (0 at the centre, 1 at the rim).
+// fragment shader: t, brightness, side, coverage and, in vHairLock, how far
+// out in its lock the strand lies (0 at the centre, 1 at the rim) and the
+// share of the sun that the hair before it lets through.
 const HAIR_VERT_MAIN = /* glsl */ `
   float hT = abs(aParam.x) - 1.0;
   float hSide = aParam.x < 0.0 ? -1.0 : 1.0;
   vec3 hP, hT3, hS;
-  hairPoint(hT, hP, hT3, hS);
+  float hDeep;
+  hairPoint(hT, hP, hT3, hS, hDeep);
   vec3 toEye = uUseDir > 0.5 ? -uExpandDir : normalize(cameraPosition - hP);
   vec3 across = normalize(cross(hT3, toEye) + 1e-6);
   float width = aParam.w * mix(1.0, 0.18, pow(hT, 1.4));
@@ -372,7 +499,7 @@ const HAIR_VERT_MAIN = /* glsl */ `
   vHairT = hT;
   vHairCol = aParam.z;
   vHairAcross = hSide;
-  vHairOuter = clamp(length(aOffset.xy) / max(uSpread, 1e-4), 0.0, 1.0);
+  vHairLock = vec2(clamp(length(aOffset.xy) / max(uSpread, 1e-4), 0.0, 1.0), exp(-hDeep));
 `;
 
 // Level of detail: the strands are in random order, so the first k of them
@@ -749,7 +876,9 @@ export class Hair {
         // and both go out as the wrapped term falls from 0.35 to 0. TT is
         // the light from behind a strand: the fifth power of the cosine
         // between the light and the line of sight, in the hair's colour.
-        // uHairR, uHairTRT and uHairTT weigh the three lobes.
+        // uHairR, uHairTRT and uHairTT weigh the three lobes. All of it is
+        // the sun's light less what the hair before the strand took
+        // (vHairLock.y): the light of the sky is left as it is.
         shader.fragmentShader = shader.fragmentShader.replace(
           '#include <lights_physical_pars_fragment>',
           `#include <lights_physical_pars_fragment>
@@ -769,7 +898,8 @@ export class Hair {
             float TL = dot(T, L);
             float sinTL = sqrt(max(0.0, 1.0 - TL * TL));
             float wrapNL = clamp((dot(N, L) + 0.45) / 1.45, 0.0, 1.0);
-            reflectedLight.directDiffuse += directLight.color * mix(sinTL, wrapNL, 0.55) * BRDF_Lambert(material.diffuseColor);
+            vec3 sun = directLight.color * vHairLock.y;
+            reflectedLight.directDiffuse += sun * mix(sinTL, wrapNL, 0.55) * BRDF_Lambert(material.diffuseColor);
             vec3 H = normalize(L + V);
             vec3 T1 = normalize(T - N * 0.08);
             vec3 T2 = normalize(T + N * 0.12);
@@ -779,7 +909,7 @@ export class Hair {
             float lit = smoothstep(0.0, 0.35, wrapNL);
             vec3 spec = (uHairR * r * vec3(1.0) + uHairTRT * trt * material.diffuseColor * 3.0) * lit;
             spec += uHairTT * pow(clamp(dot(-V, L), 0.0, 1.0), 5.0) * material.diffuseColor * 2.5;
-            reflectedLight.directSpecular += directLight.color * spec;
+            reflectedLight.directSpecular += sun * spec;
           }
           #undef RE_Direct
           #define RE_Direct RE_Direct_Hair`
@@ -813,14 +943,14 @@ export class Hair {
             varying float vHairCol;
             varying float vHairAcross;
             varying float vHairCover;
-            varying float vHairOuter;
+            varying vec2 vHairLock;
             uniform float uTipLight;`
           )
           .replace(
             '#include <color_fragment>',
             `#include <color_fragment>
             // deep in the lock and near the roots the hair is shadowed by its neighbours
-            diffuseColor.rgb *= vHairCol * mix(0.45, 1.0, smoothstep(0.0, 0.3, vHairT)) * mix(0.7, 1.05, vHairOuter);
+            diffuseColor.rgb *= vHairCol * mix(0.45, 1.0, smoothstep(0.0, 0.3, vHairT)) * mix(0.7, 1.05, vHairLock.x);
             // sun-bleached tips
             diffuseColor.rgb *= 1.0 + uTipLight * smoothstep(0.55, 1.0, vHairT);
             diffuseColor.a = (1.0 - smoothstep(0.85, 1.0, vHairT)) * (1.0 - 0.6 * pow(abs(vHairAcross), 6.0)) * vHairCover;`
@@ -876,7 +1006,8 @@ export class Hair {
       const data = tex.image.data;
       const N = g.N;
       for (let gi = 0; gi < g.G; gi++) {
-        // positions row, then side-vector row (parallel transported): the
+        // positions row, whose fourth number is the bundle's optical depth
+        // (light, below), then side-vector row (parallel transported): the
         // side vector starts as the root's rest normal and is carried along
         // the chain, the part along each tangent taken off. It is the frame
         // in which the vertex shader lays the strands' offsets.
@@ -888,7 +1019,6 @@ export class Hair {
           data[po] = g.pos[o];
           data[po + 1] = g.pos[o + 1];
           data[po + 2] = g.pos[o + 2];
-          data[po + 3] = 1;
           // tangent
           const o2 = i < N - 1 ? o + 3 : o;
           const o1 = i < N - 1 ? o : o - 3;
@@ -912,9 +1042,26 @@ export class Hair {
           data[so + 3] = 1;
         }
       }
+      if (sunDir) this.light(mesh, sunDir);
       tex.needsUpdate = true;
-      if (sunDir) mesh.customDepthMaterial.userData.uniforms.uExpandDir.value.copy(sunDir);
     }
+  }
+
+  // Tells one group's strands where the sun is. sunDir, the direction its
+  // light travels, turns the ribbons of the shadow pass and shades a strand
+  // within its lock: both materials share the uniform. For the tail it also
+  // writes the optical depth of the bundle before each guide point into the
+  // fourth number of the point's texel. Only the tail is a bundle thick
+  // enough to shade itself as a whole: in a mane or a forelock that number
+  // stays 0.
+  light(mesh, sunDir) {
+    mesh.material.userData.uniforms.uExpandDir.value.copy(sunDir);
+    const g = mesh.userData.group;
+    if (g !== this.tail) return;
+    g.bundleDepth(sunDir);
+    const data = mesh.userData.tex.image.data, N = g.N;
+    // a guide's points are every other row of the texture
+    for (let j = 0; j < g.deep.length; j++) data[(j + Math.floor(j / N) * N) * 4 + 3] = BUNDLE_DENSITY * g.deep[j];
   }
 }
 
