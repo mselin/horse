@@ -16,6 +16,7 @@
     "test:motion": "node tools/motion-check.mjs && node tools/freeform-check.mjs && node tools/freeform-check.mjs 20 1 5-60",
     "test:size": "node tools/size-check.mjs",
     "test:adaptive": "node tools/adaptive-check.mjs",
+    "test:perf": "node tools/perf-check.mjs",
     "gait-timing": "node tools/gait-timing.mjs"
   },
   "license": "GPL-3.0-or-later",
