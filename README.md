@@ -31,7 +31,7 @@ npm run dev
 Open the printed URL. The page loads the horse's mesh in a Web Worker, which
 starts while the page is still building the scene; the shaders compile while
 the mesh loads. The worker first fetches the mesh baked for this sculpt and
-quality at build time (`bake/<sculpt key>-2.bin`, 1.5–3.2 MiB). Without one,
+quality at build time (`bake/<sculpt>-<cell>-<format>.bin`, 1.6–3.3 MiB). Without one,
 as on the dev server until `npm run bake` has run, or after a sculpt change,
 it bakes the mesh itself (a few seconds) and caches it in IndexedDB, keeping
 the three most recently used meshes, so later loads and switching quality back
@@ -39,7 +39,12 @@ and forth skip the bake until the sculpt changes. `?bakefile=0` skips the file.
 
 `npm run build` bakes the mesh for every quality into `public/bake/`
 (`tools/bake.mjs`; about 20 s, and only again when the sculpt or the bake's
-code changes), then produces a static site in `dist/`.
+code changes), then produces a static site in `dist/`. The build also runs
+`src/horse/sculpt.const.js` and gives the page what that module works out,
+the sculpt's name and the frame of a nostril, as literals (`vite.config.js`).
+So the built page's own script carries neither the sculpt nor the code that
+evaluates it: those load only in the worker, and only when it has to bake.
+The build stops if either is in the page's script again.
 
 The page's own icon is `public/favicon.svg`, an original drawing of a chestnut
 head, with `favicon-32.png` and a 180 px `apple-touch-icon.png` for browsers

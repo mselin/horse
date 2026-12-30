@@ -41,6 +41,8 @@
 //                             bakes it
 //      horse/bakefile.js      the format of the baked file
 //      horse/cache.js         the cache of baked meshes in IndexedDB
+//      horse/sculpt.const.js  the sculpt's name and the nostril's frame, which
+//                             the build works out
 //   3. horse/bake.js          the bake, from the sculpt to a skinned mesh
 //      horse/rig.js           the skeleton
 //      horse/anatomy.js       the sculpt, a list of anatomical primitives
