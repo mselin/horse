@@ -253,6 +253,43 @@ Command: `node cpu.mjs low high`. It times 300 calls of each update inside the p
 
 The hair simulation runs on the guides only, so its cost does not depend on strand count. All simulation together is about 1 ms per frame on a 2.1 GHz Xeon; expect perhaps 3–5 ms on a mid-range phone (estimate).
 
+#### 7. The performance check (2026-12-30, `perf-check`)
+
+`node tools/perf-check.mjs` repeats sections 5 and 6 on the built page, the same way every time, and holds the result to a budget. Its opening comment says how it works. In short: it loads `?capture&quality=…&sim=…&gait=…&flies=0` at 640 × 360, lets three frames pass, then steps 16 frames of 1/60 s through `window.__captureStep`, once with the horse standing (`sim=0.5&gait=0`) and once at a gallop (`sim=2&gait=4`), at each quality level.
+
+Recorded on `main` at 4179515 (the hair's own shadow is in), headless Chromium with SwiftShader on the build container's 4 cores:
+
+| Quality | Scene | Draw calls | Triangles | Strands | Blades | Script, ms | Script, units | Frame in software, ms |
+|---|---|---|---|---|---|---|---|---|
+| low | standing | 82 | 994,987 | 4,004 | 41,865 | 2.8 | 0.16 | 748 |
+| low | gallop | 83 | 1,008,364 | 3,985 | 44,092 | 4.0 | 0.20 | 739 |
+| medium | standing | 92 | 1,705,625 | 6,356 | 73,587 | 3.8 | 0.19 | 1,093 |
+| medium | gallop | 93 | 1,725,231 | 6,326 | 76,835 | 3.6 | 0.20 | 1,111 |
+| high | standing | 104 | 2,296,583 | 7,943 | 103,583 | 3.9 | 0.20 | 1,345 |
+| high | gallop | 105 | 2,319,401 | 7,903 | 107,489 | 4.1 | 0.21 | 1,506 |
+
+32 programs and 23 textures at every level. Counts are for all the passes of a frame, the shadow pass included. The script's time is the middle frame's, summed over `loco.update` (0.2 to 0.7 ms), `hair.update` (1.0 to 1.5 ms), `world.update` (0.1 ms or less) and `composer.render` (2.0 to 2.5 ms, the script's side of drawing). A unit is the time of a fixed loop of arithmetic run before each frame, 18 to 21 ms here.
+
+**What repeats and what does not.** Five runs of these sources on one afternoon:
+
+- Draw calls and blades: the same in every run with the same number of frames. Strands, and with them triangles: the same but for a strand or two of hair at the gallop (2,319,361 to 2,319,401 triangles at `high`).
+- Script time: 2.8 to 5.0 ms in a scene, and 0.16 to 0.30 units. Taking the calibration once a page instead of before every frame was worse: it swung between 13.7 and 23.3 ms.
+- Frame time in software: by up to a quarter from run to run (`high`, standing: 1,345 to 1,696 ms), as the head of "Measurements" warns. It is printed and not limited.
+
+**The limits** (`LIMITS` in the tool) follow from that:
+
+| Quality | Draw calls | Triangles | Script, units |
+|---|---|---|---|
+| low | 92 | 1,110,000 | 0.4 |
+| medium | 104 | 1,900,000 | 0.4 |
+| high | 117 | 2,550,000 | 0.4 |
+
+Draw calls and triangles have about a tenth of room over the table above, so that a change which adds to the scene has to raise the limit on purpose, with its measurement here. The script's limit is about twice what was recorded: it catches a loop that doubles the script's work, not a tenth more.
+
+**Two builds side by side** (`--against <other build>`): the builds take turns scene by scene, so that both meet the same machine, and the tool prints this build over the other. The first use was the three pull requests #55 to #57 against `main` at 72e0e65 before they were merged: draw calls and triangles in a ratio of 1.00 in all six scenes; frame time in software 1.10, 0.92, 1.02, 0.88, 1.01 and 0.93; script time 3.9 to 5.0 ms against 3.4 to 4.9 ms. Within it `hair.update` averaged 1.45 ms against 1.25 ms over the twelve scenes of two such runs, 0.2 ms more, with single scenes between 0.35 ms less and 0.56 ms more: the tail's bundle depth costs something of that order, and one scene cannot show it.
+
+**What it cannot say.** Nothing here is a graphics card's frame time: neither this container nor CI has one. Triangles and draw calls bound a card's work from one side only; the pixels a shader fills and what it costs for each are seen only in the software frame time, loosely. The frame times of real devices come from the page's overlay (the F key) and belong under "Unverified without a real GPU or real devices" until someone records them.
+
 ### What is already good (keep)
 
 - **Shadows.**
