@@ -16,14 +16,13 @@
 //   CHROMIUM=/path/to/chromium uses that browser instead of Playwright's own.
 //
 // It prints a line for each quality level and scene, and with --against a
-// second table of this build over the other. A build takes about three
-// minutes: the page is drawn in software, at about a frame a second.
+// second table of this build over the other. A build takes about a minute.
 //
 // The idea. The page has a hook that steps and draws one frame at a time
 // (?capture and window.__captureStep, src/main.js), after a stretch that it
 // steps without drawing (?sim). With them a run is the same frames every
 // time: the horse standing, and the horse at a gallop, the camera in its
-// usual place. For each frame the check reads three things.
+// usual place. The check reads three things.
 //  * The renderer's own counts: draw calls and triangles over all the passes
 //    of the frame, and how many strands of hair and blades of grass were
 //    drawn. These are the same on every machine and in every run, to within
@@ -34,10 +33,9 @@
 //    held as a multiple of a fixed piece of arithmetic timed in the same
 //    page before every frame (calibrate, below), which a slow machine or a
 //    busy one slows by about as much. Both are the middle one of the frames'
-//    values, so that a frame the machine was busy in does not count. Even
-//    so one build gave 0.16 to 0.30 units in a scene from run to run, and
-//    the limit is loose: it is there for a loop that doubles the script's
-//    work.
+//    values, so that a frame the machine was busy in does not count. The
+//    limit is loose all the same: it is there for a loop that doubles the
+//    script's work.
 //  * The frame's whole time, drawn in software. No graphics card is at hand
 //    here or in CI, so this is not a frame time anyone will see. It moves with
 //    the cost of the shaders and with the pixels they fill, which nothing
@@ -45,6 +43,16 @@
 //    printed, and compared only between two builds in one run (--against),
 //    where the two take turns scene by scene, so that both meet the same
 //    machine.
+//
+// Drawing in software is what takes the time: a frame of two million
+// triangles takes one to two seconds here and over five in CI
+// (docs/research/render-perf.md, section 7). So only the first few frames of
+// a scene are drawn, for the third number. For the frames after them the
+// check turns the context's draw calls into calls that do nothing. The page's
+// script does all of its work in such a frame, the renderer's included: it
+// culls, sorts, sets its uniforms and counts what it would have drawn. Only
+// the drawing itself, which is not the script's work, is left out, and the
+// first two numbers are taken there.
 //
 // What it leaves out. A graphics card: its frame times come from the page's
 // own overlay (the F key) on a real device, and docs/research/render-perf.md
@@ -68,23 +76,29 @@ const QUALITIES = ['low', 'medium', 'high'];
 // A scene is a gait (0 stands, 4 gallops) and the seconds the page steps
 // without drawing before the first frame, while the hair settles. Then come
 // WARM frames that are not counted, which is when the last shaders compile,
-// and FRAMES that are. A frame is 1/60 s of the page's time.
+// DRAWN frames that are drawn and timed whole, and DRY frames whose draw
+// calls do nothing, for the counts and the script's time. A frame is 1/60 s
+// of the page's time.
 const SCENES = [
   { name: 'stand', gait: 0, sim: 0.5 },
   { name: 'gallop', gait: 4, sim: 2 },
 ];
-const WARM = 3, FRAMES = 16;
+const WARM = 1, DRAWN = 3, DRY = 24;
+// What a WebGL2 context draws with. three.js calls them on the context each
+// time, so replacing them there reaches every pass.
+const DRAW_CALLS = ['drawArrays', 'drawElements', 'drawArraysInstanced', 'drawElementsInstanced', 'drawRangeElements'];
 
 // The budget. `calls` and `triangles` are the most a frame may have in either
 // scene, about a tenth over what docs/research/render-perf.md records for the
-// day the limit was set ("The performance check"). `script` is the most the
-// script's time may be, in calibration units, about twice what was recorded.
+// day the limit was set (section 7, "The performance check"). `script` is the
+// most the script's time may be, in calibration units: twice the 0.16 that
+// was recorded there.
 // A limit moves only with a measurement in that document, in the commit that
 // moves it.
 const LIMITS = {
-  low: { calls: 92, triangles: 1_110_000, script: 0.4 },
-  medium: { calls: 104, triangles: 1_900_000, script: 0.4 },
-  high: { calls: 117, triangles: 2_550_000, script: 0.4 },
+  low: { calls: 92, triangles: 1_110_000, script: 0.32 },
+  medium: { calls: 104, triangles: 1_900_000, script: 0.32 },
+  high: { calls: 117, triangles: 2_550_000, script: 0.32 },
 };
 // With --against: how much slower than the other build a scene may be drawn
 // before the run says so. It is a remark, not a failure: two runs of one
@@ -94,9 +108,10 @@ const SLOWER = 1.15;
 
 // In the page: one scene, frame by frame. It times the page's four large
 // parts by wrapping them, steps the frames, and returns the greatest counts,
-// the times in milliseconds (means, but the middle one for the script as a
-// whole) and the calibration.
-function measure([warm, frames]) {
+// the times in milliseconds (means over the dry frames for the parts, the
+// middle one for the script as a whole and for the drawn frame) and the
+// calibration.
+function measure([warm, drawn, dry, drawCalls]) {
   const app = window.__app;
   const spent = { motion: 0, hair: 0, world: 0, draw: 0 };
   const wrap = (part, owner, method) => {
@@ -113,6 +128,18 @@ function measure([warm, frames]) {
   wrap('world', app.world, 'update');
   wrap('draw', app.composer, 'render');
 
+  // The switch for the dry frames: while `drawing` is false a draw call
+  // returns at once. No other state of the context is touched, so the
+  // renderer cannot tell.
+  const gl = app.renderer.getContext();
+  let drawing = true;
+  for (const name of drawCalls) {
+    const draw = gl[name].bind(gl);
+    gl[name] = (...a) => {
+      if (drawing) draw(...a);
+    };
+  }
+
   // The calibration: a fixed piece of arithmetic and its time in
   // milliseconds. It runs before every frame, and the script's time is given
   // as a multiple of it.
@@ -125,27 +152,31 @@ function measure([warm, frames]) {
   const middle = (values) => values.sort((a, b) => a - b)[values.length >> 1];
 
   const info = app.renderer.info;
-  const scripts = [], units = [];
-  const sum = { frame: 0, motion: 0, hair: 0, world: 0, draw: 0 };
+  const wholes = [], scripts = [], units = [];
+  const sum = { motion: 0, hair: 0, world: 0, draw: 0 };
   const most = { calls: 0, triangles: 0, strands: 0, blades: 0 };
-  for (let f = -warm; f < frames; f++) {
-    const unit = calibrate();
-    for (const part in spent) spent[part] = 0;
-    const t0 = performance.now();
-    window.__captureStep(1 / 60);
-    if (f < 0) continue;
-    units.push(unit);
-    sum.frame += performance.now() - t0;
-    for (const part in spent) sum[part] += spent[part];
-    scripts.push(spent.motion + spent.hair + spent.world + spent.draw);
+  const count = () => {
     most.calls = Math.max(most.calls, info.render.calls);
     most.triangles = Math.max(most.triangles, info.render.triangles);
     most.strands = Math.max(most.strands, app.hair.strandsDrawn);
     most.blades = Math.max(most.blades, app.world.grassDrawn);
+  };
+  for (let f = -warm; f < drawn + dry; f++) {
+    drawing = f < drawn;
+    const unit = calibrate();
+    for (const part in spent) spent[part] = 0;
+    const t0 = performance.now();
+    window.__captureStep(1 / 60);
+    if (f >= 0) count();
+    if (f >= 0 && drawing) wholes.push(performance.now() - t0);
+    if (drawing) continue;
+    units.push(unit);
+    for (const part in spent) sum[part] += spent[part];
+    scripts.push(spent.motion + spent.hair + spent.world + spent.draw);
   }
-  for (const part in sum) sum[part] /= frames;
+  for (const part in sum) sum[part] /= dry;
   const script = middle(scripts), unit = middle(units);
-  return { ...most, ...sum, script, unit, units: script / unit, programs: info.programs.length, textures: info.memory.textures, geometries: info.memory.geometries };
+  return { ...most, ...sum, frame: middle(wholes), script, unit, units: script / unit, programs: info.programs.length, textures: info.memory.textures, geometries: info.memory.geometries };
 }
 
 // A build's server: where it answers, and how to stop it.
@@ -169,7 +200,7 @@ async function page(browser, { dist, base }, quality, scene) {
   tab.on('pageerror', (e) => console.error(`${dist}, ${quality}, ${scene.name}: pageerror: ${e.message}`));
   await tab.goto(`${base}?capture&quality=${quality}&sim=${scene.sim}&gait=${scene.gait}&flies=0`);
   await tab.waitForFunction(() => window.__ready === true, null, { timeout: 300000, polling: 500 });
-  const numbers = await tab.evaluate(measure, [WARM, FRAMES]);
+  const numbers = await tab.evaluate(measure, [WARM, DRAWN, DRY, DRAW_CALLS]);
   await tab.close();
   return numbers;
 }

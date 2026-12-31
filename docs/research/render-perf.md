@@ -253,38 +253,40 @@ Command: `node cpu.mjs low high`. It times 300 calls of each update inside the p
 
 The hair simulation runs on the guides only, so its cost does not depend on strand count. All simulation together is about 1 ms per frame on a 2.1 GHz Xeon; expect perhaps 3–5 ms on a mid-range phone (estimate).
 
-#### 7. The performance check (2026-12-30, `perf-check`)
+#### 7. The performance check (2026-12-30 and 2026-12-31)
 
-`node tools/perf-check.mjs` repeats sections 5 and 6 on the built page, the same way every time, and holds the result to a budget. Its opening comment says how it works. In short: it loads `?capture&quality=…&sim=…&gait=…&flies=0` at 640 × 360, lets three frames pass, then steps 16 frames of 1/60 s through `window.__captureStep`, once with the horse standing (`sim=0.5&gait=0`) and once at a gallop (`sim=2&gait=4`), at each quality level.
+`node tools/perf-check.mjs` repeats sections 5 and 6 on the built page, the same way every time, and holds the result to a budget. Its opening comment says how it works. In short: it loads `?capture&quality=…&sim=…&gait=…&flies=0` at 640 × 360 and steps frames of 1/60 s through `window.__captureStep`, once with the horse standing (`sim=0.5&gait=0`) and once at a gallop (`sim=2&gait=4`), at each quality level. One frame passes uncounted, three are drawn and timed whole, and 24 more run with the context's draw calls turned into calls that do nothing ("dry" frames): the counts and the script's time are taken from those.
 
-Recorded on `main` at 4179515 (the hair's own shadow is in), headless Chromium with SwiftShader on the build container's 4 cores:
+**Why most frames are not drawn.** The first version (#58) drew all of its 19 frames a scene. A frame takes 0.7 to 1.5 s in software in the build container, and in CI's first run of it (the pull request of `agents-merge-rule`, a1cbecc) 2.5 to 5.5 s: the check took 8 min 44 s there, in a job that took two minutes before. What costs the time is geometry and not pixels: at `high`, standing, a frame took 1.2 to 1.5 s at 640 × 360 and still 0.8 to 1.0 s at 160 × 90, and a smaller window also changes what is counted (5,252 strands of hair in place of 7,943), because the hair's level of detail goes by size on the screen. A dry frame leaves the script all of its work, the renderer's culling, sorting, uniforms and counting included, and skips only the drawing. The counts are the same either way. Ten frames of the gallop at `high`, all drawn in one page and all but the first dry in another, had the same draw calls and the same blades of grass frame for frame; the strands of hair were one apart in three of the ten frames, which is how much two drawn runs of #58's version differed too. The check now takes about a minute in the container.
+
+Recorded on `main` at 1f40a44, headless Chromium with SwiftShader on the build container's 4 cores (the third of four runs):
 
 | Quality | Scene | Draw calls | Triangles | Strands | Blades | Script, ms | Script, units | Frame in software, ms |
 |---|---|---|---|---|---|---|---|---|
-| low | standing | 82 | 994,987 | 4,004 | 41,865 | 2.8 | 0.16 | 748 |
-| low | gallop | 83 | 1,008,364 | 3,985 | 44,092 | 4.0 | 0.20 | 739 |
-| medium | standing | 92 | 1,705,625 | 6,356 | 73,587 | 3.8 | 0.19 | 1,093 |
-| medium | gallop | 93 | 1,725,231 | 6,326 | 76,835 | 3.6 | 0.20 | 1,111 |
-| high | standing | 104 | 2,296,583 | 7,943 | 103,583 | 3.9 | 0.20 | 1,345 |
-| high | gallop | 105 | 2,319,401 | 7,903 | 107,489 | 4.1 | 0.21 | 1,506 |
+| low | standing | 82 | 995,009 | 4,005 | 41,865 | 2.7 | 0.16 | 676 |
+| low | gallop | 84 | 1,008,364 | 4,004 | 44,092 | 2.8 | 0.16 | 533 |
+| medium | standing | 92 | 1,705,625 | 6,356 | 73,587 | 2.8 | 0.16 | 1,088 |
+| medium | gallop | 94 | 1,734,690 | 6,367 | 77,758 | 2.9 | 0.16 | 1,033 |
+| high | standing | 104 | 2,296,583 | 7,943 | 103,583 | 3.1 | 0.17 | 1,410 |
+| high | gallop | 106 | 2,322,188 | 7,944 | 107,489 | 3.1 | 0.17 | 1,345 |
 
-32 programs and 23 textures at every level. Counts are for all the passes of a frame, the shadow pass included. The script's time is the middle frame's, summed over `loco.update` (0.2 to 0.7 ms), `hair.update` (1.0 to 1.5 ms), `world.update` (0.1 ms or less) and `composer.render` (2.0 to 2.5 ms, the script's side of drawing). A unit is the time of a fixed loop of arithmetic run before each frame, 18 to 21 ms here.
+32 programs and 23 textures at every level. Counts are the greatest over the 27 counted frames, for all the passes of a frame, the shadow pass included. The gallop has a draw call more here than in #58's table (83, 93, 105) because more frames are counted, and a later one of them has it. The script's time is the middle dry frame's, summed over `loco.update` (0.2 to 0.3 ms), `hair.update` (0.9 to 1.4 ms), `world.update` (about 0.1 ms or less) and `composer.render` (1.4 to 2.0 ms, the script's side of drawing). A unit is the time of a fixed loop of arithmetic run before each frame, 16 to 19 ms here.
 
-**What repeats and what does not.** Five runs of these sources on one afternoon:
+**What repeats and what does not.** Four runs of these sources:
 
-- Draw calls and blades: the same in every run with the same number of frames. Strands, and with them triangles: the same but for a strand or two of hair at the gallop (2,319,361 to 2,319,401 triangles at `high`).
-- Script time: 2.8 to 5.0 ms in a scene, and 0.16 to 0.30 units. Taking the calibration once a page instead of before every frame was worse: it swung between 13.7 and 23.3 ms.
-- Frame time in software: by up to a quarter from run to run (`high`, standing: 1,345 to 1,696 ms), as the head of "Measurements" warns. It is printed and not limited.
+- Draw calls, triangles, strands and blades: the same in all four, to the last triangle. (#58's version, with fewer frames, differed by a strand or two of hair at the gallop between runs.)
+- Script time: 2.4 to 3.4 ms in a scene, and 0.15 to 0.19 units. With every frame drawn it was 2.8 to 5.0 ms and 0.16 to 0.30 units over five runs: a drawn frame makes the script wait on the drawing now and then, most in `composer.render` (2.0 to 2.5 ms then). Taking the calibration once a page instead of before every frame was worse again: it swung between 13.7 and 23.3 ms.
+- Frame time in software: by up to a third from run to run (`low`, gallop: 533 to 726 ms; `high`, gallop: 1,339 to 1,649 ms), as the head of "Measurements" warns. It is printed and not limited.
 
 **The limits** (`LIMITS` in the tool) follow from that:
 
 | Quality | Draw calls | Triangles | Script, units |
 |---|---|---|---|
-| low | 92 | 1,110,000 | 0.4 |
-| medium | 104 | 1,900,000 | 0.4 |
-| high | 117 | 2,550,000 | 0.4 |
+| low | 92 | 1,110,000 | 0.32 |
+| medium | 104 | 1,900,000 | 0.32 |
+| high | 117 | 2,550,000 | 0.32 |
 
-Draw calls and triangles have about a tenth of room over the table above, so that a change which adds to the scene has to raise the limit on purpose, with its measurement here. The script's limit is about twice what was recorded: it catches a loop that doubles the script's work, not a tenth more.
+Draw calls and triangles have about a tenth of room over the table above, so that a change which adds to the scene has to raise the limit on purpose, with its measurement here. The script's limit is twice what the table records (it was 0.4 while every frame was drawn): it catches a loop that doubles the script's work, not a tenth more. CI's machines gave 0.17 to 0.19 units with every frame drawn, against 0.16 to 0.21 here in the same version, so the unit carries over; what the dry frames give there is not yet seen.
 
 **Two builds side by side** (`--against <other build>`): the builds take turns scene by scene, so that both meet the same machine, and the tool prints this build over the other. The first use was the three pull requests #55 to #57 against `main` at 72e0e65 before they were merged: draw calls and triangles in a ratio of 1.00 in all six scenes; frame time in software 1.10, 0.92, 1.02, 0.88, 1.01 and 0.93; script time 3.9 to 5.0 ms against 3.4 to 4.9 ms. Within it `hair.update` averaged 1.45 ms against 1.25 ms over the twelve scenes of two such runs, 0.2 ms more, with single scenes between 0.35 ms less and 0.56 ms more: the tail's bundle depth costs something of that order, and one scene cannot show it.
 
