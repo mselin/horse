@@ -43,7 +43,10 @@ herd running from 14 to over 16 hands, but on sagebrush with little grass and fe
 Garden in California (heavy horses), the Alberta foothills and Tornquist park in Argentina
 (off-type horses, thin sources).
 
-**The report recommends Kosciuszko.** It alone makes the horse believable and puts grass and trees
+**The owner chose Theodore Roosevelt National Park** on 2026-12-31, the report's second. From
+here on the scene is built toward its South Unit: a grass plateau among badlands, in late summer.
+
+**The report recommended Kosciuszko.** It alone makes the horse believable and puts grass and trees
 in one frame. Theodore Roosevelt is the choice if an uncontroversial setting, large wildlife and
 public-domain reference pages weigh more than the horse looking at home.
 
@@ -120,7 +123,7 @@ Read from `README.md` ("How it works", World) and `src/world/World.js` at f11ac8
 | The scene has | Kosciuszko | Theodore Roosevelt |
 |---|---|---|
 | A flat plain to the horizon | Fits: the floor is nearly level | Fits the plateau; the rim and the river flat are missing |
-| A ring of rounded grassy hills, pale, with brush in the draws and bushes on the skylines, and (since `hill-woods`) woods in the draws and on the slopes turned from the midday sun | Too bold, and not wooded enough: the rim is low, even and wooded all round | Wrong shape: buttes are flat-topped and banded. Where the trees stand fits: juniper on the north slopes, ash in the draws |
+| A ring of rounded grassy hills, pale, with brush in the draws and bushes on the skylines, and (since `hill-woods`) woods in the draws and on the slopes turned from the midday sun (flat-topped, bedded buttes since `roosevelt-place`) | Too bold, and not wooded enough: the rim is low, even and wooded all round | Wrong shape: buttes are flat-topped and banded. Where the trees stand fits: juniper on the north slopes, ash in the draws |
 | Blades to 26–53 m in clumps, straw and gold tips, green low down, seed heads, a few flowers | The habit fits (tussocks), the colour does not: grey-green wants less gold | Fits late July onward; June wants blue-green |
 | Stands of bronze bluestem and greener swales | The report names no bluestem there; the swales could be the darker sedge along a creek | Bluestem turns copper after frost there: fits autumn |
 | A low golden-hour sun, one warm haze | A clear cold morning, or a blue-grey haze on the far rim | Fits: clean air, low sun on the clay |
@@ -158,8 +161,30 @@ time 0.98, 1.00, 1.13, 1.05, 1.01, 1.10, then 0.97, 0.95, 0.98, 0.97, 0.96, 0.99
 `2-computer` mean 0.55, `3-phone` mean 0.71 with 0.02 % of cells over 24, where the limit is
 0.5 %): the bird is a few pixels at their size.
 
-What waits for the choice: the shape and cover of the rim, the grass's palette, near trees (snow
-gums stand at the edge of the grass; cottonwoods never do), the smaller birds, and the light.
+**The buttes as built** (2026-12-31, `roosevelt-place`, `buildHills()` and `HILL_COLOR` in
+`src/world/World.js`). The ring of rounded hills is cut into steps: a foot slope 6 m high, a
+bench 55 m above the plain and, on the highest hills, a cap at 90 m, so that the tops of a kind
+are level with one another. The tops and the gentle slopes keep the plain's grass. A slope
+steeper than about 14 degrees starts to show bare clay and one over 28 degrees is all clay: level
+beds 2 to 10 m thick, yellow-tan below and grey-brown from some 22 to 45 m up, with dark seams
+and, more rarely, the red of baked clay. Brush still holds in the draws and the woods still stand
+on the slopes turned from the midday sun, but a cliff is no longer wooded as one block. The
+ring's mesh went from 160 by 24 cells to 200 by 40, about 30 m a side, for the cliffs. The
+heights are inside the 30 to 150 m this document estimates for such buttes; they, the colours and
+the angles are by eye, and nothing was measured from a picture of the park.
+
+What it costs: no draw call, 14,754 triangles (1.01 of `main`'s in all six scenes) and 0.3 kB of
+script (247.0 kB of 254.0 kB). Against the build of `main` at a8ae34a, `node tools/perf-check.mjs
+--against`, three runs, each passed: frame time in software 1.01, 0.98, 1.00, 1.00, 0.92, 1.04,
+then 1.00, 0.96, 1.06, 0.97, 0.99, 1.03, then 1.06, 0.99, 1.03, 0.95, 0.99, 1.06; script time
+0.96, 1.00, 1.00, 1.05, 0.90, 1.08, then 0.99, 0.93, 0.96, 0.96, 1.00, 0.97, then 0.96, 0.96,
+0.94, 1.02, 0.96, 0.92. Both of the smoke test's frames changed and have new baselines.
+
+What is still to build for the place, in the order it would show: the grass's palette for late
+summer (wheatgrass is blue-green until it cures; the plain past the blades is tan at eye height);
+the river flat with its ribbon of cottonwoods, far below the plateau's rim, which the flat plain
+has no room for yet; bison far off, a meadowlark, magpies; a white-tailed jackrabbit (a hare is
+half built on the branch `hare`); and the other horses of a band.
 
 ## What it costs in the page
 

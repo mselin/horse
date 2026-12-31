@@ -293,9 +293,18 @@ float wCloud(vec3 p) {
 const HILL_SHADE = 'gCloud *= smoothstep(-0.1, 0.2, dot(normal, directionalLights[0].direction));';
 
 // The hills' colour at hill-local point hp (world point wpos, fw as aFold: the
-// fold and how well trees do there). brush: what stands on the point, 1 for
-// dark brush and up to 4 for trees; the fringe on the skyline takes its height
-// from it and the slopes their crowns' relief.
+// fold and how well trees do there; steep: 0 on level ground, 1 on a wall).
+// brush: what stands on the point, 1 for dark brush and up to 4 for trees; the
+// fringe on the skyline takes its height from it and the slopes their crowns'
+// relief.
+// The beds: the hills are the buttes of Theodore Roosevelt National Park,
+// whose slopes are bare clay in level beds, yellow and tan below, greyer and
+// browner above (docs/research/setting.md). A slope steeper than about 14
+// degrees starts to show them and one over 28 degrees is all clay, less in a
+// draw, where brush holds. One noise read by height alone makes the beds 2 to
+// 10 m thick: its high values are dark seams of lignite and its low ones the
+// red of baked clay. The height is shifted by up to 3 m over some 100 m, so
+// that no bed is ruled. Colours, thicknesses and angles are by eye.
 // The woods: trees stand where aFold.y passes a threshold, made ragged over
 // some 100 m by the noise that already varies the grass's colour (n, whose
 // mean is 0.48): a noise of the woods' own cost three more lookups a pixel.
@@ -307,7 +316,7 @@ const HILL_SHADE = 'gCloud *= smoothstep(-0.1, 0.2, dot(normal, directionalLight
 // pixel. The colours are by eye (docs/research/far-field.md, "Woods on the
 // hills"). Needs GROUND_FN, uTime, uWind.
 const HILL_COLOR = /* glsl */ `
-vec3 hillColor(vec2 hp, vec3 wpos, vec2 fw, out float brush) {
+vec3 hillColor(vec2 hp, vec3 wpos, vec2 fw, float steep, out float brush) {
   float fold = fw.x;
   float n = wFbm(hp * 0.01);
   float sp = wFbm3(hp * 0.03 + 11.0);
@@ -320,14 +329,22 @@ vec3 hillColor(vec2 hp, vec3 wpos, vec2 fw, out float brush) {
   // draws: denser, greener grass and brush; crests: short, pale grass
   float draw = smoothstep(0.1, 0.7, fold + 0.4 * (sp - 0.5));
   c = mix(c, vec3(0.13, 0.14, 0.05), draw * 0.7);
+  // bare clay in level beds
+  float y = wpos.y + 5.0 * (n - 0.48);
+  float bed = wNoise(vec2(y * 0.3, 4.0));
+  vec3 clay = mix(vec3(0.55, 0.42, 0.22), vec3(0.36, 0.33, 0.29), smoothstep(22.0, 45.0, y));
+  clay = mix(clay, vec3(0.12, 0.1, 0.09), smoothstep(0.6, 0.68, bed) * 0.85);
+  clay = mix(clay, vec3(0.46, 0.22, 0.13), smoothstep(0.3, 0.22, bed) * 0.6);
+  float bare = smoothstep(0.03, 0.12, steep) * (1.0 - 0.6 * draw);
+  c = mix(c, clay, bare);
   // dark clumps of brush, thickest in the draws, which give the slopes their scale
-  brush = smoothstep(0.62, 0.78, wNoise(hp * 0.07 + 5.0)) * (0.25 + 0.75 * draw);
+  brush = smoothstep(0.62, 0.78, wNoise(hp * 0.07 + 5.0)) * (0.25 + 0.75 * draw) * (1.0 - 0.7 * bare);
   c = mix(c, vec3(0.07, 0.08, 0.03), brush * 0.8);
   c = mix(c, vec3(0.62, 0.52, 0.32), smoothstep(0.3, 0.9, -fold) * 0.25);
   // woods
   float crown = 0.5 * (wNoise(hp * 0.13 + 2.0) + wNoise(vec2(hp.x - hp.y, wpos.y * 1.7) * 0.13 + 9.0));
   crown = mix(0.5, crown, 1.0 - smoothstep(1.2, 3.5, length(fwidth(hp))));
-  float tree = smoothstep(0.4, 0.55, fw.y + 0.7 * (n - 0.48) + 0.7 * (crown - 0.5));
+  float tree = smoothstep(0.4, 0.55, fw.y + 0.7 * (n - 0.48) + 0.7 * (crown - 0.5) - 0.25 * bare);
   c = mix(c, mix(vec3(0.04, 0.055, 0.03), vec3(0.17, 0.2, 0.1), smoothstep(0.3, 0.7, crown)), tree);
   brush += 3.0 * tree;
   // the far plain's wind waves, lighter where the grass leans away from the viewer
@@ -1211,28 +1228,39 @@ export class World {
     this.scene.add(this.farGrass);
   }
 
-  // Hills around the plain, following the camera focus. They are lit and
-  // coloured like the plain's canopy: denser, greener grass and brush in the
-  // draws, short pale grass on the crests, stands of bronze bluestem, a
+  // Buttes around the plain, following the camera focus: flat tops in grass
+  // at two levels over steep sides of bare, bedded clay, as the badlands
+  // stand around the grass of Theodore Roosevelt National Park
+  // (docs/research/setting.md, "The buttes as built"). Their grass is lit
+  // and coloured like the plain's canopy: denser, greener grass and brush in
+  // the draws, short pale grass on the crests, stands of bronze bluestem, a
   // 10-40 m relief the mesh is too coarse to carry, and the same wind waves
-  // and cloud shadows as the far plain.
+  // and cloud shadows as the far plain. The ring has 200 by 40 cells, some
+  // 30 m a side, or a cliff 60 m wide would be one facet.
   buildHills() {
-    const geo = new THREE.RingGeometry(180, 1400, 160, 24);
+    const geo = new THREE.RingGeometry(180, 1400, 200, 40);
     geo.rotateX(-Math.PI / 2);
     const pos = geo.attributes.position;
     const r = mulberry(5);
     const ph = [r() * 10, r() * 10, r() * 10];
-    // The height in metres at a point of the ring: nothing at 180 m from the
-    // centre, the full height from 600 m, in lobes of three sizes around the
-    // ring. Where there is no hill, the ring lies a metre under the plain.
+    // The height in metres at a point of the ring. raw is rounded hills:
+    // nothing at 180 m from the centre, the full height from 600 m, in lobes
+    // of three sizes around the ring. The buttes are those hills cut into
+    // steps: a foot slope of 6 m, a bench 55 m up where the hill passed 46 m,
+    // and a cap 90 m up where it passed 90 m, so that every top of a kind is
+    // level with the others, as tops left by one hard bed are. The research
+    // gives 30 to 150 m for such buttes; the two heights are by eye. A
+    // thirtieth of the hill is left on top, so that no top is dead flat.
+    // Where there is no hill, the ring lies a metre under the plain.
     const hAt = (x, z) => {
       const d = Math.hypot(x, z);
       const a = Math.atan2(z, x);
       const rise = THREE.MathUtils.smoothstep(d, 180, 600);
-      const h =
+      const raw =
         rise * (40 + 70 * Math.max(0, Math.sin(a * 3 + ph[0])) + 35 * Math.sin(a * 7 + ph[1]) + 18 * Math.sin(a * 17 + ph[2])) *
         (0.6 + 0.4 * Math.sin(d * 0.006 + a * 2));
-      return Math.max(0, h) - 1;
+      const step = THREE.MathUtils.smoothstep;
+      return 6 * step(raw, 2, 20) + 49 * step(raw, 28, 46) + 35 * step(raw, 72, 90) + 0.03 * Math.max(0, raw) - 1;
     };
     // aFold.x: how far the ground lies below the mean of its surroundings 30 m
     // away (> 0 in draws and hollows, < 0 on spurs and crests), in units of
@@ -1243,6 +1271,9 @@ export class World {
     // they stand in the draws and on the slopes turned from the midday sun,
     // where the ground keeps its water. WOODS is how wooded the hills are:
     // 0.35 by eye, which leaves the sunward slopes and the crests in grass.
+    // The slope counts up to 0.12 m a metre and the fold up to half a unit: on
+    // a butte's side both run far past that, and the whole side was one block
+    // of wood.
     const WOODS = 0.35;
     const noon = new THREE.Vector3().setFromSphericalCoords(1, Math.PI / 2, THREE.MathUtils.degToRad(sunAzimuth(0.5)));
     const fold = new Float32Array(pos.count * 2);
@@ -1261,7 +1292,7 @@ export class World {
       fold[2 * i] = ((hAt(x + e, z) + hAt(x - e, z) + hAt(x, z + e) + hAt(x, z - e)) / 4 - h) / 2.5;
       // the slope away from the noon sun, in metres a metre
       const away = (hx * noon.x + hz * noon.z) / (2 * e);
-      fold[2 * i + 1] = THREE.MathUtils.smoothstep(h, 3, 14) * (WOODS + 2.2 * away + 0.5 * fold[2 * i]);
+      fold[2 * i + 1] = THREE.MathUtils.smoothstep(h, 3, 14) * (WOODS + 2.2 * Math.min(away, 0.12) + 0.5 * Math.max(-0.5, Math.min(0.5, fold[2 * i])));
     }
     geo.setAttribute('aFold', new THREE.BufferAttribute(fold, 2));
     const mat = new THREE.MeshLambertMaterial({ color: '#ffffff' });
@@ -1288,7 +1319,7 @@ export class World {
           '#include <color_fragment>',
           `#include <color_fragment>
           float brush;
-          vec3 c = hillColor(vHP.xz, vWPos, vFold, brush);
+          vec3 c = hillColor(vHP.xz, vWPos, vFold, 1.0 - dot(normalize(vNormal), viewMatrix[1].xyz), brush);
           gCover = 1.0;
           gFar = 1.0;
           gCloud = vCloud;
@@ -1422,7 +1453,7 @@ export class World {
           '#include <color_fragment>',
           `#include <color_fragment>
           float brush;
-          vec3 c = hillColor(vHP.xz, vWPos, vFold, brush);
+          vec3 c = hillColor(vHP.xz, vWPos, vFold, 1.0 - dot(normalize(vNormal), viewMatrix[1].xyz), brush);
           // the fringe's height along the edge: short grass with a ragged top (its finest
           // octave faded out where it would be under a pixel), taller over the brush
           vec2 q = vHP.xz;

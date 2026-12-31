@@ -454,8 +454,12 @@ which to read the others.
      hills. `node tools/far-field-check.mjs` measures how even the field is
      from near to far: contrast, colour spread and shimmer per band of
      ground distance (`docs/research/far-field.md`, "What was built")
-   - grassy hills with darker draws and brush, paler crests, a shadow side
-     when the sun is low and the same cloud shadows; woods in the draws and
+   - the buttes of Theodore Roosevelt National Park in North Dakota around
+     the plain, the place the scene is built to match
+     (`docs/research/setting.md`): flat tops in grass at two levels, steep
+     sides of bare clay in level beds, yellow-tan below and grey-brown
+     above with dark seams; darker draws and brush, paler crests, a shadow
+     side when the sun is low and the same cloud shadows; woods in the draws and
      on the slopes turned from the midday sun, with a ragged edge of single
      trees; and a fringe of grass, rounded bushes and tree crowns standing
      on their skylines (all of it shading and one strip of triangles along

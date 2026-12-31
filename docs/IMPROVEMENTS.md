@@ -357,14 +357,14 @@ The reports checked these against current practice and recommend no change:
   side and gets about half the direct light it had, on average.
 - **Repository.** Delete the footage branch and ask for the cache purge
   (O1)? Bypass mode for the ruleset (O3)? Should local commits be signed?
-- **Which place should the scenery match?** The research recommends the
-  northern high plains of Kosciuszko National Park (treeless snow-grass
-  plains ringed by snow gums; brumbies with Thoroughbred blood), then the
-  South Unit of Theodore Roosevelt National Park (mixed-grass plateau and
-  badlands), which the scene as it stands is nearer to. The shape and cover
-  of the hills, the grass's palette, the trees and the smaller animals wait
-  for it ([setting](research/setting.md#the-choice)).
-- **May the script's size budget be raised for trees and animals?** 7.3 kB
+- **The place is chosen** (the owner, 2026-12-31): the South Unit of
+  Theodore Roosevelt National Park, a mixed-grass plateau among badlands.
+  The buttes are built; the grass's palette, the river flat with its
+  cottonwoods and the animals are still to come
+  ([setting](research/setting.md#the-scene-now-against-the-two)).
+- **Should the half-built hare be finished?** It is on the branch `hare`,
+  stopped on the owner's word; close up it reads as a toy made of balls.
+- **May the script's size budget be raised for trees and animals?** 7.0 kB
   of 254 kB is left (`tools/size-check.mjs`).
 - **Flat prairie or rolling ground?** On a flat plain at standing height
   everything past 100 m is about twenty rows of pixels. Far-field proposals
