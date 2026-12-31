@@ -460,8 +460,11 @@ which to read the others.
      trees; and a fringe of grass, rounded bushes and tree crowns standing
      on their skylines (all of it shading and one strip of triangles along
      each skyline: `docs/research/far-field.md`, "Woods on the hills"); one
-     haze for
-     everything, thinner with height and warmer around the sun; hoof dust
+     haze for everything, thinner with height and warmer around the sun;
+     hoof dust
+   - an eagle soaring in circles over the plain: a flat shape of 26
+     triangles with fingered wings held in a shallow V, banked as far as
+     its turn asks (`src/world/Eagle.js`)
    - exposure follows the light like a camera's light meter, so midday
      keeps its colour instead of washing out; the sky brightens with the
      sun about as much as the ground does. The **Exposure** slider adds

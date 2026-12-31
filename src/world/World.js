@@ -6,8 +6,8 @@
 // horse: the sky, the sun with its shadow, the environment map that lights the
 // scene from the sky, the haze, the ground, the instanced blades of grass that
 // move in the wind near the camera, the fan-shaped clumps past them, a ring of
-// hills and the dust the hooves raise. It also holds the time of day and meters
-// the light for the exposure.
+// hills and the dust the hooves raise. It also holds the time of day, meters
+// the light for the exposure, and keeps the eagle of Eagle.js in its sky.
 //
 // How it is loaded. src/main.js makes one World with the grass density and
 // reach of the chosen quality and the size of the shadow map. Each frame it
@@ -36,7 +36,8 @@
 // HILL_SHADE and HILL_COLOR. Then the class: the constructor with the sky, the
 // sun, the environment and the haze, then setTimeOfDay(), buildGround(),
 // buildGrass() with grassChunk() and placeGrass(), buildFarGrass(),
-// buildHills() with buildHillFins(), buildDust() with emitDust(), and update().
+// buildHills() with hillVertex() and buildHillFins(), buildDust() with
+// emitDust(), and update().
 // Last come mulberry() and addSkyGain(), which the class calls.
 //
 // What it leaves out. The plain is flat. The hills are a backdrop: they move
@@ -47,6 +48,7 @@
 
 import * as THREE from 'three';
 import { Sky } from 'three/addons/objects/Sky.js';
+import { Eagle } from './Eagle.js';
 
 // The light. The sun's height gives the strength of the sun in the three.js
 // Sky. That strength at the default time of day is the reference for the sky
@@ -436,6 +438,8 @@ export class World {
     this.buildFarGrass();
     this.buildHills();
     this.buildDust();
+    this.eagle = new Eagle();
+    scene.add(this.eagle.mesh);
     this.setTimeOfDay(0.045);
   }
 
@@ -1530,6 +1534,7 @@ export class World {
     // keep big meshes centred on the action
     this.ground.position.set(Math.round(focus.x / 50) * 50, 0, Math.round(focus.z / 50) * 50);
     this.hills.position.set(focus.x, 0, focus.z);
+    this.eagle.update(this.time, focus);
     this.sky.position.copy(camera.position);
     // shadow frustum follows the horse
     this.sun.position.copy(horsePos).addScaledVector(this.sunDir, 30);
