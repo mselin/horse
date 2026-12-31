@@ -180,11 +180,29 @@ then 1.00, 0.96, 1.06, 0.97, 0.99, 1.03, then 1.06, 0.99, 1.03, 0.95, 0.99, 1.06
 0.96, 1.00, 1.00, 1.05, 0.90, 1.08, then 0.99, 0.93, 0.96, 0.96, 1.00, 0.97, then 0.96, 0.96,
 0.94, 1.02, 0.96, 0.92. Both of the smoke test's frames changed and have new baselines.
 
-What is still to build for the place, in the order it would show: the grass's palette for late
-summer (wheatgrass is blue-green until it cures; the plain past the blades is tan at eye height);
-the river flat with its ribbon of cottonwoods, far below the plateau's rim, which the flat plain
-has no room for yet; bison far off, a meadowlark, magpies; a white-tailed jackrabbit (a hare is
-half built on the branch `hare`); and the other horses of a band.
+**The herd as built** (2026-12-31, `bison-herd`, `src/world/Bison.js`). Eleven bison stand 120 m
+from the point the scene is centred on, spread over 68 m by 24 m, left of the horse in the page as
+it loads: bulls 1.8 m at the hump, cows a sixth smaller, and two tan calves beside their mothers.
+Each is five balls squeezed into ellipsoids: a dark hump and head, a lighter barrel and rump, and
+each pair of legs as one. Seven in ten have their heads down. The herd is one mesh and does not
+move. It belongs to the backdrop, as the buttes and the eagle do, so the horse never reaches it.
+A bison there is some 16 pixels high on a screen 720 pixels high; at 170 m the herd read as
+bushes. The sizes are general figures for the animal, and the rest is by eye.
+
+What it costs: one draw call, 3,520 triangles, one program and 0.6 kB of script (247.6 kB of
+254.0 kB). Against the build of `main` at 83c56a6, `node tools/perf-check.mjs --against`, three
+runs, each passed: draw calls 1.01 and triangles 1.00 in all six scenes; frame time in software
+1.02, 1.02, 0.99, 1.01, 1.00, 0.98, then 0.99, 0.98, 0.99, 1.00, 0.99, 1.01, then 1.01, 1.00,
+0.99, 1.01, 1.01, 1.00; script time 1.03, 0.99, 0.95, 0.95, 1.03, 1.00, then 0.96, 0.97, 1.00,
+0.94, 0.99, 1.00, then 1.08, 0.98, 0.98, 1.00, 0.97, 0.94.
+
+The grass's palette stands as it is: this document has the scene's straw and gold over green as
+fitting the park from late July, which is the season being built.
+
+What is still to build for the place: the river flat with its ribbon of cottonwoods, far below
+the plateau's rim, which the flat plain has no room for yet; a meadowlark and magpies; a
+white-tailed jackrabbit (a hare is half built on the branch `hare`); the other horses of a band;
+and a herd that walks.
 
 ## What it costs in the page
 
