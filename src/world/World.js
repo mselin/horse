@@ -55,6 +55,10 @@ import { Sky } from 'three/addons/objects/Sky.js';
 // Sun elevation in degrees for a time of day (0 = sunrise, 0.5 = noon,
 // 1 = sunset): 2 at either end, 60 at noon.
 const sunElevation = (t) => Math.sin(Math.PI * t) * 58 + 2;
+// Its compass bearing in degrees, from the +z axis toward +x. The low sun of
+// the default time stands ahead of the horse's first heading, so that its
+// light rakes the flanks.
+const sunAzimuth = (t) => 70 + t * 100;
 // The sun's strength in the three.js Sky (Sky.js sunIntensity: EE 1000, cutoff
 // π/1.95, steepness 1.5) for the cosine of the sun's zenith angle.
 const skySunE = (cosZenith) => 1000 * Math.max(0, 1 - Math.exp(-(Math.PI / 1.95 - Math.acos(cosZenith)) / 1.5));
@@ -286,10 +290,23 @@ float wCloud(vec3 p) {
 // hills like smooth domes (docs/research/far-field.md, proposal 5).
 const HILL_SHADE = 'gCloud *= smoothstep(-0.1, 0.2, dot(normal, directionalLights[0].direction));';
 
-// The hills' colour at hill-local point hp (world point wpos, fold as aFold).
-// brush: how much of the point is dark brush. Needs GROUND_FN, uTime, uWind.
+// The hills' colour at hill-local point hp (world point wpos, fw as aFold: the
+// fold and how well trees do there). brush: what stands on the point, 1 for
+// dark brush and up to 4 for trees; the fringe on the skyline takes its height
+// from it and the slopes their crowns' relief.
+// The woods: trees stand where aFold.y passes a threshold, made ragged over
+// some 100 m by the noise that already varies the grass's colour (n, whose
+// mean is 0.48): a noise of the woods' own cost three more lookups a pixel.
+// One noise 8 m across is the crowns: it decides tree by tree at the woods'
+// edge, so that the edge is single trees and not a line, and it is each
+// crown's colour, dark between crowns and olive on top. It is the mean of two
+// lookups, one of them by height, or the crowns smear into streaks down a
+// steep slope, and it fades to its mean where a crown would be smaller than a
+// pixel. The colours are by eye (docs/research/far-field.md, "Woods on the
+// hills"). Needs GROUND_FN, uTime, uWind.
 const HILL_COLOR = /* glsl */ `
-vec3 hillColor(vec2 hp, vec3 wpos, float fold, out float brush) {
+vec3 hillColor(vec2 hp, vec3 wpos, vec2 fw, out float brush) {
+  float fold = fw.x;
   float n = wFbm(hp * 0.01);
   float sp = wFbm3(hp * 0.03 + 11.0);
   // the plain's canopy colours, with stands of bronze bluestem
@@ -305,6 +322,12 @@ vec3 hillColor(vec2 hp, vec3 wpos, float fold, out float brush) {
   brush = smoothstep(0.62, 0.78, wNoise(hp * 0.07 + 5.0)) * (0.25 + 0.75 * draw);
   c = mix(c, vec3(0.07, 0.08, 0.03), brush * 0.8);
   c = mix(c, vec3(0.62, 0.52, 0.32), smoothstep(0.3, 0.9, -fold) * 0.25);
+  // woods
+  float crown = 0.5 * (wNoise(hp * 0.13 + 2.0) + wNoise(vec2(hp.x - hp.y, wpos.y * 1.7) * 0.13 + 9.0));
+  crown = mix(0.5, crown, 1.0 - smoothstep(1.2, 3.5, length(fwidth(hp))));
+  float tree = smoothstep(0.4, 0.55, fw.y + 0.7 * (n - 0.48) + 0.7 * (crown - 0.5));
+  c = mix(c, mix(vec3(0.04, 0.055, 0.03), vec3(0.17, 0.2, 0.1), smoothstep(0.3, 0.7, crown)), tree);
+  brush += 3.0 * tree;
   // the far plain's wind waves, lighter where the grass leans away from the viewer
   vec2 sw2 = vec2(dot(wpos.xz, uWind), dot(wpos.xz, vec2(-uWind.y, uWind.x)));
   float g2 = smoothstep(0.4, 0.8, wNoise(sw2 * vec2(0.025, 0.007) - vec2(uTime * 0.15, 0.0)));
@@ -422,7 +445,7 @@ export class World {
   // environment map, rendered again.
   setTimeOfDay(t) {
     const elev = sunElevation(t); // degrees
-    const az = 70 + t * 100; // low sun ahead of the default heading: raking light on the flanks
+    const az = sunAzimuth(t);
     const phi = THREE.MathUtils.degToRad(90 - elev);
     const theta = THREE.MathUtils.degToRad(az);
     this.sunDir = new THREE.Vector3().setFromSphericalCoords(1, phi, theta);
@@ -1207,29 +1230,45 @@ export class World {
         (0.6 + 0.4 * Math.sin(d * 0.006 + a * 2));
       return Math.max(0, h) - 1;
     };
-    // aFold: how far the ground lies below the mean of its surroundings 30 m
+    // aFold.x: how far the ground lies below the mean of its surroundings 30 m
     // away (> 0 in draws and hollows, < 0 on spurs and crests), in units of
-    // 2.5 m: mostly -0.9 to 0.6
-    const fold = new Float32Array(pos.count);
+    // 2.5 m: mostly -0.9 to 0.6.
+    // aFold.y: how well trees do there (HILL_COLOR puts them where it passes
+    // about 0.45). None on the plain: both places the scene may come to match
+    // keep their trees off the open grass (docs/research/setting.md). Off it
+    // they stand in the draws and on the slopes turned from the midday sun,
+    // where the ground keeps its water. WOODS is how wooded the hills are:
+    // 0.35 by eye, which leaves the sunward slopes and the crests in grass.
+    const WOODS = 0.35;
+    const noon = new THREE.Vector3().setFromSphericalCoords(1, Math.PI / 2, THREE.MathUtils.degToRad(sunAzimuth(0.5)));
+    const fold = new Float32Array(pos.count * 2);
+    // The normals come from the height's own slope over the same 30 m, not
+    // from the mesh's faces: the ring's first and last columns of vertices lie
+    // on one line, and computeVertexNormals() gave the two different normals,
+    // which a low sun showed as a ruled line up the slope with shade on one
+    // side.
+    const nor = geo.attributes.normal, n = new THREE.Vector3();
     for (let i = 0; i < pos.count; i++) {
       const x = pos.getX(i), z = pos.getZ(i), e = 30;
-      pos.setY(i, hAt(x, z));
-      fold[i] = ((hAt(x + e, z) + hAt(x - e, z) + hAt(x, z + e) + hAt(x, z - e)) / 4 - hAt(x, z)) / 2.5;
+      const h = hAt(x, z), hx = hAt(x + e, z) - hAt(x - e, z), hz = hAt(x, z + e) - hAt(x, z - e);
+      pos.setY(i, h);
+      n.set(-hx, 2 * e, -hz).normalize();
+      nor.setXYZ(i, n.x, n.y, n.z);
+      fold[2 * i] = ((hAt(x + e, z) + hAt(x - e, z) + hAt(x, z + e) + hAt(x, z - e)) / 4 - h) / 2.5;
+      // the slope away from the noon sun, in metres a metre
+      const away = (hx * noon.x + hz * noon.z) / (2 * e);
+      fold[2 * i + 1] = THREE.MathUtils.smoothstep(h, 3, 14) * (WOODS + 2.2 * away + 0.5 * fold[2 * i]);
     }
-    geo.setAttribute('aFold', new THREE.BufferAttribute(fold, 1));
-    geo.computeVertexNormals();
+    geo.setAttribute('aFold', new THREE.BufferAttribute(fold, 2));
     const mat = new THREE.MeshLambertMaterial({ color: '#ffffff' });
-    const pars = 'uniform float uTime;\nuniform vec2 uWind;\nvarying vec3 vHP;\nvarying vec3 vWPos;\nvarying float vFold;\nvarying float vCloud;\n' + HAZE_PARS + GROUND_FN;
+    const pars = 'uniform float uTime;\nuniform vec2 uWind;\nvarying vec3 vHP;\nvarying vec3 vWPos;\nvarying vec2 vFold;\nvarying float vCloud;\n' + HAZE_PARS + GROUND_FN;
     // The shaders of the hills. The vertex shader passes on the hill-local
     // point, the fold and the cloud shadow. The fragment shader takes the
     // colour from HILL_COLOR, shades the slopes turned from the sun
     // (HILL_SHADE), and then tilts the normal by a relief 10 to 40 m across and
     // 8 m high, which the mesh is too coarse to carry.
     mat.onBeforeCompile = (sh) => {
-      Object.assign(sh.uniforms, this.fieldUniforms, this.hazeUniforms);
-      sh.vertexShader = sh.vertexShader
-        .replace('#include <common>', '#include <common>\nattribute float aFold;\n' + pars + CLOUD_FN)
-        .replace(
+      sh.vertexShader = this.hillVertex(sh, 'attribute vec2 aFold;\n' + pars).replace(
           '#include <worldpos_vertex>',
           `#include <worldpos_vertex>
           vHP = position;
@@ -1237,7 +1276,7 @@ export class World {
           vFold = aFold;
           // clouds are hundreds of metres across: per vertex is enough
           vCloud = wCloud(vWPos);`
-        );
+      );
       sh.fragmentShader = sh.fragmentShader
         .replace('#include <common>', '#include <common>\n' + pars + HILL_COLOR)
         .replace('#include <lights_lambert_pars_fragment>', CANOPY_LIGHT)
@@ -1273,6 +1312,13 @@ export class World {
     this.hills.add(this.buildHillFins(geo, pars));
   }
 
+  // How the hills' two materials start: the field's and the haze's uniforms,
+  // and the vertex shader with its declarations (pars) and the cloud shadow.
+  hillVertex(sh, pars) {
+    Object.assign(sh.uniforms, this.fieldUniforms, this.hazeUniforms);
+    return sh.vertexShader.replace('#include <common>', '#include <common>\n' + pars + CLOUD_FN);
+  }
+
   // A grass fringe on the hill skylines, as fins (Lengyel et al. 2001, for
   // fur): a strip standing on every convex edge of the hill mesh, shown only
   // where that edge is on the skyline seen from the camera and folded away
@@ -1298,6 +1344,7 @@ export class World {
       }
     }
     const out = { position: [], normal: [], aFold: [], aTop: [], aN1: [], aN2: [], aMid: [], aDir: [] };
+    const SIZE = { aFold: 2, aTop: 1 }; // numbers a vertex; the others are vectors of three
     const index = [];
     for (const e of edges.values()) {
       // inner edges only, off the flat plain, and convex: a concave edge is
@@ -1312,7 +1359,7 @@ export class World {
         for (const i of [e.u, e.v]) {
           out.position.push(pos.getX(i), pos.getY(i), pos.getZ(i));
           out.normal.push(nor.getX(i), nor.getY(i), nor.getZ(i));
-          out.aFold.push(fold.getX(i));
+          out.aFold.push(fold.getX(i), fold.getY(i));
           out.aTop.push(top);
           out.aN1.push(n1.x, n1.y, n1.z);
           out.aN2.push(n2.x, n2.y, n2.z);
@@ -1323,18 +1370,18 @@ export class World {
       index.push(base, base + 1, base + 2, base + 2, base + 1, base + 3);
     }
     const fg = new THREE.BufferGeometry();
-    for (const [k, arr] of Object.entries(out)) fg.setAttribute(k, new THREE.Float32BufferAttribute(arr, k === 'aFold' || k === 'aTop' ? 1 : 3));
+    for (const [k, arr] of Object.entries(out)) fg.setAttribute(k, new THREE.Float32BufferAttribute(arr, SIZE[k] ?? 3));
     fg.setIndex(index);
     const mat = new THREE.MeshLambertMaterial({ color: '#ffffff', side: THREE.DoubleSide, alphaToCoverage: true });
     // The shaders of the fringe. The vertex shader finds how near the edge is
-    // to the skyline (vSil), stands the strip up across the view, up to 5.5 m
+    // to the skyline (vSil), stands the strip up across the view, up to 13 m
     // high, and folds it away off the skyline. The fragment shader cuts the
     // ragged top out of the strip with alpha and colours it as the hill under
-    // it.
+    // it: low and fine over brush, to the strip's full height and in crowns
+    // over the woods. 13 m is a tree's height by eye, between the two
+    // candidate places' trees (docs/research/setting.md).
     mat.onBeforeCompile = (sh) => {
-      Object.assign(sh.uniforms, this.fieldUniforms, this.hazeUniforms);
-      sh.vertexShader = sh.vertexShader
-        .replace('#include <common>', '#include <common>\nattribute float aFold, aTop;\nattribute vec3 aN1, aN2, aMid, aDir;\nvarying float vT, vSil;\n' + pars + CLOUD_FN)
+      sh.vertexShader = this.hillVertex(sh, 'attribute float aTop;\nattribute vec2 aFold;\nattribute vec3 aN1, aN2, aMid, aDir;\nvarying float vT, vSil;\n' + pars)
         .replace(
           '#include <begin_vertex>',
           `#include <begin_vertex>
@@ -1347,7 +1394,7 @@ export class World {
           vec3 up = cross(aDir, toC);
           up = dot(up, up) > 1e-8 * dot(aDir, aDir) ? normalize(up) : vec3(0.0, 1.0, 0.0);
           if (up.y < 0.0) up = -up;
-          vT = mix(-0.4, 5.5 * vSil, aTop);
+          vT = mix(-0.4, 13.0 * vSil, aTop);
           transformed += up * vT;`
         )
         .replace(

@@ -973,10 +973,59 @@ sent to the graphics card and collapsed there, so this adds no triangles.
   height at half density, it was 0.75), and shows more of its green.
 - Judged from the page as it loads at each quality level and from five more cameras, in software.
 
-**What this leaves** of "fully visible grassy fields": the plain past the blades is still tan at
-eye height, and the hills are pale and read as dunes. The hills and the plain's colours wait for
-the owner's choice of place ([`setting.md`](setting.md)), since a frost plain under snow gums and
-a prairie under buttes want different ones.
+### Woods on the hills (2026-12-31, `hill-woods`)
+
+The hills were pale all over and read as dunes, and the scene had no tree. Both places the scene
+may come to match keep their trees off the open grass: snow gums ring the frost plain from the foot
+of every slope, and in North Dakota juniper stands on the north slopes and ash in the draws
+([`setting.md`](setting.md)). So the first trees stand on the hills, where both want them, and
+they are shading and not geometry: the page's script had 8 kB of its budget left.
+
+- **Where they stand.** Each vertex of the hills carries, beside its fold, how well trees do
+  there: nothing on the plain (from a height of 3 m, in full from 14 m), more in a draw and on a
+  slope turned from the noon sun. `WOODS` (0.35, by eye) is how wooded the hills are: it leaves
+  the sunward slopes and the crests in grass. It is the one number to raise for a wooded rim and
+  to lower for a slope with a few junipers.
+- **The edge and the crowns.** In the fragment shader trees stand where that figure passes a
+  threshold. Two noises move the threshold: the one that already varies the grass's colour, over
+  some 100 m, which makes the woods' edge ragged, and one 8 m across, the crowns, which decides
+  tree by tree at the edge, so that the edge is single trees and not a line. The crown noise is
+  the crown's colour too, dark between crowns and olive on top, and it fades to its mean where a
+  crown would be smaller than a pixel. It is the mean of two lookups, one of them by height: by
+  the map position alone the crowns smeared into streaks down a steep slope.
+- **The skyline.** The fringe on the skylines was 5.5 m high, for bushes. It is 13 m now, a
+  tree's height by eye, and over the woods its lumps reach that height, so a wooded skyline is a
+  line of crowns. The strips are the same in number.
+- **A ruled line on one hill.** With a low sun one hill had a straight line up its slope, lit on
+  one side and shaded on the other. It was the seam of the ring the hills are made of: the first
+  and last columns of vertices lie on one line, and `computeVertexNormals()` gave each the normal
+  of its own side. Under the evening sun (time of day 0.93) the direct light at the same point,
+  333 m and 485 m out, was 1.00 on one column and 0.40 and 0.32 on the other. The normals now come
+  from the height's own slope, and the line is gone.
+
+What was measured, on the build of `hill-woods` against the build of `main` at 44e9566:
+
+- Performance (`--against`, three runs): draw calls and triangles in a ratio of 1.00 in all six
+  scenes, every run. Frame time in software 1.01, 1.06, 1.01, 0.99, 1.01, 0.90, then 0.96, 1.27,
+  1.00, 0.97, 1.04, 1.15, then 1.00, 0.98, 1.01, 0.99, 0.96, 0.97: 1.02 on average, with one
+  scene marked slower in one run and not in the other two. Script time 0.93, 0.97, 0.99, 0.87,
+  1.08, 1.12, then 1.01, 0.86, 0.95, 0.96, 0.94, 0.96, then 1.04, 1.00, 1.01, 0.97, 0.56, 0.97.
+  A first form gave the woods a noise of their own for the edge, three more lookups a pixel: its
+  frames in software came to 1.06 on average over four runs, so the edge shares a noise now. The
+  script is 246.2 kB gzipped (246.0 before).
+- `node tools/far-field-check.mjs --quality medium --time 0.045`: nearer than 180 m no band's
+  mean luminance moves by more than 1 and no `fine` by more than 0.12. On the hills toward the
+  sun, at eye height, the spread of the 180-400 m band goes from 13.5 to 15.4 and of the
+  400-1400 m band from 15.5 to 17.1.
+- Judged from the page as it loads at each quality level, and from five more cameras at noon
+  and in the evening, in software.
+
+**What this leaves** of the goals: the plain past the blades is still tan at eye height. The
+woods are a far sight only: no tree stands near enough to show a trunk, and where near trees may
+stand hangs on the place (snow gums stand at the edge of the grass, cottonwoods never do). The
+shape of the hills, how wooded they are, the trees' colours and the plain's wait for the owner's
+choice of place ([`setting.md`](setting.md)), since a frost plain under snow gums and a prairie
+under buttes want different ones.
 
 ## Conclusion
 

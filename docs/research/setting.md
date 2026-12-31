@@ -120,11 +120,11 @@ Read from `README.md` ("How it works", World) and `src/world/World.js` at f11ac8
 | The scene has | Kosciuszko | Theodore Roosevelt |
 |---|---|---|
 | A flat plain to the horizon | Fits: the floor is nearly level | Fits the plateau; the rim and the river flat are missing |
-| A ring of rounded grassy hills, pale, with brush in the draws and bushes on the skylines | Wrong cover and too bold: the rim is low, even and wooded | Wrong shape: buttes are flat-topped and banded |
+| A ring of rounded grassy hills, pale, with brush in the draws and bushes on the skylines, and (since `hill-woods`) woods in the draws and on the slopes turned from the midday sun | Too bold, and not wooded enough: the rim is low, even and wooded all round | Wrong shape: buttes are flat-topped and banded. Where the trees stand fits: juniper on the north slopes, ash in the draws |
 | Blades to 26–53 m in clumps, straw and gold tips, green low down, seed heads, a few flowers | The habit fits (tussocks), the colour does not: grey-green wants less gold | Fits late July onward; June wants blue-green |
 | Stands of bronze bluestem and greener swales | The report names no bluestem there; the swales could be the darker sedge along a creek | Bluestem turns copper after frost there: fits autumn |
 | A low golden-hour sun, one warm haze | A clear cold morning, or a blue-grey haze on the far rim | Fits: clean air, low sun on the clay |
-| No trees, and no animals but the horse and its flies | Snow gums on the rim; a hare, ravens, an eagle, a kestrel | Cottonwoods far below; bison far off, a meadowlark, magpies |
+| No tree near enough to show a trunk, and no animals but the horse and its flies | Snow gums at the edge of the grass; a hare, ravens, an eagle, a kestrel | Cottonwoods far below; bison far off, a meadowlark, magpies |
 
 So the scene as it stands is nearest to **Theodore Roosevelt's plateau in late summer**, and
 furthest from either place in its hills. Kosciuszko asks for more change: a cooler, greyer grass,
@@ -134,7 +134,8 @@ What can be built before the choice, because both places want it:
 
 - the plain past the blades as grass, since both have a floor of grass to the foot of the rim;
 - trees as a kind of thing the scene can draw: a far wooded line needs only colour and a ragged
-  top on the hills' skyline, which both the snow-gum rim and the junipers of a north slope are;
+  top on the hills' skyline, which both the snow-gum rim and the junipers of a north slope are
+  (built in `hill-woods`: [far-field](far-field.md), "Woods on the hills");
 - one hare and one soaring eagle: the European hare (up to 60 cm) and the white-tailed
   jackrabbit (56–65 cm) are both long-eared hares that lie up by day, and each place has a large
   eagle over it (wedge-tailed, golden).
@@ -144,7 +145,7 @@ gums stand at the edge of the grass; cottonwoods never do), the smaller birds, a
 
 ## What it costs in the page
 
-- The script has 8.1 kB of its 254 kB budget left (`tools/size-check.mjs`), and raising it is the
+- The script has 7.8 kB of its 254 kB budget left (`tools/size-check.mjs`), and raising it is the
   owner's call. By estimate, not measured: trees and animals as geometry will not fit in what is
   left, and a wooded rim as shading on the hills might.
 - The performance check's limits have about a tenth of room over the scene's draw calls and
