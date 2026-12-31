@@ -952,10 +952,31 @@ at 42a4875 beside this branch; L is the mean luminance of a band of ground dista
 - The gap fraction alone at every distance, with the thin patches' canopy still gold: dark green
   blobs on the far plain wherever the grass is thin, like ponds.
 
+### Short grass where the field stands thin (2026-12-31, `short-grass`)
+
+A thin patch still had few tufts on its lawn, and the horse starts in one. Where the density
+pattern fell under 0.02, the blade shader dropped six of every ten blades and seed stems and drew
+the rest at half height, in the straw of the tall grass: sparse dry tufts on green.
+
+Now every ordinary blade stays. Where the field stands thin the blades are short, down to 0.3 of
+their full height (it was 0.5), and green to the tip. Only the seed stems thin out as before, so a
+few dry stems stand over a short sward, as on grazed ground. A blade that was not drawn was still
+sent to the graphics card and collapsed there, so this adds no triangles.
+
+- Performance (`--against` the build of `main` at a8b476f): draw calls and triangles in a ratio
+  of 1.00 in all six scenes; frame time in software 0.99, 0.98, 0.94, 0.85, 0.98, 0.90; script
+  time 0.99, 1.02, 0.87, 0.99, 0.97, 0.88. The script is 246.0 kB gzipped (245.9 before).
+- `node tools/far-field-check.mjs --quality medium --time 0.045`: past 45 m no band's mean
+  luminance moves in any of the six views. Nearer, at eye height and away from the sun, the
+  8-16 m band goes from L 120 to 114 and `fine` from 36.85 to 33.59, and the 16-24 m band from
+  L 119 to 113 and 33.23 to 30.57: the grass of middling density is shorter too (0.65 of full
+  height at half density, it was 0.75), and shows more of its green.
+- Judged from the page as it loads at each quality level and from five more cameras, in software.
+
 **What this leaves** of "fully visible grassy fields": the plain past the blades is still tan at
-eye height, the hills are bare and pale, and a thin patch (the horse starts in one) has few tufts on
-its lawn. The hills and the plain's colours wait for the owner's choice of place, since a frost
-plain under snow gums and a prairie under buttes want different ones.
+eye height, and the hills are pale and read as dunes. The hills and the plain's colours wait for
+the owner's choice of place ([`setting.md`](setting.md)), since a frost plain under snow gums and
+a prairie under buttes want different ones.
 
 ## Conclusion
 
