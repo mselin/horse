@@ -17,6 +17,7 @@ changes, the verification plan and the sources:
 | [`devops.md`](research/devops.md) | the repository, Actions, dependencies, supply chain, Pages headers, CSP, CI quality |
 | [`grass-popping.md`](research/grass-popping.md) | grass blades and far combs popping in and out of view (added later, against `main` at ccf667a): measured, with a fix (done in #23) |
 | [`far-field.md`](research/far-field.md) | how games and web projects carry grass and open ground to the horizon, set against this scene (added 2026-12-22, against `main` at 87ca54e): a measurement step and nine ranked proposals, none implemented. The report ranks them 0 to 9; the ratings in the tables below were set when it was filed |
+| [`setting.md`](research/setting.md) | a real place with wild horses for the scene to match (added 2026-12-31): seven places ranked, what the two leading ones would ask the scene to show, and the scene now against them. Every fact is from search summaries |
 
 **How to read the ratings.** Impact / Effort / Risk.
 - Effort: S is a day or less, M a few days, L a week or more.
@@ -354,6 +355,15 @@ The reports checked these against current practice and recommend no change:
   side and gets about half the direct light it had, on average.
 - **Repository.** Delete the footage branch and ask for the cache purge
   (O1)? Bypass mode for the ruleset (O3)? Should local commits be signed?
+- **Which place should the scenery match?** The research recommends the
+  northern high plains of Kosciuszko National Park (treeless snow-grass
+  plains ringed by snow gums; brumbies with Thoroughbred blood), then the
+  South Unit of Theodore Roosevelt National Park (mixed-grass plateau and
+  badlands), which the scene as it stands is nearer to. The shape and cover
+  of the hills, the grass's palette, the trees and the smaller animals wait
+  for it ([setting](research/setting.md#the-choice)).
+- **May the script's size budget be raised for trees and animals?** 8.1 kB
+  of 254 kB is left (`tools/size-check.mjs`).
 - **Flat prairie or rolling ground?** On a flat plain at standing height
   everything past 100 m is about twenty rows of pixels. Far-field proposals
   0 to 6 make that band coherent in tone and structure; only real relief
