@@ -7,7 +7,8 @@
 // scene from the sky, the haze, the ground, the instanced blades of grass that
 // move in the wind near the camera, the fan-shaped clumps past them, a ring of
 // hills and the dust the hooves raise. It also holds the time of day, meters
-// the light for the exposure, and keeps the eagle of Eagle.js in its sky.
+// the light for the exposure, and keeps the eagle of Eagle.js in its sky and
+// the hare of Hare.js in its grass.
 //
 // How it is loaded. src/main.js makes one World with the grass density and
 // reach of the chosen quality and the size of the shadow map. Each frame it
@@ -49,6 +50,7 @@
 import * as THREE from 'three';
 import { Sky } from 'three/addons/objects/Sky.js';
 import { Eagle } from './Eagle.js';
+import { Hare } from './Hare.js';
 
 // The light. The sun's height gives the strength of the sun in the three.js
 // Sky. That strength at the default time of day is the reference for the sky
@@ -439,7 +441,8 @@ export class World {
     this.buildHills();
     this.buildDust();
     this.eagle = new Eagle();
-    scene.add(this.eagle.mesh);
+    this.hare = new Hare(mulberry(31));
+    scene.add(this.eagle.mesh, this.hare.mesh);
     this.setTimeOfDay(0.045);
   }
 
@@ -1535,6 +1538,7 @@ export class World {
     this.ground.position.set(Math.round(focus.x / 50) * 50, 0, Math.round(focus.z / 50) * 50);
     this.hills.position.set(focus.x, 0, focus.z);
     this.eagle.update(this.time, focus);
+    this.hare.update(dt, horsePos, camera);
     this.sky.position.copy(camera.position);
     // shadow frustum follows the horse
     this.sun.position.copy(horsePos).addScaledVector(this.sunDir, 30);
