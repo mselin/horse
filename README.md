@@ -455,8 +455,12 @@ which to read the others.
      from near to far: contrast, colour spread and shimmer per band of
      ground distance (`docs/research/far-field.md`, "What was built")
    - grassy hills with darker draws and brush, paler crests, a shadow side
-     when the sun is low and the same cloud shadows, and a fringe of grass
-     and rounded bushes standing on their skylines; one haze for
+     when the sun is low and the same cloud shadows; woods in the draws and
+     on the slopes turned from the midday sun, with a ragged edge of single
+     trees; and a fringe of grass, rounded bushes and tree crowns standing
+     on their skylines (all of it shading and one strip of triangles along
+     each skyline: `docs/research/far-field.md`, "Woods on the hills"); one
+     haze for
      everything, thinner with height and warmer around the sun; hoof dust
    - exposure follows the light like a camera's light meter, so midday
      keeps its colour instead of washing out; the sky brightens with the
