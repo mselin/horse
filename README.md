@@ -502,9 +502,10 @@ level, and fails when a frame has more draw calls or triangles, or the
 script takes more time, than the budget in the tool allows. With
 `--against <other build>` it also prints this build beside another, which is
 how a change is measured against `main` before it is merged. It takes about
-three minutes; `make perf` builds and runs it, and CI runs it on every pull
+a minute here; `make perf` builds and runs it, and CI runs it on every pull
 request. It draws in software: no graphics card is at hand here or in CI, so
-a real device's frame times come from the performance overlay (F). `docs/research/render-perf.md`, section 7, has the
+a real device's frame times come from the performance overlay (F).
+`docs/research/render-perf.md`, section 7, has the
 figures and the limits' reasons.
 
 `main` is protected by a ruleset. Every change goes in through a pull

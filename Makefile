@@ -69,8 +69,8 @@ size: build
 smoke: build
 	npm run --silent test:smoke
 
-# What a frame of the built page costs, against the budget in tools/perf-check.mjs. It draws in a
-# browser without a graphics card, so it takes about three minutes and stays out of check-full.
+# What a frame of the built page costs, against the budget in tools/perf-check.mjs. Like the smoke
+# test it needs a browser, so it stays out of check-full.
 perf: build
 	npm run --silent test:perf
 
