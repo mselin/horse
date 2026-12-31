@@ -436,8 +436,13 @@ which to read the others.
      sinks into it over 3 m there, so none appears or vanishes in a single
      frame as the camera moves (`docs/research/grass-popping.md`,
      `node tools/grass-pop-check.mjs`)
-   - past the blades the ground carries on as grass: thatch close up, then
-     the canopy colour with clump texture filtered to the pixel size,
+   - the ground under the blades is grass as well: a mat of short grass
+     over litter, in the colours of the blades' lower halves, which are
+     green, so the tufts stand in it and not on it, and where the field
+     stands thin the short green grass shows
+     (`docs/research/far-field.md`, "The floor"). Past the blades the
+     ground carries on as grass: the canopy colour with clump texture
+     filtered to the pixel size,
      canopy lighting that changes with the view angle, wind waves and
      drifting cloud shadows out to the horizon. Out to about 50 / 70 / 85 m
      from the camera, the fan-shaped clumps stand on it, so that band has upright

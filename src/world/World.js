@@ -75,9 +75,10 @@ const SKY_E0 = skySunE(Math.sin(THREE.MathUtils.degToRad(sunElevation(0.045))));
 // ground, the blades, the far clumps and the hills all include it. wHash,
 // wNoise, wFbm and wFbm3 are a hash and the value noise built on it, in one,
 // five and three octaves. wHot is the hotspot: the field is brighter where the
-// view runs straight down-sun. wBig, wCanopy, wLand, wLandCol and wClump give
-// the colour of the grass seen from afar, and wCanopyLit gives its light. The
-// comments inside the string say what each returns.
+// view runs straight down-sun. wTurf is the short green grass of the floor.
+// wBig, wCanopy, wLand, wLandCol and wClump give the colour of the grass seen
+// from afar, and wCanopyLit gives its light. The comments inside the string
+// say what each returns.
 const GROUND_FN = /* glsl */ `
 float wHash(vec2 p){ p = fract(p*vec2(123.34, 456.21)); p += dot(p, p+45.32); return fract(p.x*p.y); }
 float wNoise(vec2 p){ vec2 i=floor(p), f=fract(p); f=f*f*(3.0-2.0*f);
@@ -88,11 +89,13 @@ float wFbm3(vec2 p){ float s=0.0, a=0.5; for(int i=0;i<3;i++){ s+=a*wNoise(p); p
 // brighter where the view is straight down-sun (the shadow-hiding hotspot)
 float wHot(vec3 v, vec3 l){ float cg = dot(v, l); return 1.0 + 0.3 / (1.0 + sqrt(max(1.0 - cg, 0.0) / max(1.0 + cg, 1e-4)) / 0.06); }
 // The grass seen from afar, as the far ground, the far clumps and the last of the blades
-// show it. wBig: where it stands golden in big patches. wCanopy: its colour, paler where it
-// grows thin and greener where it is moist (patchN: wFbm3(wp * 0.08), as the blades have it).
+// show it. wBig: where it stands golden in big patches. wTurf: the short green grass of the
+// floor. wCanopy: its colour, wTurf where it grows thin and greener where it is moist
+// (patchN: wFbm3(wp * 0.08), as the blades have it).
 float wBig(vec2 wp){ return smoothstep(0.3, 0.7, wFbm(wp * 0.012 + 7.0)); }
+vec3 wTurf(float n){ return mix(vec3(0.17, 0.2, 0.065), vec3(0.27, 0.28, 0.1), n); }
 vec3 wCanopy(float big, float patchN){
-  vec3 c = mix(vec3(0.4, 0.3, 0.13), vec3(0.56, 0.43, 0.2), big) * mix(0.72, 1.0, smoothstep(0.15, 0.5, patchN));
+  vec3 c = mix(wTurf(0.5), mix(vec3(0.4, 0.3, 0.13), vec3(0.56, 0.43, 0.2), big), smoothstep(0.15, 0.5, patchN));
   return mix(c, vec3(0.19, 0.22, 0.07), smoothstep(0.55, 0.8, patchN) * 0.5);
 }
 // The lie of the land, hundreds of metres across, as on the hills: 1 in a stand of bronze
@@ -474,11 +477,21 @@ export class World {
         .replace('#include <worldpos_vertex>', '#include <worldpos_vertex>\nvWPos = (modelMatrix * vec4(transformed, 1.0)).xyz;');
       sh.fragmentShader = sh.fragmentShader
         .replace('#include <common>', '#include <common>\nvarying vec3 vWPos;\nuniform float uTime;\nuniform vec2 uWind;\n#define HAZE_EDGE\n' + HAZE_PARS + GROUND_FN + CLOUD_FN + OCC_FN)
-        // The colour. Near the camera it is thatch and soil. Over 6 to 38 m,
-        // and sooner where the view grazes the ground, it turns into the colour
-        // of the grass tops (wCanopy), which the far blades and the clumps take
-        // too. Then come the clump texture, the gusts and the waves, the cloud
-        // shadows from 40 m out and the contact occlusion.
+        // The colour. Near the camera it is the floor between the tufts: a mat
+        // of short grass over litter, in the colours of the blades' lower
+        // halves, so that the tufts stand in it and not on it. It is the short
+        // green grass alone (wTurf) where the field stands thin, and close up
+        // it has tufts a hand across and fibres, short blades and straws lying
+        // every way: three sets of fine streaks that fade before they get finer
+        // than a pixel. The floor used to be thatch and soil in the colour of
+        // the sunlit tops, and from eye height the field read as tufts on sand
+        // (docs/research/far-field.md, "The floor").
+        // The colour of the grass tops (wCanopy), which the far blades and the
+        // clumps take too, comes in where the view grazes the ground
+        // (Beer-Lambert gap fraction), but only over 5 to 24 m from the camera:
+        // nearer, the blades themselves do that hiding, and what shows between
+        // them is the floor. Then come the clump texture, the gusts and the
+        // waves, the cloud shadows from 40 m out and the contact occlusion.
         .replace(
           '#include <color_fragment>',
           `#include <color_fragment>
@@ -491,31 +504,31 @@ export class World {
           gFar = far;
           vec2 sw = vec2(dot(wp, uWind), dot(wp, vec2(-uWind.y, uWind.x)));
           vec3 c = vec3(0.0);
-          // the thatch and soil only show near the camera: far away the canopy covers them
+          vec2 fw = fwidth(wp);
+          float fp = max(fw.x, fw.y);
+          // the floor: litter under thick grass, short green grass where it is thin or moist
+          float n2 = far < 1.0 ? mix(wFbm(wp * 0.9), 0.5, far) : 0.5;
+          vec3 litter = mix(vec3(0.21, 0.18, 0.07), vec3(0.34, 0.27, 0.11), n2);
+          c = mix(litter, wTurf(n2), max(1.0 - dens, 0.6 * smoothstep(0.5, 0.75, patchN)));
+          // close up: its tufts and fibres
           if (far < 1.0) {
-            float n2 = wFbm(wp * 0.9);
-            float n3 = wNoise(wp * 9.0);
-            // thatch lies along the wind in streaks
-            float streak = wNoise(sw * vec2(3.0, 16.0));
-            vec3 thatch = mix(vec3(0.38, 0.28, 0.12), vec3(0.54, 0.41, 0.19), n2) * (0.75 + 0.4 * streak);
-            vec3 dirt = mix(vec3(0.27, 0.2, 0.12), vec3(0.36, 0.27, 0.16), n2);
-            // a prairie floor is mostly thatch: bare soil only in the thinnest patches
-            c = mix(dirt, thatch, smoothstep(-0.15, 0.25, dens + 0.3 * (n2 - 0.5)));
-            c = mix(c, vec3(0.12, 0.15, 0.05), smoothstep(0.5, 0.75, patchN) * 0.45);
-            c *= 0.88 + 0.24 * n3;
-            // close up, loose straws lying along the wind (faded out before they would shimmer)
-            float straw = wNoise(sw * vec2(14.0, 90.0));
-            c *= mix(1.0, 0.78 + 0.44 * straw, 1.0 - smoothstep(3.0, 10.0, camD));
+            c *= mix(0.8 + 0.4 * wNoise(wp * 9.0), 1.0, far);
+            float fib = 0.0;
+            vec2 q = wp;
+            for (int i = 0; i < 3; i++) {
+              q = mat2(0.5, 0.866, -0.866, 0.5) * q + 3.7;
+              fib = max(fib, wNoise(q * vec2(8.0, 64.0)));
+            }
+            c *= mix(1.0, 0.55 + 0.8 * smoothstep(0.5, 0.95, fib), 1.0 - smoothstep(0.006, 0.02, fp));
           }
           // seen from afar the ground is the tops of the grass: golden, in big patches
-          vec2 fw = fwidth(wp);
-          vec3 canopy = wLandCol(wCanopy(wBig(wp), patchN), wLand(wp) * (1.0 - smoothstep(20.0, 70.0, max(fw.x, fw.y))));
-          // how much of the soil shows between the blades: less at grazing angles (Beer-Lambert gap fraction)
+          vec3 canopy = wLandCol(wCanopy(wBig(wp), patchN), wLand(wp) * (1.0 - smoothstep(20.0, 70.0, fp)));
+          // how much of the floor shows between the blades (less at grazing angles)
           float gap = exp(-1.1 * dens / max(normalize(cameraPosition - vWPos).y, 0.03));
-          gCover = max(1.0 - gap, far);
+          gCover = (1.0 - gap) * smoothstep(5.0, 24.0, camD);
           c = mix(c, canopy, gCover);
           // past the blades, clumps and stands of 1-9 m keep the texture going
-          c *= 1.0 + 0.5 * wClump(wp, max(fw.x, fw.y)) * smoothstep(3.0, 16.0, camD);
+          c *= 1.0 + 0.5 * wClump(wp, fp) * smoothstep(3.0, 16.0, camD);
           // gusts lay the grass over and show its paler side (the same gusts as the blades);
           // far away, long slow waves across the wind as well, lighter where the grass
           // leans away from the viewer and darker where it leans toward them
@@ -861,7 +874,7 @@ export class World {
           `#include <color_fragment>
           float t = vGH;
           float kind = vGInfo.x, rb = vGInfo.y, cr = vGInfo.z;
-          // cured prairie: straw to pale gold at the tips, olive-green low down in moist patches
+          // ripening prairie: green low down, more so in moist patches, straw to pale gold at the tips
           vec3 tip = mix(vec3(0.6, 0.45, 0.2), vec3(0.74, 0.6, 0.34), cr);
           vec3 mid = mix(vec3(0.4, 0.29, 0.12), vec3(0.5, 0.38, 0.18), rb);
           vec3 low = mix(vec3(0.16, 0.15, 0.06), vec3(0.24, 0.2, 0.08), cr);
@@ -870,7 +883,7 @@ export class World {
           tip = mix(tip, vec3(0.36, 0.15, 0.07), 0.35 * bs);
           mid = mix(mid, vec3(0.26, 0.07, 0.03), 0.3 * bs);
           vec3 col = mix(low, mix(mid, tip, smoothstep(0.35, 1.0, t)), smoothstep(0.0, 0.4, t));
-          float green = smoothstep(0.5, 0.75, vGUp.z) * (0.4 + 0.6 * cr) * (1.0 - 0.75 * t);
+          float green = mix(0.7, 1.0, smoothstep(0.5, 0.75, vGUp.z)) * (0.4 + 0.6 * cr) * (1.0 - 0.75 * t);
           col = mix(col, vec3(0.13, 0.18, 0.04) * (0.8 + 0.4 * rb), green * 0.8);
           float gl = floor(vGUp.w / 64.0), gb = vGUp.w - 64.0 * gl;
           gl = gl / 31.0 - 1.0;

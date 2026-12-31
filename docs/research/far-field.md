@@ -881,6 +881,82 @@ declared and cannot compile, which was not tried.
 the dither's look on a real graphics card and at 4K, and the page in LibreWolf, Mullvad Browser and
 Tor Browser.
 
+## The floor: the ground between the tufts (2026-12-31, `grassy-ground`)
+
+The owner's goal of 2026-12-30 is "fully visible grassy fields". Set against it, the page as it
+loads did not show a grassy field. At every quality level the horse stood among straw-coloured tufts
+on bare brown ground; from a camera 7 m up the field was stubble on sand, and the plain beyond the
+blades a flat tan. The numbers above never caught it, because they measure how even the field is
+from near to far, not what it looks like.
+
+**The cause.** The ground's shader painted the floor in the colour of the sunlit tops of the grass
+(`wCanopy`) wherever the view grazed it: a Beer-Lambert gap fraction, `exp(-1.1 · dens / view.y)`,
+which at eye height and half density leaves 12 % of the floor at 6 m. That is right where the
+ground stands for a whole canopy. Near the camera it is wrong twice: the blades that would do the hiding are there as
+geometry, with dark bases, and what shows between them is then the brightest thing in view. Under
+it the floor was thatch at (0.38-0.54, 0.28-0.41, 0.12-0.19), about twice as bright as the blades'
+bases at (0.16-0.24, 0.15-0.2, 0.06-0.08).
+
+**What was built.**
+
+- The floor is a mat of short grass over litter in the colours of the blades' lower halves: litter
+  under thick grass, the short green grass alone (`wTurf`) where the field stands thin or moist.
+  Close up it has tufts a hand across and fibres, three sets of fine streaks 60° apart that fade
+  by the size of a pixel on the ground before they could shimmer.
+- The canopy colour comes in by the gap fraction only over 5 to 24 m from the camera. Nearer, the
+  floor is all floor. It is no longer forced at distance either: seen from above, the floor shows
+  between the tops at any distance.
+- Where the grass grows thin, the canopy colour is `wTurf` too (it was the gold, darkened to
+  0.72). So a thin patch is the same green lawn near and far.
+- The blades are green low down everywhere, not only in moist patches (0.7 of the moist green).
+  Their tips keep the straw and gold: a prairie that is ripening, not cured.
+
+Nothing was added to the geometry, and no varying: the smoke test still counts 48 programs and at
+most 8 rows.
+
+**Measured** (`node tools/far-field-check.mjs --quality medium --time 0.045`, eye height, `main`
+at 42a4875 beside this branch; L is the mean luminance of a band of ground distance, 0 to 255):
+
+| Band, m | L toward the sun | Colour toward the sun | L away from the sun | `fine` toward the sun |
+|---|---|---|---|---|
+| 3-8 | 106 → 84 | 130 104 58 → 99 83 43 | 121 → 105 | 22.61 → 20.96 |
+| 8-16 | 122 → 110 | 148 120 72 → 131 109 63 | 128 → 120 | 35.03 → 34.74 |
+| 16-24 | 130 → 123 | 154 128 82 → 144 122 76 | 126 → 119 | 32.40 → 32.90 |
+| 24-32 | 149 → 143 | 173 147 98 → 164 142 92 | 122 → 116 | 21.00 → 22.13 |
+| 32-45 | 152 → 148 | 176 150 98 → 169 148 94 | 118 → 116 | 11.53 → 12.22 |
+| 60-90 | 162 → 156 | 186 160 106 → 175 156 100 | 133 → 131 | 1.07 → 1.57 |
+| 180-400 | 134 → 133 | 152 132 93 → 151 132 93 | 121 → 121 | 0.24 → 0.25 |
+
+- The near field is darker and greener, the far field is as it was, and `fine` shows no new step
+  between two bands: no layer got an edge.
+- The price is a steeper run of brightness from the feet to the far field at eye height: the
+  brightest band over the nearest was 1.53 toward the sun and 1.10 away from it, and is 1.86 and
+  1.25. That is the shaded floor seen between resolved tufts against sunlit tops seen from afar,
+  and it is how a meadow looks from standing height; whether it is too much is for the owner's eye.
+- From 25 m up, looking toward the sun, the plain at 45 to 90 m is darker too (L 134 → 118 and
+  143 → 130): from above, the floor now shows there.
+- Performance (`node tools/perf-check.mjs dist --against` the build of `main`, twice): draw calls
+  and triangles in a ratio of 1.00 in all six scenes both times. Frame time in software 1.06,
+  0.80, 0.87, 0.79, 1.20, 1.02 and then 1.04, 1.01, 0.95, 1.13, 0.97, 1.08; script time 0.98, 1.07,
+  0.97, 0.87, 1.16, 0.99 and then 1.01, 1.03, 1.11, 1.01, 1.03, 1.01. The one scene marked slower
+  in the first run (`high`, standing) was 0.97 in the second. The script is 245.9 kB gzipped, as
+  before.
+- The look was judged from frames drawn in software at 1280 × 720 and 390 × 844: the page as it
+  loads at each quality level, and five more cameras (from 0.5 to 7 m up) at the default time of
+  day, at noon and in the evening. No real screen has shown it yet.
+
+**Tried and dropped.**
+
+- The floor's new colours with the canopy still forced past 38 m: a camera 7 m up carries a green
+  disc around with it, gold beyond.
+- The gap fraction alone at every distance, with the thin patches' canopy still gold: dark green
+  blobs on the far plain wherever the grass is thin, like ponds.
+
+**What this leaves** of "fully visible grassy fields": the plain past the blades is still tan at
+eye height, the hills are bare and pale, and a thin patch (the horse starts in one) has few tufts on
+its lawn. The hills and the plain's colours wait for the owner's choice of place, since a frost
+plain under snow gums and a prairie under buttes want different ones.
+
 ## Conclusion
 
 The scene does not have a draw-distance problem. It has a contrast schedule that stops at the
