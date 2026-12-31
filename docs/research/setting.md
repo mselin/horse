@@ -124,7 +124,7 @@ Read from `README.md` ("How it works", World) and `src/world/World.js` at f11ac8
 | Blades to 26–53 m in clumps, straw and gold tips, green low down, seed heads, a few flowers | The habit fits (tussocks), the colour does not: grey-green wants less gold | Fits late July onward; June wants blue-green |
 | Stands of bronze bluestem and greener swales | The report names no bluestem there; the swales could be the darker sedge along a creek | Bluestem turns copper after frost there: fits autumn |
 | A low golden-hour sun, one warm haze | A clear cold morning, or a blue-grey haze on the far rim | Fits: clean air, low sun on the clay |
-| No tree near enough to show a trunk, and no animals but the horse and its flies | Snow gums at the edge of the grass; a hare, ravens, an eagle, a kestrel | Cottonwoods far below; bison far off, a meadowlark, magpies |
+| No tree near enough to show a trunk, and no animals but the horse, its flies and (since `soaring-eagle`) one eagle soaring over the plain | Snow gums at the edge of the grass; a hare, ravens, an eagle, a kestrel | Cottonwoods far below; bison far off, a meadowlark, magpies |
 
 So the scene as it stands is nearest to **Theodore Roosevelt's plateau in late summer**, and
 furthest from either place in its hills. Kosciuszko asks for more change: a cooler, greyer grass,
@@ -140,12 +140,30 @@ What can be built before the choice, because both places want it:
   jackrabbit (56–65 cm) are both long-eared hares that lie up by day, and each place has a large
   eagle over it (wedge-tailed, golden).
 
+**The eagle as built** (2026-12-31, `soaring-eagle`, `src/world/Eagle.js`). One flat shape of 26
+triangles, 2.2 m from tip to tip, in one dark brown: fingered wings held in a shallow V, a broad
+head, a fan of a tail. It does not flap. It flies a level circle of 30 m at 10 m/s, once round in
+19 s, banked 19 degrees, which is what that turn asks of it. The circle keeps its place from the
+point the scene is centred on, as the hills do, 150 m out and 22 to 38 m up, so the bird is some
+16 pixels across on a screen 720 pixels high (17 where it starts, on the near side of its circle,
+in the sky of the page as it loads). At 230 m it was 8 pixels across, a fleck. All of that but the span is by eye, and nothing of it was
+measured from a bird. The tail's shape waits for the place: a wedge-tailed eagle's is a diamond.
+
+What it costs: one draw call, 26 triangles and 0.5 kB of script (246.7 kB of 254.0 kB). Against
+the build of `main` at f6528d1, `node tools/perf-check.mjs --against`, three runs: draw calls
+1.01 and triangles 1.00 in all six scenes; frame time in software 0.99, 0.92, 0.94, 1.01, 1.07,
+0.91, then 0.97, 1.04, 1.01, 1.04, 1.13, 0.93, then 0.99, 0.94, 0.91, 1.12, 0.73, 0.90; script
+time 0.98, 1.00, 1.13, 1.05, 1.01, 1.10, then 0.97, 0.95, 0.98, 0.97, 0.96, 0.99, then 0.98, 1.06,
+1.02, 0.95, 1.06, 1.10. The smoke test's two frames still match their baselines (run here:
+`2-computer` mean 0.55, `3-phone` mean 0.71 with 0.02 % of cells over 24, where the limit is
+0.5 %): the bird is a few pixels at their size.
+
 What waits for the choice: the shape and cover of the rim, the grass's palette, near trees (snow
 gums stand at the edge of the grass; cottonwoods never do), the smaller birds, and the light.
 
 ## What it costs in the page
 
-- The script has 7.8 kB of its 254 kB budget left (`tools/size-check.mjs`), and raising it is the
+- The script has 7.3 kB of its 254 kB budget left (`tools/size-check.mjs`), and raising it is the
   owner's call. By estimate, not measured: trees and animals as geometry will not fit in what is
   left, and a wooded rim as shading on the hills might.
 - The performance check's limits have about a tenth of room over the scene's draw calls and
