@@ -683,7 +683,11 @@ export class World {
     // the instance on the ground with its chunk's turn or mirroring and skips
     // it when it is out of view. It thins the field with distance and ends it
     // raggedly: s is the share of a blade's height that is left. It sets the
-    // height from the patches and the width, which is at least one pixel: the
+    // height from the patches: where the field stands thin the blades are
+    // short, down to 0.3 of their height, and only the seed stems thin out, so
+    // that a thin patch is a short sward and not a few dry tufts (0.3 by eye;
+    // docs/research/far-field.md, "Short grass where the field stands thin").
+    // It sets the width, which is at least one pixel: the
     // share of that pixel the blade covers goes to alpha. It bends the blade to
     // the wind, the horse and the head, and rounds the normal. Last it packs
     // the colour of the ground under the blade into vGUp.w, so the far blades
@@ -762,12 +766,12 @@ export class World {
           // a blade that is not drawn skips the rest (its triangles collapse off screen);
           // flowers only in a few patches (fixed to the ground, so that test stays hard)
           if (s <= 0.0 || kind > 1.5 && wNoise(wpos * 0.15) < 0.55) { gl_Position = vec4(0.0, 0.0, -2.0, 1.0); return; }
-          // patches: bare ground where the noise is low, taller grass where it is high
+          // patches: short grass where the noise is low, taller where it is high
           float patchN = wFbm3(wpos * 0.08);
           float dens = smoothstep(0.15, 0.5, patchN);
-          float h = 0.45 * aOff.w * (0.5 + 0.5 * dens) * (0.75 + 0.5 * wNoise(wpos * 0.35));
+          float h = 0.45 * aOff.w * (0.75 + 0.5 * wNoise(wpos * 0.35)) * (kind > 0.5 ? 0.5 + 0.5 * dens : mix(0.3, 1.0, dens));
           if (kind > 1.5) h = 0.42 * aOff.w * (0.8 + 0.4 * dens);
-          if (dens < 0.02 && kind < 1.5 && rb < 0.6) h = 0.0;
+          if (dens < 0.02 && kind > 0.5 && kind < 1.5 && rb < 0.6) h = 0.0;
           h *= mix(0.6, 1.0, edge) * s;
           // width profile: blades taper to a point; seed stems are thin with a spindle head; flowers a round head
           float w = 0.024 * (0.75 + 0.5 * rb) * (1.0 - pow(t, 1.4) * 0.9);
@@ -866,7 +870,8 @@ export class World {
         .replace('#include <lights_lambert_pars_fragment>', GRASS_LIGHT)
         .replace('#include <fog_fragment>', HAZE_FRAGMENT)
         // The colour: a blade's own, from the base to the tip, with seed and
-        // flower heads. Over 0.4 to 0.82 of the reach it gives way to the
+        // flower heads; short grass, where the field stands thin, is green to
+        // the tip. Over 0.4 to 0.82 of the reach it gives way to the
         // colour of the ground under it, unpacked from vGUp.w. Alpha is the
         // share of the pixel the blade covers, and never under 0.25.
         .replace(
@@ -885,6 +890,8 @@ export class World {
           vec3 col = mix(low, mix(mid, tip, smoothstep(0.35, 1.0, t)), smoothstep(0.0, 0.4, t));
           float green = mix(0.7, 1.0, smoothstep(0.5, 0.75, vGUp.z)) * (0.4 + 0.6 * cr) * (1.0 - 0.75 * t);
           col = mix(col, vec3(0.13, 0.18, 0.04) * (0.8 + 0.4 * rb), green * 0.8);
+          // short grass is green to the tip
+          col = mix(col, mix(wTurf(0.3), vec3(0.27, 0.32, 0.1), t), (1.0 - smoothstep(0.15, 0.5, vGUp.z)) * (1.0 - 0.2 * rb));
           float gl = floor(vGUp.w / 64.0), gb = vGUp.w - 64.0 * gl;
           gl = gl / 31.0 - 1.0;
           col = wLandCol(col, gl);

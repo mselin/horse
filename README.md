@@ -438,8 +438,9 @@ which to read the others.
      `node tools/grass-pop-check.mjs`)
    - the ground under the blades is grass as well: a mat of short grass
      over litter, in the colours of the blades' lower halves, which are
-     green, so the tufts stand in it and not on it, and where the field
-     stands thin the short green grass shows
+     green, so the tufts stand in it and not on it. Where the field
+     stands thin the blades are short and green to the tip, with a few
+     dry seed stems over them
      (`docs/research/far-field.md`, "The floor"). Past the blades the
      ground carries on as grass: the canopy colour with clump texture
      filtered to the pixel size,
