@@ -199,8 +199,37 @@ runs, each passed: draw calls 1.01 and triangles 1.00 in all six scenes; frame t
 The grass's palette stands as it is: this document has the scene's straw and gold over green as
 fitting the park from late July, which is the season being built.
 
+**The small birds as built** (2027-01-01, `small-birds`, `src/world/Birds.js`). A western
+meadowlark and two magpies. Each is two ellipsoids, body and head, with flat wings hinged at the
+shoulder and a flat tail with a fin, 84 triangles, and a colour at each vertex: the lark brown
+above and yellow below with a black band across the breast, the magpie black with a white belly
+and white outer wings and a tail as long as its body. All three are one mesh whose points are
+written each frame. A bird flies from where it sits to another spot in a low arc and sits there
+a while: the lark 8 to 16 m from the scene's centre for 15 to 40 s, on top of a dry stalk 1.3 m
+high that comes with it, turned toward the viewer; a magpie 30 to 70 m off for 5 to 15 s, down in
+the grass. The lark takes off when the horse is within 5 m and a magpie within 12 m, and a bird
+left more than 110 m behind comes flying in from 60 m off. The page opens on the lark 12 m from
+the camera, right of the horse, some 10 pixels long and clear of the grass, with one magpie
+crossing the sky behind. Nearer and on a stalk 1 m high it sat among the blades and was lost.
+The birds' sizes are general figures (a magpie 47 cm long and 58 cm across the wings, a
+meadowlark 22 cm and 38 cm), not the park's; how they fly and sit is by eye.
+
+Checked by a script over eight minutes with the horse standing, galloping and walking: 15
+flights of the lark and 32 and 31 of the magpies, none faster than 15.0 m/s, the lark never
+sitting nearer the horse than 6.0 m, no point that is not a number.
+
+What it costs: one draw call, 256 triangles, one program and 1.7 kB of script (249.3 kB of
+254.0 kB). The mesh is flat-shaded, so that the shader takes each triangle's normal from its own
+points: working the normals out every frame cost about 4 % of script time in three runs. Against
+the build of `main` at 8f5ce27, `node tools/perf-check.mjs --against`, three runs, each passed:
+draw calls 1.01 and triangles 1.00 in all six scenes; frame time in software 1.01, 0.99, 1.10,
+1.04, 1.02, 1.01, then 1.01, 1.01, 0.92, 0.99, 1.01, 1.04, then 1.01, 1.00, 0.88, 1.02, 0.99,
+0.99; script time 1.00, 1.25, 0.96, 0.93, 1.01, 1.01, then 1.04, 1.03, 1.23, 0.96, 0.97, 1.03,
+then 1.01, 1.04, 0.98, 1.00, 0.98, 1.03. One scene was flagged slower in script time in each of
+the first two runs, a different one each time.
+
 What is still to build for the place: the river flat with its ribbon of cottonwoods, far below
-the plateau's rim, which the flat plain has no room for yet; a meadowlark and magpies; a
+the plateau's rim, which the flat plain has no room for yet; the meadowlark's song; a
 white-tailed jackrabbit (a hare is half built on the branch `hare`); the other horses of a band;
 and a herd that walks.
 

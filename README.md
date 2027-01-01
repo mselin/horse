@@ -469,6 +469,9 @@ which to read the others.
    - a herd of eleven bison grazing 120 m off, bulls, cows and two calves,
      each five ellipsoids and the whole herd one mesh
      (`src/world/Bison.js`)
+   - a western meadowlark on a dry stalk near the horse and two magpies
+     over the grass, which fly from spot to spot and take off when the
+     horse comes near (`src/world/Birds.js`)
    - an eagle soaring in circles over the plain: a flat shape of 26
      triangles with fingered wings held in a shallow V, banked as far as
      its turn asks (`src/world/Eagle.js`)
