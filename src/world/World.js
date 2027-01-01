@@ -1349,7 +1349,78 @@ export class World {
     };
     this.hills = new THREE.Mesh(geo, mat);
     this.scene.add(this.hills);
-    this.hills.add(this.buildHillFins(geo, pars));
+    this.hills.add(this.buildHillFins(geo, pars), this.buildCottonwoods(hAt, pars));
+  }
+
+  // The cottonwoods along the river: a gallery of trees winding across the
+  // flat, as along the Little Missouri in Theodore Roosevelt National Park
+  // (docs/research/setting.md, "The cottonwoods as built"). It belongs to the
+  // backdrop and moves with the hills.
+  // The river's line is a bend seen from inside it: nearest at 270 m, its two
+  // arms leaving between the buttes toward 176 and 228 degrees from the +x
+  // axis, where the ground stays low all the way out, and swinging 6 % of
+  // their distance to either side. The trees are two walls along that line,
+  // 18 m apart, 24 m high, standing on the ground as hAt has it. The fragment
+  // shader cuts the crowns out of a wall with alpha: tops 10 to 23.5 m high
+  // (the research gives 18 to 24 m for a grown cottonwood) from one noise
+  // 20 m long, a crown's width, and a finer one, and no trees at all along a
+  // third of the river. Where a wall is seen so nearly end-on that a pixel
+  // covers metres of it, the tops level out at their mean and the crowns at
+  // one green: the noise showed there as spikes. The green is by eye: dark
+  // inside the crowns, lighter on their tops.
+  buildCottonwoods(hAt, pars) {
+    const A0 = THREE.MathUtils.degToRad(176), A1 = THREE.MathUtils.degToRad(228), N = 160, TALL = 24;
+    const pos = [], along = [], nor = [], index = [];
+    for (const back of [0, 18]) {
+      // the second wall's trees are other trees: its noise starts 1 km on
+      let s = back * 55, px = 0, pz = 0;
+      for (let i = 0; i <= N; i++) {
+        const u = 0.04 + (0.92 * i) / N, a = A0 + (A1 - A0) * u;
+        const r = Math.min(1400, ((270 + back) / Math.sin(Math.PI * u) ** 0.8) * (1 + 0.06 * Math.sin(a * 23)));
+        const x = r * Math.cos(a), z = r * Math.sin(a), y = Math.max(0, hAt(x, z)) - 0.5;
+        if (i) s += Math.hypot(x - px, z - pz);
+        px = x;
+        pz = z;
+        pos.push(x, y, z, x, y + TALL, z);
+        along.push(s, 0, s, TALL);
+        // lit as a crown is: from above, and from the side it shows
+        nor.push(-0.7 * Math.cos(a), 0.7, -0.7 * Math.sin(a), -0.7 * Math.cos(a), 0.7, -0.7 * Math.sin(a));
+        const k = pos.length / 3;
+        if (i) index.push(k - 4, k - 3, k - 2, k - 2, k - 3, k - 1);
+      }
+    }
+    const geo = new THREE.BufferGeometry();
+    for (const [name, values, size] of [['position', pos, 3], ['normal', nor, 3], ['aAlong', along, 2]]) geo.setAttribute(name, new THREE.Float32BufferAttribute(values, size));
+    geo.setIndex(index);
+    const mat = new THREE.MeshLambertMaterial({ color: '#ffffff', side: THREE.DoubleSide, alphaToCoverage: true });
+    const mine = 'varying vec2 vAlong;\n';
+    mat.onBeforeCompile = (sh) => {
+      sh.vertexShader = this.hillVertex(sh, 'attribute vec2 aAlong;\n' + mine + pars).replace(
+        '#include <worldpos_vertex>',
+        '#include <worldpos_vertex>\nvAlong = aAlong;\nvWPos = (modelMatrix * vec4(transformed, 1.0)).xyz;\nvCloud = wCloud(vWPos);'
+      );
+      sh.fragmentShader = sh.fragmentShader
+        .replace('#include <common>', '#include <common>\n' + mine + pars)
+        .replace('#include <lights_lambert_pars_fragment>', CANOPY_LIGHT)
+        .replace(
+          '#include <color_fragment>',
+          `#include <color_fragment>
+          float stand = smoothstep(0.25, 0.4, wNoise(vec2(vAlong.x * 0.012, 3.0)));
+          float near = 1.0 - smoothstep(1.0, 4.0, fwidth(vAlong.x));
+          float top = stand * (16.5 + near * (11.0 * wNoise(vec2(vAlong.x * 0.05, 7.0)) + 2.5 * wNoise(vec2(vAlong.x * 0.3, 1.0)) - 6.5));
+          float cov = saturate((top - vAlong.y) / max(fwidth(vAlong.y), 1e-3) + 0.5);
+          if (cov < 0.01) discard;
+          diffuseColor.a = cov;
+          float lump = mix(0.5, smoothstep(0.25, 0.75, wNoise(vAlong * vec2(0.16, 0.22) + 5.0)), near);
+          diffuseColor.rgb = mix(vec3(0.02, 0.035, 0.018), vec3(0.1, 0.14, 0.055), lump * smoothstep(0.0, 0.8, vAlong.y / max(top, 1.0)));
+          gCover = 1.0;
+          gFar = 1.0;
+          gCloud = vCloud;`
+        )
+        .replace('#include <normal_fragment_maps>', 'normal = normalize(vNormal);')
+        .replace('#include <fog_fragment>', HAZE_FRAGMENT);
+    };
+    return new THREE.Mesh(geo, mat);
   }
 
   // How the hills' two materials start: the field's and the haze's uniforms,

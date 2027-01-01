@@ -228,10 +228,35 @@ draw calls 1.01 and triangles 1.00 in all six scenes; frame time in software 1.0
 then 1.01, 1.04, 0.98, 1.00, 0.98, 1.03. One scene was flagged slower in script time in each of
 the first two runs, a different one each time.
 
-What is still to build for the place: the river flat with its ribbon of cottonwoods, far below
-the plateau's rim, which the flat plain has no room for yet; the meadowlark's song; a
-white-tailed jackrabbit (a hare is half built on the branch `hare`); the other horses of a band;
-and a herd that walks.
+**The cottonwoods as built** (2027-01-01, `cottonwoods`, `buildCottonwoods()` in
+`src/world/World.js`). The owner asked for the river and its cottonwoods. This document had them
+"far below the plateau's rim", which the flat plain has no room for, and a valley cut into the
+ground is a rebuild that the size budget does not hold. So the scene is read the other way: the
+grass is the river flat itself, and the buttes rise from it, as they do along the Little
+Missouri. The park's horses and bison use the river bottom too; that this view is a true one is
+general knowledge of the place, not a fact from the research's sources.
+
+The river's line is a bend seen from inside it, nearest at 270 m, with its two arms leaving
+between the buttes toward 176 and 228 degrees from the +x axis, where the ground stays low all
+the way out. Along it stand two walls of trees 18 m apart: their crowns are cut out of the walls
+in the shader, with tops 10 to 23.5 m high, and no trees along about a third of the line. Where a
+wall is seen nearly end-on the tops level out, or the crowns showed as spikes. The gallery
+belongs to the backdrop and moves with the buttes. In the page as it loads it stands left of the
+horse, behind the bison. No water is drawn: from eye height at 270 m the grass would hide it.
+Tree heights are inside the research's 18 to 24 m for a grown cottonwood; the line, the spacing
+and the green are by eye.
+
+What it costs: one draw call, 640 triangles, one program and 0.5 kB of script (249.8 kB of
+254.0 kB). Against the build of `main` at 608fd7a, `node tools/perf-check.mjs
+--against`, three runs, each passed: draw calls 1.01 and triangles 1.00 in all six scenes; frame
+time in software 1.00, 1.14, 1.03, 1.01, 1.00, 1.06, then 0.88, 1.05, 1.00, 1.01, 1.00, 1.01,
+then 0.96, 0.99, 0.89, 0.99, 1.00, 0.80; script time 0.94, 1.15, 0.97, 1.04, 1.04, 1.08, then
+1.00, 0.93, 0.93, 0.94, 1.03, 1.01, then 0.99, 1.07, 1.03, 1.00, 1.04, 0.94. One scene was
+flagged slower in the first run and in neither of the others.
+
+What is still to build for the place: the river's water and its cutbanks; the meadowlark's song;
+a white-tailed jackrabbit (a hare is half built on the branch `hare`); the other horses of a
+band; and a herd that walks.
 
 ## What it costs in the page
 
