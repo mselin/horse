@@ -466,6 +466,9 @@ which to read the others.
      each skyline: `docs/research/far-field.md`, "Woods on the hills"); one
      haze for everything, thinner with height and warmer around the sun;
      hoof dust
+   - a gallery of cottonwoods along a river bend 270 m off, two walls of
+     triangles whose crowns the shader cuts out
+     (`docs/research/setting.md`, "The cottonwoods as built")
    - a herd of eleven bison grazing 120 m off, bulls, cows and two calves,
      each five ellipsoids and the whole herd one mesh
      (`src/world/Bison.js`)
