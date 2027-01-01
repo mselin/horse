@@ -24,7 +24,7 @@ SHELL_SCRIPTS := tools/hooks/guard-paths.sh tools/hooks/lib.sh tools/hooks/lint-
 
 .DEFAULT_GOAL := check-fast
 .PHONY: acceptance build check-fast check-full check-html check-kit check-shell check-syntax deps \
-	gates-tools lint-file size smoke test
+	gates-tools lint-file perf size smoke test
 
 # The checks import three from node_modules, and nothing installs it in a session.
 deps:
@@ -68,6 +68,11 @@ size: build
 
 smoke: build
 	npm run --silent test:smoke
+
+# What a frame of the built page costs, against the budget in tools/perf-check.mjs. Like the smoke
+# test it needs a browser, so it stays out of check-full.
+perf: build
+	npm run --silent test:perf
 
 check-full: check-fast test check-html check-shell check-kit size gates-all
 

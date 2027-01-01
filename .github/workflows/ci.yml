@@ -71,6 +71,10 @@ jobs:
       # Any page or console error, or any Content-Security-Policy violation, fails the job, and so does a
       # computer or phone frame that differs from its baseline in tests/baselines/.
       - run: npm run test:smoke
+      # Steps the built page frame by frame, the horse standing and at a gallop at each quality level, and
+      # fails when a frame has more draw calls or triangles, or the script takes more time, than the budget
+      # in tools/perf-check.mjs. It draws in software, so it says nothing of a graphics card's frame time.
+      - run: npm run test:perf
       # The frames the smoke test saw (one per pass, and one from a pass that failed), kept with every run,
       # pass or fail, so a broken shader or light that logs no error can still be seen in review. A frame
       # that differs from its baseline adds <name>-candidate.png (a new baseline, if the change is meant)

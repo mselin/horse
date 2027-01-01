@@ -8,11 +8,13 @@ three.js on WebGL2 and published at https://mselin.github.io/horse/. It is plain
 Vite: the page in `src/`, the checks and the mesh bake in `tools/`, the browser smoke test in `tests/`.
 `README.md` says how it works, and `docs/` holds the measurements and the research behind it.
 
-- **The owner approves each merge.** Make every change on a branch and open a pull request. When its checks
-  have passed, say that it is ready and wait: merge it (a merge commit) only once the owner has said so for
-  that pull request. Never merge a pull request with a failing or unfinished check, never push to `main`,
-  never use the admins' bypass of the ruleset, and never get round a required check: if something fails, fix
-  it on the branch and wait again, or say what is wrong.
+- **Merge what works, and keep improving.** Make every change on a branch and open a pull request. When all
+  of its checks have passed, `tools/blast-radius` prints `low` for it (the next note) and its performance has
+  been measured (Checks), merge it (a merge commit) without asking first, and go on with the next improvement
+  toward the owner's goals in `docs/HANDOVER.md`. Never merge a pull request with a failing or unfinished
+  check, never push to `main`, never use the admins' bypass of the ruleset, and never get round a required
+  check: if something fails, fix it on the branch and wait again, or say what is wrong. A question that only
+  the owner can answer goes at the end of a report and does not stop the rest of the work.
 - **The owner merges high-risk changes.** Run `tools/blast-radius origin/main...HEAD` on the branch. If it
   prints `high`, the change touches a guardrail (these notes, the agents' settings and hooks, the gates'
   settings, CI, the `Makefile`, `package.json`, and under `tools/` the hooks, the gates, the guards and the
@@ -27,6 +29,12 @@ Vite: the page in `src/`, the checks and the mesh bake in `tools/`, the browser 
   `tests/baselines/`: CI runs it on every pull request, and the baselines are rendered there, so a frame can
   differ on another machine. `README.md` says how a change that alters the look on purpose brings new
   baselines with it. `node_modules` has to be there first: `npm ci --ignore-scripts`.
+- **Performance.** `make perf` steps the built page frame by frame and fails when a frame has more draw
+  calls or triangles, or the script takes more time, than the budget in `tools/perf-check.mjs`. CI runs it on
+  every pull request. For a change to what is drawn or simulated, also run it with `--against` a build of
+  `main` and put the figures in the pull request. A limit there moves only with its measurement in
+  `docs/research/render-perf.md`, in the commit that moves it. The check draws in software: say that a real
+  device's frame times are unmeasured, and never state one that was not measured.
 - **Gates.** A change to the JavaScript in `src/`, `tools/` or `tests/` may not add duplicated code, unused
   code or a new function over the complexity limit. Search for an existing helper before writing one: a file
   named for helpers or utilities goes in a directory listed in `.gates/helper-dirs`. `make check-fast` runs
@@ -45,7 +53,7 @@ Vite: the page in `src/`, the checks and the mesh bake in `tools/`, the browser 
   branch. Only what was measured from them goes into `docs/VIDEO-REFERENCE.md`. The green-screen clips are
   generated video: never measure from them.
 - **Long tasks hand over through the repository.** `docs/HANDOVER-PROTOCOL.md` says how, and
-  `docs/HANDOVER.md` holds the current state.
+  `docs/HANDOVER.md` holds the current state, under the owner's standing agreement and goals.
 - Before editing a module in `src/`, `tools/` or `tests/`, read `.claude/rules/source-style.md`; before
   editing a test or one of the checks in `tools/`, read `.claude/rules/tests.md`. Claude Code loads these by
   itself; other agents follow this line.
