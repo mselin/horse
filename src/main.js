@@ -63,6 +63,7 @@
 //   6. world/World.js         sky, sun, ground, grass, hills and dust
 //      world/Eagle.js         the eagle that soars over the plain
 //      world/Bison.js         the herd of bison far off on it
+//      world/Birds.js         the meadowlark and the magpies near the horse
 //   7. audio.js               the hoofbeats
 //      adaptive.js            the render resolution, following the frame rate
 //      stats.js               the performance overlay
