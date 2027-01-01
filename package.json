@@ -24,9 +24,9 @@
     "three": "^0.187.0"
   },
   "devDependencies": {
-    "html-validate": "11.22.1",
-    "playwright": "^1.65.1",
-    "vite": "^8.3.8"
+    "html-validate": "11.30.0",
+    "playwright": "^1.66.1",
+    "vite": "^8.4.6"
   },
   "author": "Mika Selin",
   "repository": {
