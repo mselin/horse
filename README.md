@@ -472,6 +472,9 @@ which to read the others.
    - a herd of eleven bison grazing 120 m off, bulls, cows and two calves,
      each five ellipsoids and the whole herd one mesh
      (`src/world/Bison.js`)
+   - a white-tailed jackrabbit that sits upright in the grass near the
+     horse, lies flat when it comes close and bolts in a zigzag
+     (`src/world/Hare.js`)
    - a western meadowlark on a dry stalk near the horse and two magpies
      over the grass, which fly from spot to spot and take off when the
      horse comes near (`src/world/Birds.js`)

@@ -359,12 +359,10 @@ The reports checked these against current practice and recommend no change:
   (O1)? Bypass mode for the ruleset (O3)? Should local commits be signed?
 - **The place is chosen** (the owner, 2026-12-31): the South Unit of
   Theodore Roosevelt National Park, a mixed-grass plateau among badlands.
-  The buttes, a herd of bison, a meadowlark, two magpies and the
-  cottonwoods along the river are built
+  The buttes, a herd of bison, a meadowlark, two magpies, the cottonwoods
+  along the river and a jackrabbit are built
   ([setting](research/setting.md#the-scene-now-against-the-two)).
-- **Should the half-built hare be finished?** It is on the branch `hare`,
-  stopped on the owner's word; close up it reads as a toy made of balls.
-- **May the script's size budget be raised for trees and animals?** 4.2 kB
+- **May the script's size budget be raised for trees and animals?** 2.5 kB
   of 254 kB is left (`tools/size-check.mjs`).
 - **Flat prairie or rolling ground?** On a flat plain at standing height
   everything past 100 m is about twenty rows of pixels. Far-field proposals

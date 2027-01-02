@@ -254,9 +254,34 @@ then 0.96, 0.99, 0.89, 0.99, 1.00, 0.80; script time 0.94, 1.15, 0.97, 1.04, 1.0
 1.00, 0.93, 0.93, 0.94, 1.03, 1.01, then 0.99, 1.07, 1.03, 1.00, 1.04, 0.94. One scene was
 flagged slower in the first run and in neither of the others.
 
+**The hare as built** (2027-01-02, `jackrabbit`, `src/world/Hare.js`). A white-tailed jackrabbit:
+fourteen balls squeezed into ellipsoids on six joints that all turn about the axis from flank to
+flank, posed in script, 1,680 triangles in one mesh. Grey-brown above and pale below, black tips
+to the ears, a white tail. It is 0.60 m long lying flat, and its ears' tips are 0.54 m up when it
+sits upright, which is how it looks over the grass. It sits up and watches, lopes 4 to 8 m to
+another spot every 8 to 20 s, lies flat with its ears back when the horse or the camera is
+within 3.2 m, and bolts in a zigzag at 13 m/s when either is within 2 m. Left more than 60 m
+behind, another hare sits 14 to 26 m from the horse, out of the camera's view when there is such
+a spot. Its points are written again only while its pose changes. The page opens on it 3.5 m
+beyond the horse, at the edge of the tall grass: 7 m off in the tall grass, two other spots hid
+all of it or all but its ears, and it cannot look for short grass, because where the grass is
+short is worked out in the shader alone. So in a tall stand it is mostly hidden, as a hare is.
+Its length is inside the research's 56 to 65 cm; the rest is by eye.
+
+Checked by a script with the horse standing, walking up to it and galloping off: it bolted when
+the horse came within 2 m, never ran faster than 13.0 m/s, five times another hare sat near the
+horse after it was left behind, and no point was not a number.
+
+What it costs: one draw call, 1,680 triangles, no new program and 1.7 kB of script (251.5 kB of
+254.0 kB). Against the build of `main` at beaf3f7, `node tools/perf-check.mjs
+--against`, three runs, each passed, no scene flagged: draw calls 1.01 and triangles 1.00 where
+the horse stands, and both 1.00 in the gallop, where the hare is out of the view and is not
+drawn; frame time in software 1.04, 1.00, 0.99, 0.94, 1.00, 0.98, then 1.00, 0.99, 0.98, 0.96,
+1.00, 1.01, then 1.01, 0.99, 1.01, 1.00, 1.00, 0.97; script time 1.00, 0.99, 0.97, 0.95, 0.99,
+0.99, then 1.06, 0.98, 0.98, 1.03, 1.02, 1.03, then 0.99, 1.03, 1.05, 1.05, 1.00, 1.07.
+
 What is still to build for the place: the river's water and its cutbanks; the meadowlark's song;
-a white-tailed jackrabbit (a hare is half built on the branch `hare`); the other horses of a
-band; and a herd that walks.
+the other horses of a band; and a herd that walks. 2.5 kB of the size budget is left.
 
 ## What it costs in the page
 
